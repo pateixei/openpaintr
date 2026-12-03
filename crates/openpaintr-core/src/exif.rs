@@ -96,6 +96,9 @@ impl<'a> Tiff<'a> {
         let mut entries = Vec::with_capacity(count);
         for index in 0..count {
             let at = at.checked_add(2 + 12 * index)?;
+            if at.checked_add(12).is_none_or(|end| end > self.bytes.len()) {
+                break;
+            }
             let (tag, kind, count) = (self.u16(at)?, self.u16(at + 2)?, self.u32(at + 4)?);
             let Some(length) = size_of(kind).checked_mul(count as usize) else {
                 continue;

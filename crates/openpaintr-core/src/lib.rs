@@ -547,7 +547,7 @@ impl Document {
         &self,
         width: u32,
         height: u32,
-        mut sample: impl FnMut(&[Pixel], u32, u32) -> Pixel,
+        sample: impl Fn(&[Pixel], u32, u32) -> Pixel + Sync,
     ) -> io::Result<Self> {
         check_image_dimensions(width, height, self.layers.len())?;
         let mut mapped = Self {
@@ -561,13 +561,13 @@ impl Document {
         let mut blank: Option<Pixels> = None;
         for layer in &self.layers {
             let mut pixels = mapped.allocate_pixels()?;
-            for (index, pixel) in pixels.iter_mut().enumerate() {
-                *pixel = sample(
-                    &layer.pixels,
-                    (index % width as usize) as u32,
-                    (index / width as usize) as u32,
-                );
-            }
+            let src: &[Pixel] = &layer.pixels;
+            parallel::for_each_row(&mut pixels, width as usize, |y, row| {
+                let y = y as u32;
+                for (x, pixel) in row.iter_mut().enumerate() {
+                    *pixel = sample(src, x as u32, y);
+                }
+            });
             // Layers that stay empty go on sharing one buffer.
             let pixels = if layer.pixels.is_blank() && pixels.iter().all(|p| *p == Pixel::default())
             {

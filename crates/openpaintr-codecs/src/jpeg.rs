@@ -1,6 +1,6 @@
 //! JPEG images, through JFLib.
 
-use std::io::{self, Cursor, Write};
+use std::io::{self, Write};
 
 use img_core::ImgOpt;
 use openpaintr_core::{BlockFormat, BlockPlace, Document, Pixel};
@@ -92,12 +92,7 @@ impl Codec for JpegCodec {
 
     fn decode(&self, input: &mut dyn Source, job: &Job) -> io::Result<Decoded> {
         let bytes = job.limits.read_file(input)?;
-        let mut decoded = jflib::decode(
-            &mut Cursor::new(&bytes),
-            job,
-            img_jpeg::decode_ex,
-            Loss::Pages,
-        )?;
+        let mut decoded = jflib::decode_bytes(&bytes, job, img_jpeg::decode_ex, Loss::Pages)?;
         let metadata = meta::jpeg::read(&bytes, &mut decoded.losses);
         meta::attach(&mut decoded.document, metadata, &mut decoded.losses);
         Ok(decoded)

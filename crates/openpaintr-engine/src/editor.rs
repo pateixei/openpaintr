@@ -471,6 +471,9 @@ impl Edit {
                 ..
             } => {
                 if redo {
+                    if !document.has_room_for_layers(1) {
+                        return Err(io::Error::other("layer limit reached"));
+                    }
                     let layer_data = data.take().expect("inserted layer data");
                     document.insert_layer_data(*index, layer_data)?;
                     editor.selected = *index;
@@ -491,6 +494,9 @@ impl Edit {
                     *data = Some(document.remove_layer(*index)?);
                     editor.selected = (*index).min(document.layer_count() - 1);
                 } else {
+                    if !document.has_room_for_layers(1) {
+                        return Err(io::Error::other("layer limit reached"));
+                    }
                     let layer_data = data.take().expect("removed layer data");
                     document.insert_layer_data(*index, layer_data)?;
                     editor.selected = *prev_selected;
@@ -524,6 +530,9 @@ impl Edit {
                     *bottom_before = Some(prev_bottom);
                     editor.selected = *top_index - 1;
                 } else {
+                    if !document.has_room_for_layers(1) {
+                        return Err(io::Error::other("layer limit reached"));
+                    }
                     let prev_bottom = bottom_before.take().expect("previous bottom layer");
                     let removed_top = top.take().expect("merged top layer");
                     document.replace_layer_data(*top_index - 1, prev_bottom)?;
@@ -2096,7 +2105,7 @@ impl Editor {
             return false;
         }
         let mut changed = false;
-        let mut dirty_points = Vec::new();
+        let mut dirty_bounds: Option<Bounds> = None;
         // A layer that shares its pixels is copied before anything is painted,
         // so that writing a pixel below cannot fail.
         if self.document.make_layer_writable(stroke.layer).is_err() {
@@ -2111,7 +2120,7 @@ impl Editor {
 
         let apply_sample = |doc: &mut Document,
                             st: &mut Stroke,
-                            dirty: &mut Vec<Point>,
+                            dirty: &mut Option<Bounds>,
                             ch: &mut bool,
                             pt @ (x, y): Point,
                             next_mask: u16,
@@ -2154,9 +2163,13 @@ impl Editor {
                 st.insert(pt, entry.0, combined_mask, combined_alpha, entry.3);
             }
             if next != current {
-                doc.set_pixel(st.layer, x, y, next)
-                    .expect("pixel existente");
-                dirty.push(pt);
+                doc.set_pixel(st.layer, x, y, next).expect("existing pixel");
+                *dirty = Some(match *dirty {
+                    Some((min, max)) => {
+                        ((min.0.min(x), min.1.min(y)), (max.0.max(x), max.1.max(y)))
+                    }
+                    None => (pt, pt),
+                });
                 *ch = true;
             }
         };
@@ -2171,7 +2184,7 @@ impl Editor {
                     apply_sample(
                         document,
                         stroke,
-                        &mut dirty_points,
+                        &mut dirty_bounds,
                         &mut changed,
                         pt,
                         mask,
@@ -2190,7 +2203,7 @@ impl Editor {
                     apply_sample(
                         document,
                         stroke,
-                        &mut dirty_points,
+                        &mut dirty_bounds,
                         &mut changed,
                         pt,
                         0,
@@ -2215,7 +2228,7 @@ impl Editor {
                     apply_sample(
                         document,
                         stroke,
-                        &mut dirty_points,
+                        &mut dirty_bounds,
                         &mut changed,
                         pt,
                         0,
@@ -2228,8 +2241,9 @@ impl Editor {
         if changed {
             self.layer_changes.layers.insert(stroke.layer);
         }
-        for pt in dirty_points {
-            self.mark_dirty_point(pt);
+        if let Some((min, max)) = dirty_bounds {
+            self.mark_dirty_point(min);
+            self.mark_dirty_point(max);
         }
         changed
     }

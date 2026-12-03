@@ -83,6 +83,7 @@ impl App {
                     )
                 });
                 if let Some(pos) = ptr {
+                    let prev_size = preview_size;
                     let doc_px = viewport.to_world(pos);
                     let next_w = (doc_px.x.round() as i64).clamp(1, i64::from(limit)) as u32;
                     let next_h = (doc_px.y.round() as i64).clamp(1, i64::from(limit)) as u32;
@@ -103,19 +104,21 @@ impl App {
                             }
                         }
                     }
-                    if let Some(cr) = self
-                        .tab_mut()
-                        .session
-                        .as_mut()
-                        .and_then(ActiveSession::as_canvas_resize_mut)
-                    {
-                        cr.preview_size = preview_size;
+                    if preview_size != prev_size {
+                        if let Some(cr) = self
+                            .tab_mut()
+                            .session
+                            .as_mut()
+                            .and_then(ActiveSession::as_canvas_resize_mut)
+                        {
+                            cr.preview_size = preview_size;
+                        }
+                        preview_rect = Rect::from_min_size(
+                            rect.min,
+                            vec2(preview_size.0 as f32, preview_size.1 as f32) * zoom,
+                        );
+                        ui.ctx().request_repaint();
                     }
-                    preview_rect = Rect::from_min_size(
-                        rect.min,
-                        vec2(preview_size.0 as f32, preview_size.1 as f32) * zoom,
-                    );
-                    ui.ctx().request_repaint();
                 }
                 if (!down || released)
                     && let Some(cr) = self

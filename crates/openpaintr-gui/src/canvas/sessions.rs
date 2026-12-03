@@ -75,20 +75,29 @@ impl App {
                 if let Some(pos) = ptr {
                     let cur = viewport.to_world(pos);
                     let tab = self.tab_mut();
-                    match tab.session.as_mut() {
+                    let changed = match tab.session.as_mut() {
                         Some(ActiveSession::Gradient(g)) => {
-                            g.end = snap_if(anchor, cur, modifiers.shift);
+                            let next = snap_if(anchor, cur, modifiers.shift);
+                            let diff = g.end != next;
+                            g.end = next;
+                            diff
                         }
                         Some(ActiveSession::LineCurve(lc)) => {
+                            let prev = lc.points;
                             lc.set_end(anchor, cur, modifiers.shift);
+                            lc.points != prev
                         }
                         Some(ActiveSession::Shape(s)) => {
+                            let prev = (s.bounds, s.freeform_pts.len());
                             s.set_creation_bounds(anchor, cur, modifiers.shift);
+                            (s.bounds, s.freeform_pts.len()) != prev
                         }
-                        _ => {}
+                        _ => false,
+                    };
+                    if changed {
+                        tab.editor.mark_full_refresh();
+                        ui.ctx().request_repaint();
                     }
-                    tab.editor.mark_full_refresh();
-                    ui.ctx().request_repaint();
                 }
                 if !down || released {
                     self.tab_mut().session_creation = None;

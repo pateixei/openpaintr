@@ -188,6 +188,9 @@ pub struct PreparedAffine {
 impl PreparedAffine {
     pub fn inverse(&self, (x, y): (f64, f64)) -> (f64, f64) {
         let Self { affine, sin, cos } = *self;
+        if affine.scale.0 == 0.0 || affine.scale.1 == 0.0 {
+            return (f64::INFINITY, f64::INFINITY);
+        }
         let x = x - affine.center.0 - affine.shift.0;
         let y = y - affine.center.1 - affine.shift.1;
         (
@@ -547,5 +550,14 @@ mod tests {
         assert_eq!(anchor_offset((8, 6), (3, 9), (1, 1)), (-3, 1));
         assert_eq!(constrained_size(100, (1, 4), 128), (32, 128));
         assert_eq!(constrained_size(16, (32, 8), 128), (16, 4));
+    }
+
+    #[test]
+    fn zero_scale_inverse_does_not_sample_origin_pixel() {
+        let mut affine = Affine::centered((8, 8));
+        affine.scale = (0.0, 0.0);
+        let prepared = affine.prepared();
+        let (sx, sy) = prepared.inverse((4.0, 4.0));
+        assert!(!sx.is_finite() && !sy.is_finite());
     }
 }

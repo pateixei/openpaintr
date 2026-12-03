@@ -157,9 +157,19 @@ impl PreviewState {
             }
             // A gradient covers the whole canvas, or the whole selection.
             ActiveSession::Gradient(gradient) => {
-                let content = Some(whole(size));
-                let pixels = gradient.render_preview(source, size, selection);
-                (Backdrop::Layer, content, content, Some(pixels))
+                let content = match selection {
+                    Some(sel) => sel.bounds(size),
+                    None => Some(whole(size)),
+                };
+                let region = region_of(Backdrop::Layer, content);
+                let pixels = match region {
+                    Some(region) => {
+                        let rendered = gradient.render_preview(source, size, selection);
+                        Some(crop(&rendered, size, region)?)
+                    }
+                    None => None,
+                };
+                (Backdrop::Layer, content, region, pixels)
             }
             session => {
                 let paints = session.paints(fonts, size, settings);

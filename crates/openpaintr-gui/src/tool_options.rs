@@ -22,8 +22,8 @@ impl App {
         let tab = self.tab_mut();
         if let Some(session) = tab.session.as_mut() {
             update(session);
+            tab.editor.mark_full_refresh();
         }
-        tab.editor.mark_full_refresh();
     }
 
     /// Contextual options for the active tool when no editing session is open.

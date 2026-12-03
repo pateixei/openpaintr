@@ -360,7 +360,7 @@ pub fn apply_to_document(
             .layer_pixels(index)
             .ok_or_else(|| failed(MISSING_ACTIVE_LAYER))?;
         let after = apply(operation, ctx, params, source, None, cancel)?;
-        document.layer_pixels_mut(index)?.copy_from_slice(&after);
+        document.swap_layer_pixels(index, &mut after.into())?;
     }
     Ok(())
 }

@@ -52,6 +52,7 @@ impl Document {
         cancel.check()?;
         let source = decoded?;
         drop(bytes);
+        crate::check_image_dimensions(source.w, source.h, source.layers.len())?;
         limits.check_image(source.w, source.h, source.layers.len())?;
 
         // As the file has them: its own size is limited.
