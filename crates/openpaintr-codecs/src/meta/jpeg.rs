@@ -267,12 +267,16 @@ pub(crate) fn read(bytes: &[u8], losses: &mut Vec<Loss>) -> Metadata {
                     let base = payload.as_ptr() as usize - bytes.as_ptr() as usize + MPF.len();
                     let pictures = Pictures::find(payload)?;
                     pictures.offsets(&mut data, |offset| {
-                        let relative = (base + offset as usize).checked_sub(end)?;
+                        if !keeps_trailer {
+                            return None;
+                        }
+                        let relative = base.checked_add(offset as usize)?.checked_sub(end)?;
                         (relative < trailer.len()).then_some(relative as u32)
                     })
                 };
                 if end.and_then(place).is_none() {
-                    losses.push(Loss::MetadataDiscarded);
+                    budget.give_back(payload.len());
+                    left_out = true;
                     continue;
                 }
             }
@@ -420,15 +424,25 @@ pub(crate) fn write(encoded: Vec<u8>, document: &Document) -> std::io::Result<Ve
     for part in photoshop.chunks(MAX_PAYLOAD - PHOTOSHOP.len()) {
         segment(&mut output, APP13, PHOTOSHOP, part);
     }
-    // Where the table of further pictures is, to be completed below.
-    let mut table = None;
+    // Where the tables of further pictures are, to be completed below.
+    let has_trailer = metadata
+        .blocks
+        .iter()
+        .filter(ours)
+        .any(|block| block.place == BlockPlace::Trailer);
+    let mut tables = Vec::new();
     for block in metadata.blocks.iter().filter(ours) {
         if block.place == BlockPlace::Before
             && block.data.len() <= MAX_PAYLOAD
             && let Ok(marker) = u8::try_from(block.kind)
         {
             if marker == APP2 && block.data.starts_with(MPF) {
-                table = Some((output.len() + 4, block.data.len()));
+                if !has_trailer
+                    && Pictures::find(&block.data).is_some_and(|pictures| pictures.count > 1)
+                {
+                    continue;
+                }
+                tables.push((output.len() + 4, block.data.len()));
             }
             segment(&mut output, marker, &[], &block.data);
         }
@@ -440,7 +454,7 @@ pub(crate) fn write(encoded: Vec<u8>, document: &Document) -> std::io::Result<Ve
             output.extend_from_slice(&block.data);
         }
     }
-    if let Some((at, length)) = table {
+    for (at, length) in tables {
         let payload = &mut output[at..at + length];
         if let Some(pictures) = Pictures::find(payload) {
             let base = at + MPF.len();
@@ -450,7 +464,9 @@ pub(crate) fn write(encoded: Vec<u8>, document: &Document) -> std::io::Result<Ve
                 pictures.set(payload, pictures.table + 4, end as u32);
             }
             pictures.offsets(payload, |relative| {
-                u32::try_from(end + relative as usize - base).ok()
+                end.checked_add(relative as usize)?
+                    .checked_sub(base)
+                    .and_then(|offset| u32::try_from(offset).ok())
             });
         }
     }

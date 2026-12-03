@@ -131,10 +131,8 @@ impl Clipboard {
                 return Ok(None);
             };
             let image = system.get_image();
-            if matches!(image, Err(arboard::Error::ContentNotAvailable))
-                && let Some(image) = desktop.image_from_files(system)?
-            {
-                return Ok(Some(image));
+            if matches!(image, Err(arboard::Error::ContentNotAvailable)) {
+                return desktop.image_from_files(system);
             }
             let image = image.map_err(io::Error::other)?;
             let w = u32::try_from(image.width).map_err(io::Error::other)?;

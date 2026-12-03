@@ -89,7 +89,7 @@ impl Unit {
     pub fn suffix(self) -> &'static str {
         match self {
             Self::Pixels => "px",
-            Self::Inches => "pol",
+            Self::Inches => tr("unit-inches-short"),
             Self::Centimeters => "cm",
         }
     }

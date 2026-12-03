@@ -1,5 +1,6 @@
 use super::engine_messages::{
-    EMPTY_SELECTION, INVALID_PREVIEW_SIZE, MISSING_ACTIVE_LAYER, failed, invalid_input,
+    EMPTY_SELECTION, INVALID_PARAMETER, INVALID_PREVIEW_SIZE, MISSING_ACTIVE_LAYER, failed,
+    invalid_input,
 };
 use openpaintr_core::{LayerMeta, LayerProps};
 use std::{
@@ -359,6 +360,11 @@ impl Edit {
         match self {
             Self::Restored { paste, edge, cut } => {
                 if redo {
+                    let added_layers = usize::from(matches!(**paste, Self::LayerInserted { .. }))
+                        + usize::from(matches!(edge, Some(EdgeChange::Added { .. })));
+                    if added_layers > 0 {
+                        editor.document.check_room_for_layers(added_layers)?;
+                    }
                     paste.apply(editor, true)?;
                     match edge {
                         Some(EdgeChange::Added { index, data }) => {
@@ -381,7 +387,7 @@ impl Edit {
                     match edge {
                         Some(EdgeChange::Added { index, data }) => {
                             *data = Some(editor.document.remove_layer(*index)?);
-                            editor.selected -= 1;
+                            editor.selected = editor.selected.saturating_sub(1);
                         }
                         Some(EdgeChange::Updated { index, other }) => {
                             editor.document.swap_layer_pixels(*index, other)?;
@@ -471,6 +477,7 @@ impl Edit {
                 ..
             } => {
                 if redo {
+                    document.check_room_for_layers(1)?;
                     let layer_data = data.take().expect("inserted layer data");
                     document.insert_layer_data(*index, layer_data)?;
                     editor.selected = *index;
@@ -491,6 +498,7 @@ impl Edit {
                     *data = Some(document.remove_layer(*index)?);
                     editor.selected = (*index).min(document.layer_count() - 1);
                 } else {
+                    document.check_room_for_layers(1)?;
                     let layer_data = data.take().expect("removed layer data");
                     document.insert_layer_data(*index, layer_data)?;
                     editor.selected = *prev_selected;
@@ -524,6 +532,7 @@ impl Edit {
                     *bottom_before = Some(prev_bottom);
                     editor.selected = *top_index - 1;
                 } else {
+                    document.check_room_for_layers(1)?;
                     let prev_bottom = bottom_before.take().expect("previous bottom layer");
                     let removed_top = top.take().expect("merged top layer");
                     document.replace_layer_data(*top_index - 1, prev_bottom)?;
@@ -759,6 +768,7 @@ struct HistoryEntry {
     edit: Edit,
     before: u64,
     after: u64,
+    mask_bytes: usize,
     bytes: usize,
 }
 
@@ -1587,6 +1597,31 @@ impl Editor {
         Ok(source.is_some())
     }
 
+    /// Adds `image` as a new top layer, expanding the canvas top-left anchored
+    /// to `(max(cur.w, img.w), max(cur.h, img.h))` as one history entry when
+    /// `expand_canvas` is true and the image exceeds the canvas.
+    pub fn paste_cut_into_new_layer_expanding(
+        &mut self,
+        image: Image,
+        cut: Option<u64>,
+        expand_canvas: bool,
+    ) -> io::Result<bool> {
+        let cur = self.document.dimensions();
+        let target = (cur.0.max(image.size.0), cur.1.max(image.size.1));
+        if !expand_canvas || target == cur {
+            return self.paste_cut_into_new_layer(image, cut);
+        }
+        self.finish_stroke();
+        self.edge_missed = false;
+        let mut next = geometry::canvas_size(&self.document, target, (0, 0))?;
+        let mut pixels = blit_onto_blank(&image.pixels, image.size, target, (0, 0))?.into();
+        let name = (self.names.numbered)(next.layer_count() + 1);
+        let index = next.add_layer(name)?;
+        next.swap_layer_pixels(index, &mut pixels)?;
+        self.replace_geometry(next, index, "paste-new-layer")?;
+        Ok(false)
+    }
+
     pub fn paste_into_new_layer(&mut self, image: Image) -> io::Result<()> {
         self.insert_pasted_layer(image, None)
     }
@@ -1739,6 +1774,9 @@ impl Editor {
 
     pub fn orthogonal_layer(&mut self, operation: geometry::Orthogonal) -> io::Result<()> {
         let size = self.document.dimensions();
+        if operation.size(size) != size {
+            return Err(invalid_input(INVALID_PARAMETER));
+        }
         let source = self.active_pixels()?;
         let mut pixels = try_vec_with_capacity(source.len())?;
         for y in 0..size.1 {
@@ -1751,28 +1789,26 @@ impl Editor {
     }
 
     pub fn transform_mask(&mut self, transform: Affine) -> io::Result<()> {
-        if let Some(selection) = self.transformed_mask(transform)? {
-            self.set_selection(Some(selection), "transform-selection");
-        }
+        let selection = self.transformed_mask(transform)?;
+        self.set_selection(selection, "transform-selection");
         Ok(())
     }
 
     fn transformed_mask(&self, transform: Affine) -> io::Result<Option<Selection>> {
         let size = self.document.dimensions();
-        self.selection
-            .as_ref()
-            .map(|selection| {
-                let inverse = transform.prepared();
-                Selection::from_coverage(size, |(x, y)| {
-                    let (x, y) = inverse.inverse((f64::from(x) + 0.5, f64::from(y) + 0.5));
-                    if x >= 0.0 && y >= 0.0 && x < f64::from(size.0) && y < f64::from(size.1) {
-                        selection.coverage_u8((x as u32, y as u32))
-                    } else {
-                        0
-                    }
-                })
-            })
-            .transpose()
+        let Some(selection) = self.selection.as_ref() else {
+            return Ok(None);
+        };
+        let inverse = transform.prepared();
+        let next = Selection::from_coverage(size, |(x, y)| {
+            let (x, y) = inverse.inverse((f64::from(x) + 0.5, f64::from(y) + 0.5));
+            if x >= 0.0 && y >= 0.0 && x < f64::from(size.0) && y < f64::from(size.1) {
+                selection.coverage_u8((x as u32, y as u32))
+            } else {
+                0
+            }
+        })?;
+        Ok(Some(next).filter(|selection| selection.bounds(size).is_some()))
     }
 
     /// Resamples the content of `at`, which is transparent outside `content`,
@@ -1936,14 +1972,54 @@ impl Editor {
         )
     }
 
+    pub fn clear_restoring(&mut self) {
+        self.restoring = None;
+    }
+
     pub fn commit_floating(
         &mut self,
         floating: &Image,
         transform: Affine,
         method: Resampling,
     ) -> io::Result<()> {
+        let previous_selection = self.selection.clone();
+        self.commit_floating_from(floating, transform, method, previous_selection, None)
+    }
+
+    pub fn commit_floating_from(
+        &mut self,
+        floating: &Image,
+        transform: Affine,
+        method: Resampling,
+        previous_selection: Option<Selection>,
+        previous_document: Option<Document>,
+    ) -> io::Result<()> {
         let pixels = self.preview_floating(floating, transform, method)?;
         let selection = self.transformed_mask(transform)?;
+        if let Some(previous_document) = previous_document {
+            // The canvas was expanded during preview; commit expansion, pixels,
+            // and selection together as one history entry (Rule C4).
+            self.restoring = None;
+            let selected = self.selected;
+            let mut next_pixels: Pixels = pixels.into();
+            self.document
+                .swap_layer_pixels(selected, &mut next_pixels)?;
+            let next_document = mem::replace(&mut self.document, previous_document);
+            self.selection = previous_selection;
+            self.finish_stroke();
+            let other_layer = self.selected;
+            let other_selection = mem::replace(&mut self.selection, selection);
+            let other = mem::replace(&mut self.document, next_document);
+            self.selected = selected;
+            self.mark_full_refresh();
+            self.record(Edit::Document {
+                label: "paste",
+                other,
+                other_layer,
+                other_selection,
+            });
+            return Ok(());
+        }
         let restoring = self
             .restores(floating, transform)
             .map(|restoring| (restoring.cut, restoring.same_layer));
@@ -1951,6 +2027,7 @@ impl Editor {
         let merged = restoring
             .filter(|&(_, same_layer)| !same_layer)
             .and_then(|(cut, _)| Some((cut, soft_cut::source(&self.document, cut)?)));
+        self.selection = previous_selection;
         let Some((cut, source)) = merged else {
             // Into the layer cut from, which then is no longer as the cut left
             // it, so no other paste restores it.
@@ -2010,6 +2087,7 @@ impl Editor {
         }
         self.layer_changes.note(&entry.edit);
         self.undo_bytes -= entry.bytes;
+        entry.bytes = entry.edit.approx_bytes() + entry.mask_bytes;
         self.revision = entry.before;
         self.redo.push(entry);
         Ok(true)
@@ -2025,6 +2103,7 @@ impl Editor {
             return Err(error);
         }
         self.layer_changes.note(&entry.edit);
+        entry.bytes = entry.edit.approx_bytes() + entry.mask_bytes;
         self.undo_bytes += entry.bytes;
         self.revision = entry.after;
         self.undo.push_back(entry);
@@ -2096,7 +2175,7 @@ impl Editor {
             return false;
         }
         let mut changed = false;
-        let mut dirty_points = Vec::new();
+        let mut dirty_bounds: Option<Bounds> = None;
         // A layer that shares its pixels is copied before anything is painted,
         // so that writing a pixel below cannot fail.
         if self.document.make_layer_writable(stroke.layer).is_err() {
@@ -2111,7 +2190,7 @@ impl Editor {
 
         let apply_sample = |doc: &mut Document,
                             st: &mut Stroke,
-                            dirty: &mut Vec<Point>,
+                            dirty: &mut Option<Bounds>,
                             ch: &mut bool,
                             pt @ (x, y): Point,
                             next_mask: u16,
@@ -2154,9 +2233,13 @@ impl Editor {
                 st.insert(pt, entry.0, combined_mask, combined_alpha, entry.3);
             }
             if next != current {
-                doc.set_pixel(st.layer, x, y, next)
-                    .expect("pixel existente");
-                dirty.push(pt);
+                doc.set_pixel(st.layer, x, y, next).expect("existing pixel");
+                *dirty = Some(match *dirty {
+                    Some((min, max)) => {
+                        ((min.0.min(x), min.1.min(y)), (max.0.max(x), max.1.max(y)))
+                    }
+                    None => (pt, pt),
+                });
                 *ch = true;
             }
         };
@@ -2171,7 +2254,7 @@ impl Editor {
                     apply_sample(
                         document,
                         stroke,
-                        &mut dirty_points,
+                        &mut dirty_bounds,
                         &mut changed,
                         pt,
                         mask,
@@ -2190,7 +2273,7 @@ impl Editor {
                     apply_sample(
                         document,
                         stroke,
-                        &mut dirty_points,
+                        &mut dirty_bounds,
                         &mut changed,
                         pt,
                         0,
@@ -2215,7 +2298,7 @@ impl Editor {
                     apply_sample(
                         document,
                         stroke,
-                        &mut dirty_points,
+                        &mut dirty_bounds,
                         &mut changed,
                         pt,
                         0,
@@ -2228,8 +2311,9 @@ impl Editor {
         if changed {
             self.layer_changes.layers.insert(stroke.layer);
         }
-        for pt in dirty_points {
-            self.mark_dirty_point(pt);
+        if let Some((min, max)) = dirty_bounds {
+            self.mark_dirty_point(min);
+            self.mark_dirty_point(max);
         }
         changed
     }
@@ -2331,6 +2415,7 @@ impl Editor {
             edit,
             before,
             after: self.revision,
+            mask_bytes: new_mask,
             bytes,
         });
         self.redo.clear();
@@ -2977,6 +3062,33 @@ mod tests {
         assert_eq!(editor.document.pixel(0, 1, 0), Some(neighbor));
         assert!(editor.undo()?);
         assert_eq!(editor.document.pixel(0, 0, 0), Some(original));
+        Ok(())
+    }
+
+    #[test]
+    fn paste_into_new_layer_expanding_resizes_and_undoes_in_one_step() -> io::Result<()> {
+        let mut editor = Editor::new(Document::new(8, 6)?);
+        let red = Pixel([220, 20, 20, 255]);
+        let green = Pixel([20, 200, 40, 255]);
+        editor.document.set_pixel(0, 1, 1, red)?;
+
+        let pasted = Image {
+            size: (14, 10),
+            pixels: vec![green; 14 * 10],
+            origin: (0, 0),
+        };
+        let merged = editor.paste_cut_into_new_layer_expanding(pasted, None, true)?;
+        assert!(!merged);
+        assert_eq!(editor.document.dimensions(), (14, 10));
+        assert_eq!(editor.document.layer_count(), 2);
+        assert_eq!(editor.selected, 1);
+        assert_eq!(editor.document.pixel(0, 1, 1), Some(red));
+        assert_eq!(editor.document.pixel(1, 13, 9), Some(green));
+
+        assert!(editor.undo()?);
+        assert_eq!(editor.document.dimensions(), (8, 6));
+        assert_eq!(editor.document.layer_count(), 1);
+        assert_eq!(editor.document.pixel(0, 1, 1), Some(red));
         Ok(())
     }
 }

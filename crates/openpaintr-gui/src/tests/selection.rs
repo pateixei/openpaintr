@@ -181,7 +181,7 @@ fn floating_paste_commits_after_shift_and_constrains_square() -> io::Result<()> 
         origin: (1, 1),
         pixels: vec![red; 4],
     });
-    app.paste_from_clipboard(false);
+    app.paste_from_clipboard(&context, false);
     assert!(
         app.tab()
             .session
@@ -256,10 +256,10 @@ fn a_soft_cut_pasted_onto_a_new_layer_looks_as_before() -> io::Result<()> {
         assert_ne!(app.tab().editor.document.composite()?, before);
         if into_added_layer {
             app.execute_command(&context, Command::AddLayer);
-            app.paste_from_clipboard(false);
+            app.paste_from_clipboard(&context, false);
             app.commit_active_session();
         } else {
-            app.paste_from_clipboard(true);
+            app.paste_from_clipboard(&context, true);
         }
         let editor = &app.tab().editor;
         assert_eq!(editor.document.composite()?, before, "{into_added_layer}");
@@ -268,5 +268,95 @@ fn a_soft_cut_pasted_onto_a_new_layer_looks_as_before() -> io::Result<()> {
             Some(openpaintr_core::BlendMode::Merge)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn paste_larger_image_prompts_expands_or_keeps_according_to_setting() -> io::Result<()> {
+    use crate::app_settings::PasteResizeBehavior;
+
+    let mut drv = TestDriver::new(Document::new(8, 8)?);
+    let blue = Pixel([30, 80, 220, 255]);
+
+    // Smaller image never prompts even when set to Ask.
+    drv.app.settings.paste_resize = PasteResizeBehavior::Ask;
+    drv.app.clipboard.put(clipboard::Image {
+        size: (4, 4),
+        origin: (0, 0),
+        pixels: vec![blue; 16],
+    });
+    drv.app.paste_from_clipboard(&drv.ctx, false);
+    assert!(drv.app.paste_resize_dialog.is_none());
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (8, 8));
+    drv.app.commit_active_session();
+
+    // Larger image with Ask opens the confirmation modal without resizing yet.
+    let large = || clipboard::Image {
+        size: (16, 12),
+        origin: (0, 0),
+        pixels: vec![blue; 16 * 12],
+    };
+    drv.app.clipboard.put(large());
+    drv.app.paste_from_clipboard(&drv.ctx, false);
+    assert!(drv.app.paste_resize_dialog.is_some());
+    assert!(drv.app.has_modal_open());
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (8, 8));
+
+    // Rendering the modal and pressing Escape cancels without changing settings or canvas.
+    drv.step();
+    drv.send_key(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(drv.app.paste_resize_dialog.is_none());
+    assert_eq!(drv.app.settings.paste_resize, PasteResizeBehavior::Ask);
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (8, 8));
+
+    // Keep: pastes larger image without expanding or prompting.
+    drv.app.settings.paste_resize = PasteResizeBehavior::Keep;
+    drv.app.clipboard.put(large());
+    drv.app.paste_from_clipboard(&drv.ctx, true);
+    assert!(drv.app.paste_resize_dialog.is_none());
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (8, 8));
+    assert!(drv.app.tab_mut().editor.undo()?);
+
+    // Expand: expands canvas automatically for both Paste into New Layer and Paste.
+    drv.app.settings.paste_resize = PasteResizeBehavior::Expand;
+    drv.app.clipboard.put(large());
+    drv.app.paste_from_clipboard(&drv.ctx, true);
+    assert!(drv.app.paste_resize_dialog.is_none());
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (16, 12));
+    assert_eq!(drv.app.tab().editor.document.pixel(1, 15, 11), Some(blue));
+    // Single undo restores the 8x8 canvas.
+    assert!(drv.app.tab_mut().editor.undo()?);
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (8, 8));
+
+    drv.app.clipboard.put(large());
+    drv.app.paste_from_clipboard(&drv.ctx, false);
+    assert!(drv.app.paste_resize_dialog.is_none());
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (16, 12));
+    // Cancelling a floating paste that expanded the canvas restores the original 8x8 canvas.
+    drv.send_key(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(drv.app.tab().session.is_none());
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (8, 8));
+
+    drv.app.clipboard.put(large());
+    drv.app.paste_from_clipboard(&drv.ctx, false);
+    assert!(drv.app.paste_resize_dialog.is_none());
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (16, 12));
+    drv.app.commit_active_session();
+    assert_eq!(drv.app.tab().editor.document.pixel(0, 15, 11), Some(blue));
+    // Single undo restores the original 8x8 canvas (Rule C4).
+    assert!(drv.app.tab_mut().editor.undo()?);
+    assert_eq!(drv.app.tab().editor.document.dimensions(), (8, 8));
+
+    // Cancelling a floating paste after SelectAll + Copy must not undo earlier edits.
+    drv.app.execute_command(&drv.ctx, Command::SelectAll);
+    drv.app.execute_command(&drv.ctx, Command::Fill);
+    let filled = drv.app.tab().editor.document.pixel(0, 0, 0);
+    let undo_before = drv.app.tab().editor.undo_len();
+    drv.app.execute_command(&drv.ctx, Command::Copy);
+    drv.app.paste_from_clipboard(&drv.ctx, false);
+    drv.send_key(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(drv.app.tab().session.is_none());
+    assert_eq!(drv.app.tab().editor.undo_len(), undo_before);
+    assert_eq!(drv.app.tab().editor.document.pixel(0, 0, 0), filled);
     Ok(())
 }

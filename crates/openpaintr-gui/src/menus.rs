@@ -212,6 +212,7 @@ impl App {
                 ToggleHistory,
                 self.dock.open == Some(crate::panels::dock::DockMode::History),
             ),
+            (ToggleTools, self.tool_rail_open),
         ] {
             let hint = self.shortcuts.hint(command);
             if menu_check_item(ui, enabled, command.label(), &hint) {

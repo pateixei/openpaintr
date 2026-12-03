@@ -336,14 +336,17 @@ fn shapes(
 
     // The tint, with an antialiased fringe.
     let fill = material.fill(fill_opacity * opacity);
+    let n = points.len() as u32;
     let mut mesh = Mesh::default();
+    mesh.vertices.reserve(points.len() * 2);
+    mesh.indices
+        .reserve((triangles.len() + points.len() * 2) * 3);
     for &pos in inner {
         mesh.colored_vertex(pos, fill);
     }
     for [a, b, c] in triangles {
         mesh.add_triangle(*a, *b, *c);
     }
-    let n = points.len() as u32;
     for (&p, &normal) in points.iter().zip(normals) {
         mesh.colored_vertex(p + normal * FEATHER, Color32::TRANSPARENT);
     }
@@ -356,6 +359,8 @@ fn shapes(
     // The lit border, brightest at the top.
     let bounds = silhouette.bounds();
     let mut light = Mesh::default();
+    light.vertices.reserve(points.len() * 4);
+    light.indices.reserve(points.len() * 18);
     for (&p, &normal) in points.iter().zip(normals) {
         let t = ((p.y - bounds.top()) / bounds.height().max(1.0)).clamp(0.0, 1.0);
         let lit = lerp_color(material.highlight, material.border, t.sqrt());
@@ -394,7 +399,15 @@ impl Outline {
         if points.len() < 3 {
             return None;
         }
-        let triangles = triangulate(&points);
+        // A lone rounded rectangle is strictly convex, so an O(n) triangle fan
+        // avoids the O(n^3) ear-clipper on every bar, rail, and dialog frame.
+        let triangles = if silhouette.has_content() {
+            triangulate(&points)
+        } else {
+            (1..points.len() as u32 - 1)
+                .map(|i| [0, i, i + 1])
+                .collect()
+        };
         let normals = normals(&points);
         let inner = points
             .iter()
@@ -432,6 +445,8 @@ pub fn paint(
         let clip = painter.clip_rect().intersect(backdrop.image);
         if clip.is_positive() && clip.intersects(silhouette.bounds()) {
             let mut mesh = Mesh::with_texture(backdrop.texture);
+            mesh.vertices.reserve(outline.inner.len());
+            mesh.indices.reserve(outline.triangles.len() * 3);
             let color = Color32::WHITE.gamma_multiply(opacity);
             for &pos in &outline.inner {
                 let uv = ((pos - backdrop.image.min) / backdrop.image.size()).to_pos2();

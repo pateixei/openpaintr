@@ -635,7 +635,7 @@ pub fn picker(
             }
         }
         if ui
-            .small_button("P/B")
+            .small_button(tr("black-white-short"))
             .on_hover_text(tr("restore-black-white"))
             .clicked()
         {

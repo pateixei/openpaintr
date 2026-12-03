@@ -92,10 +92,15 @@ impl<'a> Tiff<'a> {
     /// The entries of the directory at `at` whose values lie within the block,
     /// and the offset of the directory that follows, zero if none.
     pub fn directory(&self, at: usize) -> Option<(Vec<Entry>, usize)> {
-        let count = usize::from(self.u16(at)?).min(MAX_ENTRIES);
+        let raw_count = usize::from(self.u16(at)?);
+        let available = self.bytes.len().saturating_sub(at.saturating_add(2)) / 12;
+        let count = raw_count.min(MAX_ENTRIES).min(available);
         let mut entries = Vec::with_capacity(count);
         for index in 0..count {
             let at = at.checked_add(2 + 12 * index)?;
+            if at.checked_add(12).is_none_or(|end| end > self.bytes.len()) {
+                break;
+            }
             let (tag, kind, count) = (self.u16(at)?, self.u16(at + 2)?, self.u32(at + 4)?);
             let Some(length) = size_of(kind).checked_mul(count as usize) else {
                 continue;
@@ -121,7 +126,10 @@ impl<'a> Tiff<'a> {
                 length,
             });
         }
-        let following = self.u32(at.checked_add(2 + 12 * count)?).unwrap_or(0);
+        let following = at
+            .checked_add(2 + 12 * raw_count)
+            .and_then(|offset| self.u32(offset))
+            .unwrap_or(0);
         Some((entries, following as usize))
     }
 

@@ -27,14 +27,32 @@ pub fn keeps(codec: &dyn Codec, document: &Document, options: &Options) -> std::
     if losses.iter().all(harmless) {
         return Ok(true);
     }
-    let pixels = document.composite()?;
+    let only_pixel_or_harmless = losses.iter().all(|loss| {
+        matches!(
+            loss,
+            Loss::Lossy
+                | Loss::StalePreview
+                | Loss::MakerNote
+                | Loss::MergeMode
+                | Loss::CutEdge
+                | Loss::TransparencyRemoved
+                | Loss::TransparencyReduced
+                | Loss::Colors
+        )
+    });
+    if !only_pixel_or_harmless {
+        return Ok(false);
+    }
+    let Some(pixels) = document.layer_pixels(0) else {
+        return Ok(false);
+    };
     Ok(losses.into_iter().all(|loss| match loss {
         Loss::Lossy | Loss::StalePreview | Loss::MakerNote | Loss::MergeMode | Loss::CutEdge => {
             true
         }
         Loss::TransparencyRemoved => pixels.iter().all(|pixel| pixel.0[3] == 255),
         Loss::TransparencyReduced => pixels.iter().all(|pixel| matches!(pixel.0[3], 0 | 255)),
-        Loss::Colors => few_colors(&pixels),
+        Loss::Colors => few_colors(pixels),
         _ => false,
     }))
 }

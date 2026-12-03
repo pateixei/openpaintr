@@ -20,11 +20,18 @@ pub fn expand(
         .checked_mul(height)
         .ok_or(io::ErrorKind::OutOfMemory)?;
     const EMPTY: u32 = u32::MAX;
+    let mut base_cov = openpaintr_core::try_vec_filled(area, 0_u8)?;
+    for_each_row(&mut base_cov, width, |y, row| {
+        for (x, cov) in row.iter_mut().enumerate() {
+            *cov = coverage((x as u32, y as u32));
+        }
+    });
     let mut nearest = openpaintr_core::try_vec_filled(area, EMPTY)?;
     for_each_row(&mut nearest, width, |y, row| {
+        let cov_row = &base_cov[y * width..(y + 1) * width];
         let mut site = EMPTY;
         for (x, nearest) in row.iter_mut().enumerate() {
-            if coverage((x as u32, y as u32)) > 0 {
+            if cov_row[x] > 0 {
                 site = x as u32;
             }
             *nearest = site;
@@ -77,8 +84,7 @@ pub fn expand(
                 index += 1;
             }
             let (source_y, _) = envelope[index];
-            let point = (x as u32, y as u32);
-            let base = coverage(point);
+            let base = base_cov[y * width + x];
             let source_x = horizontal(source_y);
             let dx = x as f64 - f64::from(source_x);
             let dy = y as f64 - source_y as f64;
@@ -86,7 +92,7 @@ pub fn expand(
             if base < 255 && dx.abs().max(dy.abs()) < radius + 1.0 {
                 // An antialiased source pixel only covers part of its cell.
                 // Estimate its footprint with an equal-area square for distance sampling.
-                let source_coverage = coverage((source_x, source_y as u32));
+                let source_coverage = base_cov[source_y * width + source_x as usize];
                 let half_side = 0.5 * (f64::from(source_coverage) / 255.0).sqrt();
                 let falloff = |ox: f64, oy: f64| {
                     let edge_x = (ox.abs() - half_side).max(0.0);

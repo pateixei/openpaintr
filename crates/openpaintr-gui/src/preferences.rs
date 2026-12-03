@@ -3,7 +3,7 @@
 
 use eframe::egui::{self, vec2};
 
-use super::app_settings::{AaMode, GlobalSettings, TextStyle};
+use super::app_settings::{AaMode, GlobalSettings, PasteResizeBehavior, TextStyle};
 use super::dialog_chrome::{Button, Chrome};
 use super::dialogs::{escaped, modal};
 use super::history_budget::HistoryMemory;
@@ -152,6 +152,15 @@ impl Preferences {
                 ui.label(tr("antialiasing"));
                 for mode in AaMode::ALL {
                     ui.radio_value(&mut self.settings.antialiasing, mode, tr(mode.label_key()));
+                }
+                ui.add_space(6.0);
+                ui.label(tr("paste-larger-image"));
+                for behavior in PasteResizeBehavior::ALL {
+                    ui.radio_value(
+                        &mut self.settings.paste_resize,
+                        behavior,
+                        tr(behavior.label_key()),
+                    );
                 }
             }
             Section::Performance => {

@@ -1040,3 +1040,41 @@ fn zooming_grows_and_shrinks_a_centered_image_evenly() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn tool_rail_collapses_and_expands_freeing_canvas_space() -> io::Result<()> {
+    let mut drv = TestDriver::with_screen(Document::new(640, 480)?, 1120.0, 760.0);
+    drv.step();
+    drv.step();
+    assert!(drv.app.tool_rail_open);
+    let expanded_canvas = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .unwrap()
+        .rect;
+
+    drv.app.tool_rail_open = false;
+    drv.step();
+    drv.step();
+    let collapsed_canvas = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .unwrap()
+        .rect;
+    assert!(
+        collapsed_canvas.center().x < expanded_canvas.center().x,
+        "collapsing left tool rail should shift canvas left: expanded={expanded_canvas:?}, collapsed={collapsed_canvas:?}"
+    );
+
+    // The collapsed tool rail sits at the top of the workspace (same top as
+    // the central panel, above the tab bar).
+    let rail_top = drv.ctx.available_rect().top();
+    drv.click(
+        pos2(24.0, rail_top + 25.0),
+        PointerButton::Primary,
+        egui::Modifiers::NONE,
+    );
+    drv.step();
+    assert!(drv.app.tool_rail_open);
+    Ok(())
+}

@@ -9,9 +9,9 @@ use img_core::{ERR_LIMIT, ERR_NOMEM, ERR_UNSUPPORTED, ImgDec, Surface};
 use img_pdn::{DocRef, LayerRef};
 
 use crate::{
-    BlendMode, CancelToken, CutEdge, Document, Layer, LayerData, MAX_PIXELS, Metadata, Pixel,
-    ReadLimits, Resolution, ResolutionUnit, check_layer_pixel_limit, diagnostic::msg, pdn_metadata,
-    try_vec_with_capacity,
+    BlendMode, CancelToken, CutEdge, Document, Layer, LayerData, MAX_IMAGE_SIDE, MAX_PIXELS,
+    Metadata, Pixel, ReadLimits, Resolution, ResolutionUnit, check_layer_pixel_limit,
+    diagnostic::msg, image_too_large, pdn_metadata, try_vec_with_capacity,
 };
 
 // Satisfy JFLib's platform linker without using its application entry point.
@@ -34,13 +34,16 @@ impl Document {
         let bytes = limits.read(input, MAX_FILE_BYTES, msg::PDN_FILE_SIZE)?;
         cancel.check()?;
         let pixels = limits.max_pixels.clamp(1, MAX_PIXELS);
+        // Leave headroom for NRBF/gzip metadata tables on small images while
+        // still capping multi-layer pixel allocations to the caller's budget.
+        let maxmem = pixels.saturating_mul(4).clamp(1024 * 1024, MAX_PIXELS * 4);
         let options = ImgDec {
             maxpx: pixels,
-            maxmem: MAX_PIXELS * 4,
+            maxmem,
             cancel: Some(cancel.flag()),
             ..ImgDec::default()
         };
-        let decoded = img_pdn::decode(&bytes, Some(&options)).map_err(|code| {
+        let map_pdn_err = |code: i32| {
             let (kind, message) = match code {
                 ERR_UNSUPPORTED => (io::ErrorKind::Unsupported, msg::PDN_VARIANT),
                 ERR_LIMIT => (io::ErrorKind::InvalidData, msg::PDN_DECODE_LIMIT),
@@ -48,10 +51,42 @@ impl Document {
                 _ => (io::ErrorKind::InvalidData, msg::PDN_INVALID),
             };
             crate::Diagnostic::io(kind, message)
-        });
+        };
+        let probe =
+            img_pdn::decode_ex(&bytes, Some(&options), img_pdn::PDND_PROBE).map_err(map_pdn_err);
+        cancel.check()?;
+        let probe = probe?;
+        if probe.w == 0 || probe.h == 0 {
+            return Err(crate::Diagnostic::io(
+                io::ErrorKind::InvalidData,
+                msg::PDN_EMPTY,
+            ));
+        }
+        if probe.w > MAX_IMAGE_SIDE || probe.h > MAX_IMAGE_SIDE {
+            return Err(image_too_large());
+        }
+        limits.check_image(probe.w, probe.h, 1)?;
+
+        let decoded = img_pdn::decode(&bytes, Some(&options)).map_err(map_pdn_err);
         cancel.check()?;
         let source = decoded?;
         drop(bytes);
+        if source.w == 0 || source.h == 0 || source.layers.is_empty() {
+            return Err(crate::Diagnostic::io(
+                io::ErrorKind::InvalidData,
+                msg::PDN_EMPTY,
+            ));
+        }
+        if source.w > MAX_IMAGE_SIDE || source.h > MAX_IMAGE_SIDE {
+            return Err(image_too_large());
+        }
+        let pixel_count = check_layer_pixel_limit(
+            source.w,
+            source.h,
+            source.layers.len(),
+            io::ErrorKind::InvalidData,
+            msg::PDN_LAYER_LIMIT,
+        )?;
         limits.check_image(source.w, source.h, source.layers.len())?;
 
         // As the file has them: its own size is limited.
@@ -73,19 +108,6 @@ impl Document {
             pdn_items: Arc::new(items),
             source_picture: None,
         };
-        if document.width == 0 || document.height == 0 || source.layers.is_empty() {
-            return Err(crate::Diagnostic::io(
-                io::ErrorKind::InvalidData,
-                msg::PDN_EMPTY,
-            ));
-        }
-        let pixel_count = check_layer_pixel_limit(
-            document.width,
-            document.height,
-            source.layers.len(),
-            io::ErrorKind::InvalidData,
-            msg::PDN_LAYER_LIMIT,
-        )?;
         let row_bytes = document.width as usize * 4;
         for layer in source.layers {
             let surface = layer.sf;

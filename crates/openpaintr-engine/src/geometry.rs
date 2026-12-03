@@ -188,6 +188,9 @@ pub struct PreparedAffine {
 impl PreparedAffine {
     pub fn inverse(&self, (x, y): (f64, f64)) -> (f64, f64) {
         let Self { affine, sin, cos } = *self;
+        if affine.scale.0 == 0.0 || affine.scale.1 == 0.0 {
+            return (f64::INFINITY, f64::INFINITY);
+        }
         let x = x - affine.center.0 - affine.shift.0;
         let y = y - affine.center.1 - affine.shift.1;
         (
@@ -214,9 +217,9 @@ impl PreparedAffine {
             y: 0..canvas.1,
         };
         let Area { min, max } = source;
-        // A collapsed axis has no meaningful inverse: leave nothing out.
+        // A collapsed axis has no meaningful inverse: nothing can be sampled.
         if self.affine.scale.0 == 0.0 || self.affine.scale.1 == 0.0 {
-            return everything;
+            return PixelRange { x: 0..0, y: 0..0 };
         }
         // Bilinear sampling reaches half a source pixel past the content; the
         // full pixel also absorbs rounding.
@@ -291,6 +294,9 @@ pub fn resample(
     let (x, y) = (f64::from(point.0), f64::from(point.1));
     let nearest = |position| {
         let (sx, sy) = inverse(position);
+        if !sx.is_finite() || !sy.is_finite() {
+            return Pixel::default();
+        }
         at(sx.floor() as i64, sy.floor() as i64)
     };
     match method {
@@ -307,6 +313,9 @@ pub fn resample(
         }
         Resampling::Bilinear => {
             let (sx, sy) = inverse((x + 0.5, y + 0.5));
+            if !sx.is_finite() || !sy.is_finite() {
+                return Pixel::default();
+            }
             let (sx, sy) = (sx - 0.5, sy - 0.5);
             let (left, top) = (sx.floor() as i64, sy.floor() as i64);
             let (dx, dy) = (sx - left as f64, sy - top as f64);
@@ -547,5 +556,32 @@ mod tests {
         assert_eq!(anchor_offset((8, 6), (3, 9), (1, 1)), (-3, 1));
         assert_eq!(constrained_size(100, (1, 4), 128), (32, 128));
         assert_eq!(constrained_size(16, (32, 8), 128), (16, 4));
+    }
+
+    #[test]
+    fn zero_scale_inverse_does_not_sample_origin_pixel() {
+        let mut affine = Affine::centered((8, 8));
+        affine.scale = (0.0, 0.0);
+        let prepared = affine.prepared();
+        let (sx, sy) = prepared.inverse((4.0, 4.0));
+        assert!(!sx.is_finite() && !sy.is_finite());
+        assert_eq!(
+            prepared.destination(Area::new((0, 0), (8, 8)), (8, 8)),
+            PixelRange { x: 0..0, y: 0..0 }
+        );
+        let red = Pixel([255, 0, 0, 255]);
+        for method in [
+            Resampling::Nearest,
+            Resampling::Bilinear,
+            Resampling::Antialiased,
+        ] {
+            let value = resample(
+                |x, y| pixel(&[red; 64], (8, 8), x, y),
+                |p| prepared.inverse(p),
+                (4, 4),
+                method,
+            );
+            assert_eq!(value, Pixel::default());
+        }
     }
 }

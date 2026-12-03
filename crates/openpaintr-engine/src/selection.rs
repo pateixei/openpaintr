@@ -4,7 +4,7 @@ use std::{collections::VecDeque, io, sync::Arc};
 
 use gfx::path::Path as GfxPath;
 use gfx::raster::Raster;
-use gfx::tmask::{TM_ADD, TM_INTERSECT, TM_REPLACE, TM_SUB, TM_XOR, TMask};
+use gfx::tmask::{Span, TM_ADD, TM_INTERSECT, TM_REPLACE, TM_SUB, TM_XOR, TMask};
 use openpaintr_core::math;
 use openpaintr_core::{Pixel, for_each_row, try_vec_filled};
 
@@ -61,10 +61,20 @@ impl Combine {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Eq)]
 pub enum Region {
     Shape(Shape, Bounds),
     Mask(Arc<Mask>),
+}
+
+impl PartialEq for Region {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Shape(s1, b1), Self::Shape(s2, b2)) => s1 == s2 && b1 == b2,
+            (Self::Mask(m1), Self::Mask(m2)) => Arc::ptr_eq(m1, m2) || m1 == m2,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -77,11 +87,28 @@ impl PartialEq for Mask {
         if self.inner.w != other.inner.w || self.inner.h != other.inner.h {
             return false;
         }
+        let w = self.inner.w as i32;
         for y in 0..self.inner.h as i32 {
-            for x in 0..self.inner.w as i32 {
-                if self.inner.get(x, y) != other.inner.get(x, y) {
+            let mut x = 0;
+            while x < w {
+                let (s1, n1) = self.inner.span(x, y, w - x);
+                let (s2, n2) = other.inner.span(x, y, w - x);
+                let step = n1.min(n2) as usize;
+                let equal = match (s1, s2) {
+                    (Span::Empty, Span::Empty) | (Span::Full, Span::Full) => true,
+                    (Span::Empty, Span::Full) | (Span::Full, Span::Empty) => false,
+                    (Span::Bytes(a), Span::Bytes(b)) => a[..step] == b[..step],
+                    (Span::Bytes(a), Span::Empty) | (Span::Empty, Span::Bytes(a)) => {
+                        a[..step].iter().all(|&v| v == 0)
+                    }
+                    (Span::Bytes(a), Span::Full) | (Span::Full, Span::Bytes(a)) => {
+                        a[..step].iter().all(|&v| v == 255)
+                    }
+                };
+                if !equal {
                     return false;
                 }
+                x += step as i32;
             }
         }
         true
@@ -142,14 +169,47 @@ impl Mask {
     }
 
     fn bounds(&self, inverted: bool) -> Option<Bounds> {
-        let bbox = if inverted {
-            let mut copy = self.inner.clone();
-            copy.invert();
-            copy.bbox()
-        } else {
-            self.inner.bbox()
-        };
-        bbox.map(|[x0, y0, x1, y1]| ((x0 as u32, y0 as u32), ((x1 - 1) as u32, (y1 - 1) as u32)))
+        if !inverted {
+            return self.inner.bbox().map(|[x0, y0, x1, y1]| {
+                ((x0 as u32, y0 as u32), ((x1 - 1) as u32, (y1 - 1) as u32))
+            });
+        }
+        let w = self.inner.w as i32;
+        let h = self.inner.h as i32;
+        let mut min_x = u32::MAX;
+        let mut min_y = u32::MAX;
+        let mut max_x = 0u32;
+        let mut max_y = 0u32;
+        for y in 0..h {
+            let mut x = 0;
+            let mut row_hit = false;
+            while x < w {
+                let (span, n) = self.inner.span(x, y, w - x);
+                match span {
+                    Span::Full => {}
+                    Span::Empty => {
+                        min_x = min_x.min(x as u32);
+                        max_x = max_x.max((x + n - 1) as u32);
+                        row_hit = true;
+                    }
+                    Span::Bytes(bytes) => {
+                        let slice = &bytes[..n as usize];
+                        if let Some(first) = slice.iter().position(|&v| v < 255) {
+                            let last = slice.iter().rposition(|&v| v < 255).unwrap_or(first);
+                            min_x = min_x.min((x + first as i32) as u32);
+                            max_x = max_x.max((x + last as i32) as u32);
+                            row_hit = true;
+                        }
+                    }
+                }
+                x += n;
+            }
+            if row_hit {
+                min_y = min_y.min(y as u32);
+                max_y = max_y.max(y as u32);
+            }
+        }
+        (min_x <= max_x && min_y <= max_y).then_some(((min_x, min_y), (max_x, max_y)))
     }
 }
 
@@ -437,11 +497,17 @@ impl Selection {
     }
 
     pub fn bounds(&self, size: Point) -> Option<Bounds> {
+        if size.0 == 0 || size.1 == 0 {
+            return None;
+        }
         match &self.region {
             Region::Mask(mask) => mask.bounds(self.inverted),
             Region::Shape(shape, (min, max)) => {
                 if !self.inverted {
-                    return Some((*min, *max));
+                    if min.0 >= size.0 || min.1 >= size.1 || min.0 > max.0 || min.1 > max.1 {
+                        return None;
+                    }
+                    return Some((*min, (max.0.min(size.0 - 1), max.1.min(size.1 - 1))));
                 }
                 if *shape == Shape::Rectangle {
                     if *min == (0, 0) && *max == (size.0 - 1, size.1 - 1) {

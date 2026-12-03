@@ -1,9 +1,9 @@
 //! Windows bitmaps, through JFLib.
 
+use std::borrow::Cow;
 use std::io::{self, Write};
 
-use gfx::Surface;
-use img_core::{ImgDec, ImgMeta, ImgOpt};
+use img_core::ImgOpt;
 use openpaintr_core::{Document, Pixel, try_vec_with_capacity};
 
 use crate::{
@@ -40,35 +40,24 @@ const FORMAT: Format = Format {
 /// The sizes of the headers that a bitmap without its file header begins with.
 const HEADER_SIZES: [u32; 6] = [12, 40, 52, 56, 108, 124];
 
-/// Reads a bitmap, adding the file header that one stored without it lacks.
-fn decode_bitmap(data: &[u8], surface: &mut Surface, dec: &ImgDec, meta: &mut ImgMeta) -> i32 {
-    if data.starts_with(b"BM") {
-        return img_bmp::decode_ex(data, surface, dec, meta);
-    }
-    match with_file_header(data) {
-        Some(file) => img_bmp::decode_ex(&file, surface, dec, meta),
-        None => img_core::ERR_HDR,
-    }
-}
-
 /// `data`, which begins with a bitmap's information header, as a whole file.
-/// `None` if the header is not one, or there is no memory for the copy.
-fn with_file_header(data: &[u8]) -> Option<Vec<u8>> {
+fn with_file_header(data: &[u8]) -> io::Result<Vec<u8>> {
+    let invalid = || crate::messages::invalid_image();
     let word = |at: usize| {
-        data.get(at..at + 4)?
-            .try_into()
-            .ok()
+        data.get(at..at + 4)
+            .and_then(|slice| slice.try_into().ok())
             .map(u32::from_le_bytes)
+            .ok_or_else(invalid)
     };
     let short = |at: usize| {
-        data.get(at..at + 2)?
-            .try_into()
-            .ok()
+        data.get(at..at + 2)
+            .and_then(|slice| slice.try_into().ok())
             .map(u16::from_le_bytes)
+            .ok_or_else(invalid)
     };
     let size = word(0)?;
     if !HEADER_SIZES.contains(&size) {
-        return None;
+        return Err(invalid());
     }
     // The pixels follow the header, any color masks, and the palette.
     let (bits, masks, entry) = if size == 12 {
@@ -84,14 +73,18 @@ fn with_file_header(data: &[u8]) -> Option<Vec<u8>> {
     };
     let palette = colors.min(1 << 16) * entry;
     let offset = 14 + size + masks + palette;
-    let length = u32::try_from(data.len()).ok()?.checked_add(14)?;
-    let mut file = try_vec_with_capacity(data.len().checked_add(14)?).ok()?;
+    let length = u32::try_from(data.len())
+        .ok()
+        .and_then(|len| len.checked_add(14))
+        .ok_or_else(invalid)?;
+    let capacity = data.len().checked_add(14).ok_or_else(invalid)?;
+    let mut file = try_vec_with_capacity(capacity)?;
     file.extend_from_slice(b"BM");
     for value in [length, 0, offset] {
         file.extend_from_slice(&value.to_le_bytes());
     }
     file.extend_from_slice(data);
-    Some(file)
+    Ok(file)
 }
 
 pub struct BmpCodec;
@@ -112,7 +105,14 @@ impl Codec for BmpCodec {
     }
 
     fn decode(&self, input: &mut dyn Source, job: &Job) -> io::Result<Decoded> {
-        jflib::decode(input, job, decode_bitmap, Loss::Pages)
+        job.cancel.check()?;
+        let bytes = job.limits.read_file(input)?;
+        let bitmap = if bytes.starts_with(b"BM") {
+            Cow::Borrowed(bytes.as_slice())
+        } else {
+            Cow::Owned(with_file_header(&bytes)?)
+        };
+        jflib::decode_bytes(&bitmap, job, img_bmp::decode_ex, Loss::Pages)
     }
 
     fn options(&self) -> &[OptionSpec] {

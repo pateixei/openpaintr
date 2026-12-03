@@ -1,5 +1,7 @@
 //! The options of the painting, selection, and vector tools.
 
+use openpaintr_core::Pixel;
+
 use super::gradient_tool::GradientParams;
 use super::selection::Combine;
 use super::text_tool::TextParams;
@@ -33,6 +35,7 @@ pub(super) struct ToolSettings {
     pub(super) shape: ShapeParams,
     pub(super) text: TextParams,
     pub(super) shape_thickness: u32,
+    pub(super) recolor_target: Option<Pixel>,
 }
 
 impl Default for ToolSettings {
@@ -59,6 +62,7 @@ impl Default for ToolSettings {
             shape: ShapeParams::default(),
             text: TextParams::default(),
             shape_thickness: LineCurveParams::default().thickness,
+            recolor_target: None,
         }
     }
 }

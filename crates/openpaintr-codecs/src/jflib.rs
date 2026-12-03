@@ -101,6 +101,16 @@ pub(crate) fn decode(
 ) -> io::Result<Decoded> {
     job.cancel.check()?;
     let bytes = job.limits.read_file(input)?;
+    decode_bytes(&bytes, job, decoder, several)
+}
+
+pub(crate) fn decode_bytes(
+    bytes: &[u8],
+    job: &Job,
+    decoder: Decoder,
+    several: Loss,
+) -> io::Result<Decoded> {
+    job.cancel.check()?;
     let options = |flags| ImgDec {
         flags: IMGD_STRAIGHT | flags,
         maxpx: job.limits.max_pixels.clamp(1, MAX_PIXELS),
@@ -110,7 +120,7 @@ pub(crate) fn decode(
     };
     // The header alone first, so that nothing is allocated for a refused size.
     let (mut surface, mut header) = (Surface::default(), ImgMeta::default());
-    let code = decoder(&bytes, &mut surface, &options(IMGD_PROBE), &mut header);
+    let code = decoder(bytes, &mut surface, &options(IMGD_PROBE), &mut header);
     if code != 0 {
         return Err(failure(code, job));
     }
@@ -121,7 +131,7 @@ pub(crate) fn decode(
     }
 
     let (mut surface, mut meta) = (Surface::default(), ImgMeta::default());
-    let code = decoder(&bytes, &mut surface, &options(0), &mut meta);
+    let code = decoder(bytes, &mut surface, &options(0), &mut meta);
     if code != 0 {
         return Err(failure(code, job));
     }

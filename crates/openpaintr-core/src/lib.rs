@@ -547,7 +547,7 @@ impl Document {
         &self,
         width: u32,
         height: u32,
-        mut sample: impl FnMut(&[Pixel], u32, u32) -> Pixel,
+        sample: impl Fn(&[Pixel], u32, u32) -> Pixel + Sync,
     ) -> io::Result<Self> {
         check_image_dimensions(width, height, self.layers.len())?;
         let mut mapped = Self {
@@ -561,19 +561,19 @@ impl Document {
         let mut blank: Option<Pixels> = None;
         for layer in &self.layers {
             let mut pixels = mapped.allocate_pixels()?;
-            for (index, pixel) in pixels.iter_mut().enumerate() {
-                *pixel = sample(
-                    &layer.pixels,
-                    (index % width as usize) as u32,
-                    (index / width as usize) as u32,
-                );
-            }
+            let src: &[Pixel] = &layer.pixels;
+            parallel::for_each_row(&mut pixels, width as usize, |y, row| {
+                let y = y as u32;
+                for (x, pixel) in row.iter_mut().enumerate() {
+                    *pixel = sample(src, x as u32, y);
+                }
+            });
             // Layers that stay empty go on sharing one buffer.
             let pixels = if layer.pixels.is_blank() && pixels.iter().all(|p| *p == Pixel::default())
             {
                 match &blank {
                     Some(blank) => blank.clone(),
-                    None => blank.insert(Pixels::blank(pixels.len())?).clone(),
+                    None => blank.insert(Pixels::from_blank(pixels)).clone(),
                 }
             } else {
                 pixels.into()
@@ -683,16 +683,21 @@ impl Document {
         Ok(())
     }
 
-    /// Whether `count` more layers stay within the total pixel limit.
-    pub fn has_room_for_layers(&self, count: usize) -> bool {
+    /// Checks whether `count` more layers stay within the total pixel limit.
+    pub fn check_room_for_layers(&self, count: usize) -> io::Result<()> {
         check_layer_pixel_limit(
             self.width,
             self.height,
             self.layers.len().saturating_add(count),
             io::ErrorKind::InvalidInput,
             msg::TOTAL_LAYER_LIMIT,
-        )
-        .is_ok()
+        )?;
+        Ok(())
+    }
+
+    /// Whether `count` more layers stay within the total pixel limit.
+    pub fn has_room_for_layers(&self, count: usize) -> bool {
+        self.check_room_for_layers(count).is_ok()
     }
 
     /// Whether the layer keeps the edges of soft cuts and can take more: it is
@@ -798,22 +803,40 @@ impl Document {
         };
         let top = self.remove_layer(index)?;
         if let Some(mut merged) = merged {
+            let width = self.width as usize;
             if bottom_before.visible {
                 if bottom_before.opacity == 255 {
-                    merged.copy_from_slice(&bottom_before.pixels);
-                    blend_onto(&mut merged, &top.pixels, top.blend, top.opacity);
+                    let bottom_px: &[Pixel] = &bottom_before.pixels;
+                    let top_px: &[Pixel] = &top.pixels;
+                    parallel::for_each_row(&mut merged, width, |y, row| {
+                        let start = y * width;
+                        let end = start + width;
+                        row.copy_from_slice(&bottom_px[start..end]);
+                        blend_onto(row, &top_px[start..end], top.blend, top.opacity);
+                    });
                 } else {
-                    blend_onto(
-                        &mut merged,
-                        &bottom_before.pixels,
-                        BlendMode::Normal,
-                        bottom_before.opacity,
-                    );
-                    blend_onto(&mut merged, &top.pixels, top.blend, top.opacity);
+                    let bottom_px: &[Pixel] = &bottom_before.pixels;
+                    let top_px: &[Pixel] = &top.pixels;
+                    parallel::for_each_row(&mut merged, width, |y, row| {
+                        let start = y * width;
+                        let end = start + width;
+                        blend_onto(
+                            row,
+                            &bottom_px[start..end],
+                            BlendMode::Normal,
+                            bottom_before.opacity,
+                        );
+                        blend_onto(row, &top_px[start..end], top.blend, top.opacity);
+                    });
                     self.layers[index - 1].opacity = 255;
                 }
             } else {
-                blend_onto(&mut merged, &top.pixels, BlendMode::Normal, top.opacity);
+                let top_px: &[Pixel] = &top.pixels;
+                parallel::for_each_row(&mut merged, width, |y, row| {
+                    let start = y * width;
+                    let end = start + width;
+                    blend_onto(row, &top_px[start..end], BlendMode::Normal, top.opacity);
+                });
                 let bottom = &mut self.layers[index - 1];
                 bottom.visible = true;
                 bottom.opacity = 255;
@@ -1074,6 +1097,7 @@ impl ThumbnailGrid {
     /// A thumbnail of a `width` x `height` canvas at most `max_side` wide and
     /// tall.
     pub fn new(width: u32, height: u32, max_side: u32) -> Self {
+        let (width, height) = (width.max(1), height.max(1));
         let max_side = max_side.max(1);
         let (thumb_w, thumb_h) = if width >= height {
             let thumb_w = width.min(max_side).max(1);

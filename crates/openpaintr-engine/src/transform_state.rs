@@ -65,6 +65,9 @@ impl TransformState {
     pub fn move_pivot(&mut self, world: Vec2) {
         let world_pt = (f64::from(world.x), f64::from(world.y));
         let new_center = self.affine.inverse(world_pt);
+        if !new_center.0.is_finite() || !new_center.1.is_finite() {
+            return;
+        }
         self.affine.center = new_center;
         self.affine.shift = (world_pt.0 - new_center.0, world_pt.1 - new_center.1);
     }

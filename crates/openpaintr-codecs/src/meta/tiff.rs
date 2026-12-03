@@ -165,19 +165,22 @@ pub(crate) fn write(mut encoded: Vec<u8>, document: &Document) -> io::Result<Vec
     let first = tiff.first().ok_or_else(invalid)?;
     let mut tree = Tree::read(tiff, first, &|_| false).ok_or_else(invalid)?;
 
-    let block = super::saved_exif(document, usize::MAX)?;
-    if let Some(found) = super::jpeg::exif_tree(&block) {
-        for field in found.fields {
-            let taken = tree.fields.iter().any(|own| own.tag == field.tag);
-            // A packet inside the block goes to its tag, unless the document
-            // has one of its own for it.
-            let packet = has_own_field(field.tag)
-                && (field.tag == ICC || !own_value(metadata, field.tag).is_empty());
-            if !taken && !describes_encoding(field.tag) && !packet {
-                tree.fields.push(field);
+    if !metadata.exif.is_empty() {
+        let (width, height) = document.dimensions();
+        let block = exif::correct(&metadata.exif, &exif::Picture { width, height });
+        if let Some(found) = super::jpeg::exif_tree(&block) {
+            for field in found.fields {
+                let taken = tree.fields.iter().any(|own| own.tag == field.tag);
+                // A packet inside the block goes to its tag, unless the document
+                // has one of its own for it.
+                let packet = has_own_field(field.tag)
+                    && (field.tag == ICC || !own_value(metadata, field.tag).is_empty());
+                if !taken && !describes_encoding(field.tag) && !packet {
+                    tree.fields.push(field);
+                }
             }
+            tree.children = found.children;
         }
-        tree.children = found.children;
     }
     let xmp = super::saved_xmp(&metadata.xmp);
     for (tag, kind, value) in [

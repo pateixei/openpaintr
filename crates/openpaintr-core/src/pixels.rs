@@ -22,6 +22,14 @@ impl Pixels {
         })
     }
 
+    /// Wraps an already-allocated buffer whose pixels are all transparent.
+    pub(crate) fn from_blank(pixels: Vec<Pixel>) -> Self {
+        Self {
+            buffer: Arc::new(pixels),
+            blank: true,
+        }
+    }
+
     /// Whether the pixels were never written since they were created
     /// transparent.
     pub(crate) fn is_blank(&self) -> bool {

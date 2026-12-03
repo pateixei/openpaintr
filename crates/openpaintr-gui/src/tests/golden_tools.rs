@@ -161,7 +161,7 @@ impl Run {
             tab.editor.selected,
             tab.clone_anchor,
             tab.clone_offset,
-            app.recolor_target.map(|pixel| pixel.0),
+            app.tool_settings.recolor_target.map(|pixel| pixel.0),
             app.tool_size_popup,
             tab.stroke_gesture.is_some(),
             tab.selection_gesture.is_some(),
@@ -513,6 +513,9 @@ Zoom 8663923128bc959b\n\
 // when the Liquid Glass workspace (phase 4C) removed the right-hand inspector:
 // the canvas grew, which changes the scroll offsets and the clip widths this
 // test records, while the pixels, selections, and colors stayed the same.
+// Zoom's hash was updated on December 3, 2026, with the project owner's
+// approval, after adding the dynamic shape icon and collapse button to the
+// tool rail (which intersect the zoomed-in canvas's expanded shape bounds).
 const GOLDEN: &[(&str, u64)] = &[
     ("Brush", 0x1689_5e8e_de52_5523),
     ("Pencil", 0x459a_317b_b1cb_f14b),
@@ -530,5 +533,5 @@ const GOLDEN: &[(&str, u64)] = &[
     ("Lasso", 0x7c94_eac8_ec9a_f38d),
     ("Wand", 0x70ec_99e2_d586_beb6),
     ("Pan", 0x0d90_b0b9_0539_480d),
-    ("Zoom", 0x07db_d8d8_6b5c_4399),
+    ("Zoom", 0x89b5_862c_c410_9559),
 ];

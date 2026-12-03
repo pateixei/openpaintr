@@ -32,33 +32,71 @@ fn find(entries: &[Entry], tag: u16) -> Option<&Entry> {
     entries.iter().find(|entry| entry.tag == tag)
 }
 
+const GPS_DIRECTORY: u16 = 34853;
+const INTEROP_DIRECTORY: u16 = 40965;
+
 /// The directories of a block: the picture's, its sub-directories, and the
 /// thumbnail's.
 struct Directories {
     main: Vec<Entry>,
     exif: Vec<Entry>,
+    gps: Vec<Entry>,
+    interop: Vec<Entry>,
     thumbnail: Vec<Entry>,
+    tables: Vec<(usize, usize)>,
+}
+
+fn directory_span(tiff: Tiff, offset: usize) -> Option<(usize, usize)> {
+    let raw_count = usize::from(tiff.u16(offset)?);
+    let end = offset
+        .saturating_add(2)
+        .saturating_add(raw_count.saturating_mul(12))
+        .saturating_add(4)
+        .min(tiff.bytes.len());
+    Some((offset, end))
 }
 
 fn directories(tiff: Tiff) -> Option<Directories> {
-    let (main, following) = tiff.directory(tiff.first()?)?;
-    let child = |entries: &[Entry], tag| {
-        find(entries, tag)
+    let first = tiff.first()?;
+    let mut tables = Vec::new();
+    if let Some(span) = directory_span(tiff, first) {
+        tables.push(span);
+    }
+    let (main, following) = tiff.directory(first)?;
+    let mut child = |entries: &[Entry], tag| {
+        let Some(offset) = find(entries, tag)
             .and_then(|entry| tiff.number(entry))
-            .and_then(|at| tiff.directory(at as usize))
+            .map(|at| at as usize)
+        else {
+            return Vec::new();
+        };
+        if let Some(span) = directory_span(tiff, offset) {
+            tables.push(span);
+        }
+        tiff.directory(offset)
             .map(|(entries, _)| entries)
             .unwrap_or_default()
     };
     let exif = child(&main, EXIF_DIRECTORY);
-    let thumbnail = (following != 0)
-        .then(|| tiff.directory(following))
-        .flatten()
-        .map(|(entries, _)| entries)
-        .unwrap_or_default();
+    let gps = child(&main, GPS_DIRECTORY);
+    let interop = child(&exif, INTEROP_DIRECTORY);
+    let thumbnail = if following != 0 {
+        if let Some(span) = directory_span(tiff, following) {
+            tables.push(span);
+        }
+        tiff.directory(following)
+            .map(|(entries, _)| entries)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     Some(Directories {
         main,
         exif,
+        gps,
+        interop,
         thumbnail,
+        tables,
     })
 }
 
@@ -112,12 +150,28 @@ pub(crate) fn thumbnail(block: &[u8]) -> Thumbnail {
         && length > 2
         && end.is_some_and(|end| end <= block.len())
         && block[at..].starts_with(&[0xff, 0xd8]);
-    // Replacing it overwrites its bytes, which must be no field's.
+    // Replacing it overwrites its bytes, which must not overlap the TIFF
+    // header, any IFD table, or any field's value.
+    let overlaps = |start: usize, stop: usize, end: usize| start < end && at < stop;
     let shared = end.is_some_and(|end| {
-        [&found.main, &found.exif, &found.thumbnail]
+        overlaps(0, 8, end)
+            || found
+                .tables
+                .iter()
+                .any(|&(start, stop)| overlaps(start, stop, end))
+            || [
+                &found.main,
+                &found.exif,
+                &found.gps,
+                &found.interop,
+                &found.thumbnail,
+            ]
             .into_iter()
             .flatten()
-            .any(|entry| entry.value < end && at < entry.value + entry.length)
+            .any(|entry| {
+                overlaps(entry.at, entry.at.saturating_add(12), end)
+                    || overlaps(entry.value, entry.value.saturating_add(entry.length), end)
+            })
     });
     if jpeg && !shared {
         Thumbnail::Jpeg { at, length }
@@ -244,7 +298,10 @@ pub(crate) fn replace_thumbnail(
         }
         align(&mut editor.block);
         let new_at = editor.block.len();
-        if new_at + image.len() > limit {
+        if new_at
+            .checked_add(image.len())
+            .is_none_or(|end| end > limit)
+        {
             return None;
         }
         editor.block.extend_from_slice(image);

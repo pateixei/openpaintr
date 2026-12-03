@@ -47,14 +47,16 @@ impl Budget {
 pub(crate) fn attach(document: &mut Document, mut metadata: Metadata, losses: &mut Vec<Loss>) {
     // The resolution is the one the image was read with.
     metadata.resolution = document.metadata().resolution;
-    if document.set_metadata(metadata.clone()).is_err() {
-        losses.push(Loss::MetadataDiscarded);
+    if metadata.check().is_err() {
+        if !losses.contains(&Loss::MetadataDiscarded) {
+            losses.push(Loss::MetadataDiscarded);
+        }
         metadata
             .blocks
             .retain(|block| block.data.len() <= openpaintr_core::MAX_METADATA_BLOCK / 4);
-        // Without the rest, the metadata stays as it was.
-        let _ = document.set_metadata(metadata);
     }
+    // Without the rest, the metadata stays as it was.
+    let _ = document.set_metadata(metadata);
     document.mark_source_picture();
 }
 

@@ -184,8 +184,11 @@ impl App {
     }
 
     /// Opens the history panel, or closes it when it is open.
-    pub(crate) fn toggle_history_panel(&mut self) {
+    pub(crate) fn toggle_history_panel(&mut self, ctx: &egui::Context) {
         self.dock.toggle(DockMode::History);
+        if self.dock.open != Some(DockMode::Layers) {
+            self.release_dock_focus(ctx);
+        }
     }
 }
 

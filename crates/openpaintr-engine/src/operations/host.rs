@@ -139,8 +139,10 @@ pub fn prepare<'a>(
     if plan.halo > MAX_HALO {
         return Err(invalid_input(INVALID_OPERATION));
     }
+    let empty_selection = selection.is_some_and(|sel| sel.bounds(ctx.size).is_none());
     let reduction = match (operation.reduction(), ctx.area()) {
         (None, _) | (_, None) => None,
+        _ if empty_selection => None,
         (Some(reduction), Some(area)) => {
             let mut partials = Vec::new();
             let mut input = Vec::new();
@@ -190,6 +192,9 @@ impl Prepared<'_> {
     ) -> io::Result<()> {
         check_size(self.ctx.size, source.len())?;
         check_size(self.ctx.size, out.len())?;
+        if selection.is_some_and(|sel| sel.bounds(self.ctx.size).is_none()) {
+            return Ok(());
+        }
         let Some(area) = self.ctx.area().and_then(|own| intersect(area, own)) else {
             return Ok(());
         };
@@ -360,7 +365,7 @@ pub fn apply_to_document(
             .layer_pixels(index)
             .ok_or_else(|| failed(MISSING_ACTIVE_LAYER))?;
         let after = apply(operation, ctx, params, source, None, cancel)?;
-        document.layer_pixels_mut(index)?.copy_from_slice(&after);
+        document.swap_layer_pixels(index, &mut after.into())?;
     }
     Ok(())
 }

@@ -22,8 +22,8 @@ impl App {
         let tab = self.tab_mut();
         if let Some(session) = tab.session.as_mut() {
             update(session);
+            tab.editor.mark_full_refresh();
         }
-        tab.editor.mark_full_refresh();
     }
 
     /// Contextual options for the active tool when no editing session is open.
@@ -230,22 +230,7 @@ impl App {
     }
 
     pub(super) fn shape_controls(ui: &mut egui::Ui, p: &mut ShapeParams) -> bool {
-        let mut changed = false;
-        let prev_k = p.kind;
-        tool_icons::paint_shape_icon(ui, p.kind);
-        egui::ComboBox::from_id_salt("shape_kind")
-            .width(132.0)
-            .selected_text(tr(p.kind.label_key()))
-            .show_ui(ui, |ui| {
-                for fam in ShapeFamily::ALL {
-                    ui.label(RichText::new(tr(fam.label_key())).strong().size(11.0));
-                    for k in ShapeKind::ALL.iter().copied().filter(|k| k.family() == fam) {
-                        ui.selectable_value(&mut p.kind, k, tr(k.label_key()));
-                    }
-                    ui.separator();
-                }
-            });
-        changed |= p.kind != prev_k;
+        let mut changed = shape_picker(ui, &mut p.kind);
         changed |= enum_combo(
             ui,
             "shape_fill_mode",
@@ -331,6 +316,163 @@ pub(super) fn labeled_slider<N: egui::emath::Numeric>(
 ) -> egui::Response {
     ui.label(theme.muted_label(tr(label_key)));
     ui.add(egui::Slider::new(value, range).suffix(suffix))
+}
+
+fn shape_picker(ui: &mut egui::Ui, kind: &mut ShapeKind) -> bool {
+    let trigger_size = egui::vec2(158.0, ui.spacing().interact_size.y.max(22.0));
+    let (rect, trigger) = ui.allocate_exact_size(trigger_size, egui::Sense::click());
+    trigger.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::ComboBox,
+            ui.is_enabled(),
+            tr(kind.label_key()),
+        )
+    });
+
+    let visuals = ui.style().interact(&trigger);
+    ui.painter().rect(
+        rect,
+        visuals.corner_radius,
+        visuals.bg_fill,
+        visuals.bg_stroke,
+        egui::StrokeKind::Inside,
+    );
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 13.0, rect.center().y),
+        egui::vec2(16.0, 16.0),
+    );
+    tool_icons::paint_shape_preview(ui.painter(), icon_rect, *kind, visuals.text_color());
+
+    let text_rect = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + 26.0, rect.top()),
+        egui::pos2(rect.right() - 18.0, rect.bottom()),
+    );
+    let galley = ui.painter().layout(
+        tr(kind.label_key()).to_owned(),
+        egui::TextStyle::Button.resolve(ui.style()),
+        visuals.text_color(),
+        text_rect.width().max(1.0),
+    );
+    ui.painter().with_clip_rect(text_rect).galley(
+        egui::pos2(
+            text_rect.left(),
+            text_rect.center().y - galley.size().y * 0.5,
+        ),
+        galley,
+        visuals.text_color(),
+    );
+
+    let arrow_center = egui::pos2(rect.right() - 9.0, rect.center().y);
+    let arrow = [
+        arrow_center + egui::vec2(-3.5, -1.5),
+        arrow_center + egui::vec2(3.5, -1.5),
+        arrow_center + egui::vec2(0.0, 2.5),
+    ];
+    ui.painter().add(egui::Shape::convex_polygon(
+        arrow.to_vec(),
+        visuals.text_color(),
+        egui::Stroke::NONE,
+    ));
+
+    let mut changed = false;
+    egui::Popup::menu(&trigger)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            changed |= shape_grid_ui(ui, kind);
+        });
+
+    changed
+}
+
+/// Reusable 6-column visual grid of every built-in shape, grouped by family.
+pub(crate) fn shape_grid_ui(ui: &mut egui::Ui, kind: &mut ShapeKind) -> bool {
+    const COLS: usize = 6;
+    const TILE_SIZE: f32 = 34.0;
+    const PREVIEW_SIZE: f32 = 22.0;
+
+    let theme = if ui.visuals().dark_mode {
+        Theme::Dark
+    } else {
+        Theme::Light
+    };
+
+    let mut changed = false;
+    ui.set_min_width(COLS as f32 * (TILE_SIZE + 4.0) + 8.0);
+    egui::ScrollArea::vertical()
+        .max_height(380.0)
+        .show(ui, |ui| {
+            for (fam_idx, fam) in ShapeFamily::ALL.iter().copied().enumerate() {
+                if fam_idx > 0 {
+                    ui.add_space(4.0);
+                    ui.separator();
+                    ui.add_space(2.0);
+                }
+                ui.label(RichText::new(tr(fam.label_key())).strong().size(11.0));
+                ui.add_space(2.0);
+                let shapes: Vec<ShapeKind> = ShapeKind::ALL
+                    .iter()
+                    .copied()
+                    .filter(|k| k.family() == fam)
+                    .collect();
+                for row in shapes.chunks(COLS) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                        for &k in row {
+                            let selected = *kind == k;
+                            let (tile_rect, resp) = ui.allocate_exact_size(
+                                egui::vec2(TILE_SIZE, TILE_SIZE),
+                                egui::Sense::click(),
+                            );
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::WidgetType::SelectableLabel,
+                                    ui.is_enabled(),
+                                    selected,
+                                    tr(k.label_key()),
+                                )
+                            });
+                            let fill = if selected {
+                                theme.pill_active_fill()
+                            } else if resp.hovered() {
+                                theme.hover_fill()
+                            } else {
+                                egui::Color32::TRANSPARENT
+                            };
+                            let border = if selected {
+                                egui::Stroke::new(1.0_f32, theme.accent().linear_multiply(0.55))
+                            } else {
+                                egui::Stroke::NONE
+                            };
+                            ui.painter().rect(
+                                tile_rect,
+                                egui::CornerRadius::same(5),
+                                fill,
+                                border,
+                                egui::StrokeKind::Inside,
+                            );
+                            let ink = if selected {
+                                theme.pill_active_fg()
+                            } else {
+                                theme.text_primary()
+                            };
+                            let preview_rect = egui::Rect::from_center_size(
+                                tile_rect.center(),
+                                egui::vec2(PREVIEW_SIZE, PREVIEW_SIZE),
+                            );
+                            tool_icons::paint_shape_preview(ui.painter(), preview_rect, k, ink);
+                            if resp.on_hover_text(tr(k.label_key())).clicked() {
+                                if *kind != k {
+                                    *kind = k;
+                                    changed = true;
+                                }
+                                ui.close();
+                            }
+                        }
+                    });
+                }
+            }
+        });
+    changed
 }
 
 fn family_name(family: &str) -> &str {

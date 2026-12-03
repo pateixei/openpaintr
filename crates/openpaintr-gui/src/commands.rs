@@ -20,12 +20,24 @@ impl App {
     }
 
     pub fn commit_transform(&mut self, transform: Transform) {
-        let transform = transform.into_state();
+        let (transform, paste_base) = transform.into_parts();
         let mut merged = false;
         let result = if let Some(floating) = transform.floating {
             let editor = &mut self.tab_mut().editor;
-            merged = editor.floating_blend(&floating, transform.affine).is_some();
-            editor.commit_floating(&floating, transform.affine, transform.method)
+            if let Some(base) = paste_base {
+                merged = base.previous_document.is_none()
+                    && editor.floating_blend(&floating, transform.affine).is_some();
+                editor.commit_floating_from(
+                    &floating,
+                    transform.affine,
+                    transform.method,
+                    base.previous_selection,
+                    base.previous_document,
+                )
+            } else {
+                merged = editor.floating_blend(&floating, transform.affine).is_some();
+                editor.commit_floating(&floating, transform.affine, transform.method)
+            }
         } else {
             match transform.target {
                 TransformTarget::Mask => self.tab_mut().editor.transform_mask(transform.affine),
@@ -107,13 +119,22 @@ impl App {
             Cut => self.copy_to_clipboard(false, true),
             Copy => self.copy_to_clipboard(false, false),
             CopyComposite => self.copy_to_clipboard(true, false),
-            Paste | PasteLayer => self.paste_from_clipboard(command == PasteLayer),
+            Paste | PasteLayer => self.paste_from_clipboard(ctx, command == PasteLayer),
             PasteImage => self.paste_new_document(ctx),
             CopyMask => self.copy_mask(),
-            PasteMask => self.paste_mask(super::selection::Combine::Replace),
-            SelectAll => self.tab_mut().editor.select_all(),
+            PasteMask => {
+                self.commit_active_session();
+                self.paste_mask(super::selection::Combine::Replace);
+            }
+            SelectAll => {
+                self.commit_active_session();
+                self.tab_mut().editor.select_all();
+            }
             Deselect => self.tab_mut().editor.set_selection(None, "deselect"),
-            Invert => self.tab_mut().editor.invert_selection(),
+            Invert => {
+                self.commit_active_session();
+                self.tab_mut().editor.invert_selection();
+            }
             Fill | Erase => self.paint_selection(command == Erase),
             MovePixels | FreeTransform if self.tab().editor.selection.is_some() => {
                 self.start_transform(TransformTarget::Pixels)
@@ -146,8 +167,12 @@ impl App {
                 let tab = self.tab_mut();
                 tab.view.rulers = !tab.view.rulers;
             }
-            Crop => self.crop(ctx),
+            Crop => {
+                self.commit_active_session();
+                self.crop(ctx);
+            }
             Resize | CanvasSize => {
+                self.commit_active_session();
                 let original = self.tab().editor.document.dimensions();
                 self.size_dialog = Some(SizeDialog {
                     kind: if command == Resize {
@@ -163,6 +188,7 @@ impl App {
                 });
             }
             FlipImageX | FlipImageY | RotateCw | RotateCcw | RotateHalf => {
+                self.commit_active_session();
                 let operation = match command {
                     FlipImageX => Orthogonal::FlipX,
                     FlipImageY => Orthogonal::FlipY,
@@ -175,6 +201,7 @@ impl App {
                 self.install_geometry(result, selected, operation.label_key());
             }
             Flatten => {
+                self.commit_active_session();
                 let result = geometry::flatten(
                     &self.tab().editor.document,
                     super::i18n::logical_text("merged-image"),
@@ -202,7 +229,11 @@ impl App {
                 self.dock.show(crate::panels::dock::DockMode::Layers);
                 self.focus_layers_card(ctx);
             }
-            ToggleHistory => self.toggle_history_panel(),
+            ToggleHistory => self.toggle_history_panel(ctx),
+            ToggleTools => {
+                self.tool_rail_open = !self.tool_rail_open;
+                ctx.request_repaint();
+            }
             MoveLayerTop | MoveLayerUp | MoveLayerDown | MoveLayerBottom | PanelMoveTop
             | PanelMoveUp | PanelMoveDown | PanelMoveBottom => {
                 self.run_layer_op(|ed| {
@@ -220,6 +251,7 @@ impl App {
             GoTopLayer | GoUpLayer | GoDownLayer | GoBottomLayer | PanelGoTop | PanelGoUp
             | PanelGoDown | PanelGoBottom => {
                 self.finish_opacity();
+                self.commit_active_session();
                 let ed = &mut self.tab_mut().editor;
                 match command {
                     GoTopLayer | PanelGoTop => ed.select_first_layer(),

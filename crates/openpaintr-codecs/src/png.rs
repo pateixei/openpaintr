@@ -135,6 +135,7 @@ impl Codec for PngCodec {
     }
 
     fn decode(&self, input: &mut dyn Source, job: &Job) -> io::Result<Decoded> {
+        job.cancel.check()?;
         let bytes = job.limits.read_file(input)?;
         let (mut document, animated) =
             Document::read_png_within(Cursor::new(&bytes), &job.limits, job.cancel)?;

@@ -152,11 +152,19 @@ impl App {
                     ui.label(theme.section_label(tr("shape-field")));
                     if Self::shape_controls(ui, &mut params) {
                         self.tool_settings.set_shape_params(params);
+                        let mut commit_first = false;
                         self.update_session(|session| {
                             if let ActiveSession::Shape(s) = session {
-                                s.params = params;
+                                if s.set_kind(params.kind) {
+                                    s.params = params;
+                                } else {
+                                    commit_first = true;
+                                }
                             }
                         });
+                        if commit_first {
+                            self.commit_active_session();
+                        }
                     }
                     self.session_commit_buttons(ui);
                 }

@@ -603,8 +603,7 @@ impl App {
                                     menu_at = Some((Some(layer), at));
                                 }
                                 _ if row.clicked() => {
-                                    self.finish_opacity();
-                                    self.tab_mut().editor.selected = layer;
+                                    self.select_layer(layer);
                                 }
                                 _ => {}
                             }
@@ -843,8 +842,7 @@ impl App {
         }
         if let Some((layer, at)) = menu_at {
             if let Some(layer) = layer {
-                self.finish_opacity();
-                self.tab_mut().editor.selected = layer;
+                self.select_layer(layer);
             }
             self.layer_card.menu_at = at;
             egui::Popup::open_id(ui.ctx(), menu_id);
@@ -863,8 +861,7 @@ impl App {
         .show(|ui| self.layer_menu_items(ui));
 
         if let Some(layer) = rename_layer {
-            self.finish_opacity();
-            self.tab_mut().editor.selected = layer;
+            self.select_layer(layer);
             self.start_layer_rename();
         } else if add_layer {
             self.execute_command(ui.ctx(), Command::AddLayer);
@@ -873,6 +870,7 @@ impl App {
         } else if let Some(layer) = open_props {
             self.open_layer_properties(layer);
         } else if let Some((from, to)) = move_pair {
+            self.commit_active_session();
             let result = self.tab_mut().editor.move_layer(from, to, "reorder-layer");
             self.finish_geometry(result);
         } else if let Some(layer) = double_clicked_layer {

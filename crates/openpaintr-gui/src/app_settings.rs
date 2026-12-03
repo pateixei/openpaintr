@@ -9,6 +9,27 @@ pub use super::render_settings::{AaMode, TextStyle};
 use super::{history_budget::HistoryMemory, renderer::RendererChoice, theme::Theme};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PasteResizeBehavior {
+    #[default]
+    Ask,
+    Expand,
+    Keep,
+}
+
+impl PasteResizeBehavior {
+    pub const ALL: [Self; 3] = [Self::Ask, Self::Expand, Self::Keep];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Ask => "paste-resize-ask",
+            Self::Expand => "paste-resize-expand",
+            Self::Keep => "paste-resize-keep",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GlobalSettings {
     #[serde(default)]
     pub antialiasing: AaMode,
@@ -21,6 +42,8 @@ pub struct GlobalSettings {
     /// Takes effect on the next start.
     #[serde(default)]
     pub renderer: RendererChoice,
+    #[serde(default)]
+    pub paste_resize: PasteResizeBehavior,
 }
 
 impl GlobalSettings {
@@ -66,18 +89,20 @@ mod tests {
         let path = dir.path().join("openpaintr").join("settings.json");
 
         for mode in AaMode::ALL {
-            for (theme, text_style, history_memory, renderer) in [
+            for (theme, text_style, history_memory, renderer, paste_resize) in [
                 (
                     Theme::Light,
                     TextStyle::Smooth,
                     HistoryMemory::Gib2,
                     RendererChoice::OpenGl,
+                    PasteResizeBehavior::Expand,
                 ),
                 (
                     Theme::Dark,
                     TextStyle::Sharp,
                     HistoryMemory::Mib512,
                     RendererChoice::Native,
+                    PasteResizeBehavior::Keep,
                 ),
             ] {
                 let saved = GlobalSettings {
@@ -86,6 +111,7 @@ mod tests {
                     text_style,
                     history_memory,
                     renderer,
+                    paste_resize,
                 };
                 saved.save_at(&path)?;
                 assert_eq!(GlobalSettings::load_at(&path)?, saved);
@@ -103,6 +129,7 @@ mod tests {
                 text_style: TextStyle::Sharp,
                 history_memory: HistoryMemory::Automatic,
                 renderer: RendererChoice::Automatic,
+                paste_resize: PasteResizeBehavior::Ask,
             }
         );
         Ok(())

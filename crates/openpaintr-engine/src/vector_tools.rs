@@ -22,20 +22,9 @@ use super::{
     paint::{self, Paint},
     selection::Bounds,
     selection::{Point, Selection},
-    stroke_raster,
+    shape_paths, stroke_raster,
     tolerance::{FillPattern, StrokeBlend},
 };
-
-const BEZIER_CIRCLE_KAPPA: f32 = 0.552_284_8;
-const ARROW_RIGHT: [(f32, f32); 7] = [
-    (0.0, 0.28),
-    (0.58, 0.28),
-    (0.58, 0.05),
-    (1.0, 0.5),
-    (0.58, 0.95),
-    (0.58, 0.72),
-    (0.0, 0.72),
-];
 
 pub(super) fn trace_path(
     path: &mut GfxPath,
@@ -191,15 +180,17 @@ pub enum ShapeFamily {
     Basic,
     Polygons,
     Arrows,
+    Indicators,
     Symbols,
     Freeform,
 }
 
 impl ShapeFamily {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Basic,
         Self::Polygons,
         Self::Arrows,
+        Self::Indicators,
         Self::Symbols,
         Self::Freeform,
     ];
@@ -209,6 +200,7 @@ impl ShapeFamily {
             Self::Basic => "basic-shapes",
             Self::Polygons => "polygons-stars",
             Self::Arrows => "arrows",
+            Self::Indicators => "indicators-pointers",
             Self::Symbols => "symbols-callouts",
             Self::Freeform => "freeform-v3",
         }
@@ -237,17 +229,30 @@ pub enum ShapeKind {
     ArrowDown,
     DoubleArrow,
     Chevron,
+    CurvedArrow,
+    BentArrow,
+    UTurnArrow,
+    PointingHand,
+    PointerCursor,
+    LocationPin,
+    Target,
     Heart,
     Lightning,
     Cross,
     Checkmark,
+    XMark,
+    Prohibition,
+    Warning,
     CalloutRect,
     CalloutOval,
+    ThoughtCallout,
+    Starburst,
+    CurlyBrace,
     Freeform,
 }
 
 impl ShapeKind {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 39] = [
         Self::Rectangle,
         Self::RoundedRect,
         Self::Ellipse,
@@ -267,12 +272,25 @@ impl ShapeKind {
         Self::ArrowDown,
         Self::DoubleArrow,
         Self::Chevron,
+        Self::CurvedArrow,
+        Self::BentArrow,
+        Self::UTurnArrow,
+        Self::PointingHand,
+        Self::PointerCursor,
+        Self::LocationPin,
+        Self::Target,
         Self::Heart,
         Self::Lightning,
         Self::Cross,
         Self::Checkmark,
+        Self::XMark,
+        Self::Prohibition,
+        Self::Warning,
         Self::CalloutRect,
         Self::CalloutOval,
+        Self::ThoughtCallout,
+        Self::Starburst,
+        Self::CurlyBrace,
         Self::Freeform,
     ];
 
@@ -296,13 +314,25 @@ impl ShapeKind {
             | Self::ArrowUp
             | Self::ArrowDown
             | Self::DoubleArrow
-            | Self::Chevron => ShapeFamily::Arrows,
+            | Self::Chevron
+            | Self::CurvedArrow
+            | Self::BentArrow
+            | Self::UTurnArrow => ShapeFamily::Arrows,
+            Self::PointingHand | Self::PointerCursor | Self::LocationPin | Self::Target => {
+                ShapeFamily::Indicators
+            }
             Self::Heart
             | Self::Lightning
             | Self::Cross
             | Self::Checkmark
+            | Self::XMark
+            | Self::Prohibition
+            | Self::Warning
             | Self::CalloutRect
-            | Self::CalloutOval => ShapeFamily::Symbols,
+            | Self::CalloutOval
+            | Self::ThoughtCallout
+            | Self::Starburst
+            | Self::CurlyBrace => ShapeFamily::Symbols,
             Self::Freeform => ShapeFamily::Freeform,
         }
     }
@@ -328,14 +358,33 @@ impl ShapeKind {
             Self::ArrowDown => "arrow-down",
             Self::DoubleArrow => "arrow-double",
             Self::Chevron => "chevron",
+            Self::CurvedArrow => "curved-arrow",
+            Self::BentArrow => "bent-arrow",
+            Self::UTurnArrow => "u-turn-arrow",
+            Self::PointingHand => "pointing-hand",
+            Self::PointerCursor => "pointer-cursor",
+            Self::LocationPin => "location-pin",
+            Self::Target => "target",
             Self::Heart => "heart",
             Self::Lightning => "lightning",
             Self::Cross => "cross",
             Self::Checkmark => "check-mark",
+            Self::XMark => "x-mark",
+            Self::Prohibition => "prohibition",
+            Self::Warning => "warning-triangle",
             Self::CalloutRect => "rect-callout",
             Self::CalloutOval => "oval-callout",
+            Self::ThoughtCallout => "thought-callout",
+            Self::Starburst => "starburst",
+            Self::CurlyBrace => "curly-brace",
             Self::Freeform => "freeform",
         }
+    }
+
+    /// Flattened contours `(points, closed)` in normalized `[0, 1] x [0, 1]`
+    /// coordinates for rendering a preview thumbnail of this shape.
+    pub fn preview_polylines(self) -> Vec<(Vec<(f32, f32)>, bool)> {
+        shape_paths::preview_polylines(self)
     }
 }
 
@@ -779,6 +828,31 @@ impl ShapeSession {
         }
     }
 
+    /// Switches the active shape kind. When leaving `Freeform`, initializes
+    /// `bounds` and `affine` from the freeform polyline's bounding box.
+    /// Returns `false` if switching to `Freeform` without existing points.
+    pub fn set_kind(&mut self, kind: ShapeKind) -> bool {
+        if self.params.kind == kind {
+            return true;
+        }
+        if kind == ShapeKind::Freeform && self.freeform_pts.len() < 2 {
+            return false;
+        }
+        if self.params.kind == ShapeKind::Freeform && self.freeform_pts.len() >= 2 {
+            let mut min = self.freeform_pts[0];
+            let mut max = min;
+            for &pt in &self.freeform_pts[1..] {
+                min = min.min(pt);
+                max = max.max(pt);
+            }
+            self.bounds = (min, max);
+            let center = (min + max) * 0.5;
+            self.affine = Affine::centered_on((f64::from(center.x), f64::from(center.y)));
+        }
+        self.params.kind = kind;
+        true
+    }
+
     pub fn render_preview(
         &self,
         base_layer: &[Pixel],
@@ -807,7 +881,7 @@ impl ShapeSession {
         }
 
         let scale = aa_mode.path_scale();
-        let mut fill_path = build_shape_path(
+        let mut fill_path = shape_paths::build_gfx_path(
             self.params.kind,
             self.bounds,
             self.params.corner_radius,
@@ -863,278 +937,56 @@ impl ShapeSession {
     }
 }
 
-fn build_shape_path(
-    kind: ShapeKind,
-    bounds: (Vec2, Vec2),
-    corner_radius: f32,
-    freeform_pts: &[Vec2],
-    affine: Affine,
-    scale: f32,
-) -> GfxPath {
-    let mut path = GfxPath::default();
-    if kind == ShapeKind::Freeform {
-        trace_path(
-            &mut path,
-            freeform_pts.iter().map(|pt| (pt.x * scale, pt.y * scale)),
-            freeform_pts.len() >= 3,
-        );
-        return path;
-    }
-
-    let (min, max) = bounds;
-    let w = (max.x - min.x).max(1.0);
-    let h = (max.y - min.y).max(1.0);
-    let tx = |nx: f32, ny: f32| -> (f32, f32) {
-        let local = (f64::from(min.x + nx * w), f64::from(min.y + ny * h));
-        let (wx, wy) = affine.forward(local);
-        (wx as f32 * scale, wy as f32 * scale)
-    };
-    let poly = |pts: &[(f32, f32)], closed: bool, p: &mut GfxPath| {
-        trace_path(p, pts.iter().map(|&(x, y)| tx(x, y)), closed);
-    };
-
-    match kind {
-        ShapeKind::Rectangle => poly(
-            &[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
-            true,
-            &mut path,
-        ),
-        ShapeKind::RoundedRect => {
-            let rx = (corner_radius / w).clamp(0.0, 0.48);
-            let ry = (corner_radius / h).clamp(0.0, 0.48);
-            if rx <= 0.005 || ry <= 0.005 {
-                poly(
-                    &[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
-                    true,
-                    &mut path,
-                );
-            } else {
-                let k = BEZIER_CIRCLE_KAPPA;
-                let (p0x, p0y) = tx(rx, 0.0);
-                path.move_f(p0x, p0y);
-                let l = tx(1.0 - rx, 0.0);
-                path.line_f(l.0, l.1);
-                path.cubic_f(
-                    tx(1.0 - rx * (1.0 - k), 0.0),
-                    tx(1.0, ry * (1.0 - k)),
-                    tx(1.0, ry),
-                );
-                let l = tx(1.0, 1.0 - ry);
-                path.line_f(l.0, l.1);
-                path.cubic_f(
-                    tx(1.0, 1.0 - ry * (1.0 - k)),
-                    tx(1.0 - rx * (1.0 - k), 1.0),
-                    tx(1.0 - rx, 1.0),
-                );
-                let l = tx(rx, 1.0);
-                path.line_f(l.0, l.1);
-                path.cubic_f(
-                    tx(rx * (1.0 - k), 1.0),
-                    tx(0.0, 1.0 - ry * (1.0 - k)),
-                    tx(0.0, 1.0 - ry),
-                );
-                let l = tx(0.0, ry);
-                path.line_f(l.0, l.1);
-                path.cubic_f(tx(0.0, ry * (1.0 - k)), tx(rx * (1.0 - k), 0.0), (p0x, p0y));
-                path.close();
-            }
-        }
-        ShapeKind::Ellipse => {
-            let k = BEZIER_CIRCLE_KAPPA * 0.5;
-            let (p0x, p0y) = tx(0.5, 0.0);
-            path.move_f(p0x, p0y);
-            path.cubic_f(tx(0.5 + k, 0.0), tx(1.0, 0.5 - k), tx(1.0, 0.5));
-            path.cubic_f(tx(1.0, 0.5 + k), tx(0.5 + k, 1.0), tx(0.5, 1.0));
-            path.cubic_f(tx(0.5 - k, 1.0), tx(0.0, 0.5 + k), tx(0.0, 0.5));
-            path.cubic_f(tx(0.0, 0.5 - k), tx(0.5 - k, 0.0), (p0x, p0y));
-            path.close();
-        }
-        ShapeKind::Diamond => poly(
-            &[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)],
-            true,
-            &mut path,
-        ),
-        ShapeKind::Trapezoid => poly(
-            &[(0.2, 0.0), (0.8, 0.0), (1.0, 1.0), (0.0, 1.0)],
-            true,
-            &mut path,
-        ),
-        ShapeKind::Parallelogram => poly(
-            &[(0.25, 0.0), (1.0, 0.0), (0.75, 1.0), (0.0, 1.0)],
-            true,
-            &mut path,
-        ),
-        ShapeKind::Triangle => poly(&[(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)], true, &mut path),
-        ShapeKind::RightTriangle => poly(&[(0.0, 0.0), (1.0, 1.0), (0.0, 1.0)], true, &mut path),
-        ShapeKind::Pentagon => radial_polygon(5, |_| 0.5, &tx, &mut path),
-        ShapeKind::Hexagon => radial_polygon(6, |_| 0.5, &tx, &mut path),
-        ShapeKind::Star4 => radial_polygon(
-            8,
-            |i| if i.is_multiple_of(2) { 0.5 } else { 0.5 * 0.38 },
-            &tx,
-            &mut path,
-        ),
-        ShapeKind::Star5 => radial_polygon(
-            10,
-            |i| if i.is_multiple_of(2) { 0.5 } else { 0.5 * 0.38 },
-            &tx,
-            &mut path,
-        ),
-        ShapeKind::Star6 => radial_polygon(
-            12,
-            |i| if i.is_multiple_of(2) { 0.5 } else { 0.5 * 0.45 },
-            &tx,
-            &mut path,
-        ),
-        ShapeKind::ArrowRight => poly(&ARROW_RIGHT, true, &mut path),
-        ShapeKind::ArrowLeft => trace_path(
-            &mut path,
-            ARROW_RIGHT.iter().map(|&(x, y)| tx(1.0 - x, y)),
-            true,
-        ),
-        ShapeKind::ArrowUp => trace_path(
-            &mut path,
-            ARROW_RIGHT.iter().map(|&(x, y)| tx(y, 1.0 - x)),
-            true,
-        ),
-        ShapeKind::ArrowDown => {
-            trace_path(&mut path, ARROW_RIGHT.iter().map(|&(x, y)| tx(y, x)), true)
-        }
-        ShapeKind::DoubleArrow => poly(
-            &[
-                (0.0, 0.5),
-                (0.28, 0.15),
-                (0.28, 0.34),
-                (0.72, 0.34),
-                (0.72, 0.15),
-                (1.0, 0.5),
-                (0.72, 0.85),
-                (0.72, 0.66),
-                (0.28, 0.66),
-                (0.28, 0.85),
-            ],
-            true,
-            &mut path,
-        ),
-        ShapeKind::Chevron => poly(
-            &[
-                (0.0, 0.1),
-                (0.55, 0.1),
-                (1.0, 0.5),
-                (0.55, 0.9),
-                (0.0, 0.9),
-                (0.45, 0.5),
-            ],
-            true,
-            &mut path,
-        ),
-        ShapeKind::Heart => {
-            let (p0x, p0y) = tx(0.5, 0.92);
-            path.move_f(p0x, p0y);
-            path.cubic_f(tx(0.05, 0.62), tx(0.0, 0.22), tx(0.28, 0.1));
-            path.cubic_f(tx(0.42, 0.04), tx(0.5, 0.2), tx(0.5, 0.28));
-            path.cubic_f(tx(0.5, 0.2), tx(0.58, 0.04), tx(0.72, 0.1));
-            path.cubic_f(tx(1.0, 0.22), tx(0.95, 0.62), (p0x, p0y));
-            path.close();
-        }
-        ShapeKind::Lightning => poly(
-            &[
-                (0.58, 0.0),
-                (0.18, 0.55),
-                (0.46, 0.55),
-                (0.35, 1.0),
-                (0.82, 0.42),
-                (0.52, 0.42),
-            ],
-            true,
-            &mut path,
-        ),
-        ShapeKind::Cross => poly(
-            &[
-                (0.34, 0.0),
-                (0.66, 0.0),
-                (0.66, 0.34),
-                (1.0, 0.34),
-                (1.0, 0.66),
-                (0.66, 0.66),
-                (0.66, 1.0),
-                (0.34, 1.0),
-                (0.34, 0.66),
-                (0.0, 0.66),
-                (0.0, 0.34),
-                (0.34, 0.34),
-            ],
-            true,
-            &mut path,
-        ),
-        ShapeKind::Checkmark => poly(
-            &[
-                (0.08, 0.56),
-                (0.22, 0.42),
-                (0.40, 0.62),
-                (0.78, 0.16),
-                (0.92, 0.30),
-                (0.40, 0.88),
-            ],
-            true,
-            &mut path,
-        ),
-        ShapeKind::CalloutRect => poly(
-            &[
-                (0.0, 0.0),
-                (1.0, 0.0),
-                (1.0, 0.72),
-                (0.48, 0.72),
-                (0.22, 1.0),
-                (0.26, 0.72),
-                (0.0, 0.72),
-            ],
-            true,
-            &mut path,
-        ),
-        ShapeKind::CalloutOval => {
-            let k = BEZIER_CIRCLE_KAPPA * 0.5;
-            let (p0x, p0y) = tx(0.5, 0.0);
-            path.move_f(p0x, p0y);
-            path.cubic_f(tx(0.5 + k, 0.0), tx(1.0, 0.38 - k * 0.76), tx(1.0, 0.38));
-            path.cubic_f(tx(1.0, 0.38 + k * 0.76), tx(0.5 + k, 0.76), tx(0.46, 0.76));
-            let tail = tx(0.22, 1.0);
-            path.line_f(tail.0, tail.1);
-            let back = tx(0.30, 0.74);
-            path.line_f(back.0, back.1);
-            path.cubic_f(tx(0.10, 0.68), tx(0.0, 0.52), tx(0.0, 0.38));
-            path.cubic_f(tx(0.0, 0.38 - k * 0.76), tx(0.5 - k, 0.0), (p0x, p0y));
-            path.close();
-        }
-        ShapeKind::Freeform => {}
-    }
-    path
-}
-
-fn radial_polygon(
-    count: usize,
-    radius_at: impl Fn(usize) -> f32,
-    tx: &impl Fn(f32, f32) -> (f32, f32),
-    path: &mut GfxPath,
-) {
-    trace_path(
-        path,
-        (0..count).map(|i| {
-            let angle =
-                -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::TAU / count as f32;
-            let r = radius_at(i);
-            {
-                let (sin, cos) = math::sin_cos_f32(angle);
-                tx(0.5 + r * cos, 0.5 + r * sin)
-            }
-        }),
-        true,
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_shapes_rasterize_and_have_valid_preview_polylines() {
+        let size = (48, 48);
+        let base = vec![Pixel::default(); (size.0 * size.1) as usize];
+        for kind in ShapeKind::ALL {
+            let contours = kind.preview_polylines();
+            assert!(!contours.is_empty(), "{kind:?} must have preview contours");
+            for (pts, _) in &contours {
+                assert!(pts.len() >= 2, "{kind:?} contour must have >= 2 points");
+                for &(x, y) in pts {
+                    assert!(
+                        (-0.05..=1.05).contains(&x) && (-0.05..=1.05).contains(&y),
+                        "{kind:?} preview point ({x}, {y}) out of normalized bounds"
+                    );
+                }
+            }
+            if kind == ShapeKind::Freeform {
+                continue;
+            }
+            let session = ShapeSession::new(
+                vec2(4.0, 4.0),
+                vec2(44.0, 44.0),
+                Pixel([220, 40, 30, 255]),
+                Pixel([30, 120, 220, 255]),
+                ShapeParams {
+                    kind,
+                    fill_mode: ShapeFillMode::Both,
+                    thickness: 2,
+                    corner_radius: 6.0,
+                    pattern: FillPattern::Solid,
+                    blend: StrokeBlend::Normal,
+                },
+            );
+            for mode in AaMode::ALL {
+                let rendered = session.render_preview(&base, size, None, mode);
+                assert!(
+                    rendered.iter().any(|p| p.0[3] == 255),
+                    "{kind:?} in {mode:?} produced no opaque pixels"
+                );
+                assert!(
+                    rendered.iter().any(|p| (1..255).contains(&p.0[3])),
+                    "{kind:?} in {mode:?} produced no antialiased edge pixels"
+                );
+            }
+        }
+    }
 
     #[test]
     fn line_and_shape_rasterize_with_aa_partial_alpha() {

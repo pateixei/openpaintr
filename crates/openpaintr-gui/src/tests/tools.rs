@@ -129,7 +129,7 @@ fn transform_keyboard_arrows_nudge_and_enter_commits() -> io::Result<()> {
         origin: (0, 0),
         pixels: vec![Pixel([0, 200, 0, 255]); 4],
     });
-    drv.app.paste_from_clipboard(false);
+    drv.app.paste_from_clipboard(&drv.ctx, false);
     assert!(
         drv.app
             .tab()
@@ -895,4 +895,37 @@ fn every_tool_has_its_own_controller() {
     for tool in controllers {
         assert_eq!(tools_controller(tool).tool(), tool);
     }
+}
+
+#[test]
+fn indicator_shape_draws_and_commits_one_history_entry() -> io::Result<()> {
+    let mut drv = TestDriver::new(Document::new(64, 64)?);
+    drv.app.activate_tool(Tool::DrawShape);
+    drv.app.tool_settings.shape.kind = ShapeKind::PointingHand;
+    drv.step();
+
+    let session = ShapeSession::new(
+        vec2(6.0, 12.0),
+        vec2(58.0, 52.0),
+        Pixel([20, 20, 20, 255]),
+        Pixel([230, 140, 40, 255]),
+        drv.app.tool_settings.shape_params(),
+    );
+    drv.app.tab_mut().session = Some(ActiveSession::Shape(session));
+    drv.send_key(egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(drv.app.tab().session.is_none());
+    let doc = &drv.app.tab().editor.document;
+    let painted = (0..64)
+        .flat_map(|y| (0..64).map(move |x| doc.pixel(0, x, y)))
+        .flatten()
+        .any(|p| p.0[3] > 0);
+    assert!(painted, "PointingHand must paint pixels on commit");
+    assert!(drv.app.tab_mut().editor.undo()?);
+    let doc = &drv.app.tab().editor.document;
+    let cleared = (0..64)
+        .flat_map(|y| (0..64).map(move |x| doc.pixel(0, x, y)))
+        .flatten()
+        .all(|p| p == Pixel::default());
+    assert!(cleared, "single undo must restore original blank layer");
+    Ok(())
 }

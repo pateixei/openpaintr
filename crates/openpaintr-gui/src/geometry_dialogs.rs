@@ -75,6 +75,7 @@ impl App {
         label: &'static str,
     ) {
         self.finish_opacity();
+        self.commit_active_session();
         let result = result.and_then(|document| {
             self.tab_mut()
                 .editor

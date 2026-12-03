@@ -12,10 +12,19 @@ use super::{
     view::CanvasViewport,
 };
 
+/// Pre-paste document and selection state held by a floating paste session so
+/// committing records one history entry (Rule C4) and cancelling restores
+/// without touching unrelated undo history.
+pub(crate) struct PasteBase {
+    pub(crate) previous_document: Option<openpaintr_core::Document>,
+    pub(crate) previous_selection: Option<super::selection::Selection>,
+}
+
 /// A transform session: its state and the gesture adjusting it.
 pub struct Transform {
     state: TransformState,
     gesture: Option<(Handle, Affine, Vec2, MouseAction)>,
+    pub(crate) paste_base: Option<PasteBase>,
 }
 
 impl std::ops::Deref for Transform {
@@ -51,14 +60,15 @@ impl Transform {
         Self::editing(TransformState::with_floating(affine, bounds, floating))
     }
 
-    pub fn into_state(self) -> TransformState {
-        self.state
+    pub fn into_parts(self) -> (TransformState, Option<PasteBase>) {
+        (self.state, self.paste_base)
     }
 
     fn editing(state: TransformState) -> Self {
         Self {
             state,
             gesture: None,
+            paste_base: None,
         }
     }
 

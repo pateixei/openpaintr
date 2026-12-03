@@ -19,6 +19,12 @@ pub fn sin_cos_f32(x: f32) -> (f32, f32) {
     libm::sincosf(x)
 }
 
+/// The tangent of `x`, in radians.
+#[must_use]
+pub fn tan_f32(x: f32) -> f32 {
+    libm::tanf(x)
+}
+
 #[must_use]
 pub fn asin(x: f64) -> f64 {
     libm::asin(x)

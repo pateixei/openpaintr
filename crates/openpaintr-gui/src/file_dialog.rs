@@ -205,9 +205,15 @@ impl App {
                 pending.lost = false;
             }
         });
+        let purpose = pending.purpose;
         if cancel {
             // The dialog's answer, if it ever comes, finds nobody to hear it.
             self.file_dialog = None;
+            if matches!(purpose, Purpose::Save(_))
+                && let Some(close) = self.pending_close.as_mut()
+            {
+                close.waiting_save_dialog = false;
+            }
         }
     }
 }

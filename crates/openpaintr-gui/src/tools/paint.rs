@@ -39,7 +39,10 @@ impl ToolController for PaintTool {
             Tool::Recolor => {
                 ui.add_space(4.0);
                 app.brush_size_controls(ui, "short-size-field", "short-hardness-field");
-                let target = app.recolor_target.unwrap_or(app.palette.secondary());
+                let target = app
+                    .tool_settings
+                    .recolor_target
+                    .unwrap_or(app.palette.secondary());
                 let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::hover());
                 paint_color_swatch(
                     ui.painter(),
@@ -166,7 +169,7 @@ impl ToolController for PaintTool {
                     }
                     MouseAction::RecolorSample => {
                         let px = app.tab().editor.sample_pixel(start_pt, false);
-                        app.recolor_target = Some(px);
+                        app.tool_settings.recolor_target = Some(px);
                     }
                     MouseAction::CloneSetAnchor => {
                         let tab = app.tab_mut();
@@ -230,7 +233,10 @@ impl ToolController for PaintTool {
                             MouseAction::RecolorPrimary | MouseAction::RecolorSecondary => {
                                 let replacement =
                                     app.palette.color(action == MouseAction::RecolorSecondary);
-                                let target = app.recolor_target.unwrap_or(app.palette.secondary());
+                                let target = app
+                                    .tool_settings
+                                    .recolor_target
+                                    .unwrap_or(app.palette.secondary());
                                 Some((
                                     StrokeSpec::Recolor {
                                         target,

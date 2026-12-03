@@ -101,6 +101,7 @@ pub fn run() -> io::Result<()> {
     let options = || {
         let mut options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
+                .with_app_id("openpaintr")
                 .with_decorations(false)
                 .with_transparent(true)
                 .with_inner_size([1120.0, 760.0])
@@ -250,11 +251,11 @@ struct App {
     colors_open: bool,
     /// The Layers and History dock over the canvas.
     dock: panels::dock::Dock,
+    tool_rail_open: bool,
     tool: Tool,
     last_paint_tool: Tool,
     tool_size_popup: bool,
     tool_settings: ToolSettings,
-    recolor_target: Option<Pixel>,
     font_catalog: FontCatalog,
     settings: GlobalSettings,
     /// The renderer drawing the window, for the Credits window.
@@ -264,6 +265,7 @@ struct App {
     notice: Option<(String, bool)>,
     error_flash: Option<flash::Flash>,
     pending_close: Option<PendingClose>,
+    paste_resize_dialog: Option<clipboard_actions::PasteResizeDialog>,
     new_size: Option<(u32, u32)>,
     allow_close: bool,
     fullscreen: bool,
@@ -315,11 +317,11 @@ impl App {
             palette: ColorPalette::new(DEFAULT_PRIMARY, DEFAULT_SECONDARY),
             colors_open: false,
             dock: panels::dock::Dock::default(),
+            tool_rail_open: true,
             tool: Tool::Brush,
             last_paint_tool: Tool::Brush,
             tool_size_popup: false,
             tool_settings: ToolSettings::default(),
-            recolor_target: None,
             font_catalog: FontCatalog::new(),
             settings,
             renderer: renderer::ActiveRenderer::default(),
@@ -328,6 +330,7 @@ impl App {
             notice: None,
             error_flash: None,
             pending_close: None,
+            paste_resize_dialog: None,
             new_size: None,
             allow_close: false,
             fullscreen: false,
@@ -531,6 +534,7 @@ impl App {
 
     fn paint_selection(&mut self, erase: bool) {
         self.finish_opacity();
+        self.commit_active_session();
         let (color, label) = if erase {
             (Pixel::default(), "erase-selection")
         } else {
@@ -540,8 +544,17 @@ impl App {
         self.finish_change(result);
     }
 
+    pub(crate) fn select_layer(&mut self, layer: usize) {
+        self.finish_opacity();
+        if self.tab().editor.selected != layer {
+            self.commit_active_session();
+            self.tab_mut().editor.selected = layer;
+        }
+    }
+
     fn has_modal_open(&self) -> bool {
         self.pending_close.is_some()
+            || self.paste_resize_dialog.is_some()
             || self.file_dialog.is_some()
             || self.new_size.is_some()
             || self.size_dialog.is_some()
@@ -578,9 +591,14 @@ impl App {
         tab.session_creation = None;
         if let Some(session) = tab.session.take() {
             if let ActiveSession::Transform(transform) = session
-                && transform.floating.is_some()
+                && let Some(base) = transform.paste_base
             {
-                let _ = tab.editor.undo();
+                if let Some(old_document) = base.previous_document {
+                    tab.editor.document = old_document;
+                    tab.view.scroll_to = Some(egui::Vec2::ZERO);
+                }
+                tab.editor.selection = base.previous_selection;
+                tab.editor.clear_restoring();
             }
             tab.editor.mark_full_refresh();
             ctx.request_repaint();
@@ -1071,8 +1089,13 @@ impl App {
                 );
             });
 
+        let tool_rail_width = if self.tool_rail_open {
+            TOOL_RAIL_WIDTH
+        } else {
+            40.0
+        };
         egui::SidePanel::left("tool_rail")
-            .exact_width(TOOL_RAIL_WIDTH)
+            .exact_width(tool_rail_width)
             .show_separator_line(false)
             .frame(egui::Frame::new().inner_margin(egui::Margin {
                 left: FLOAT_GAP,
@@ -1086,7 +1109,28 @@ impl App {
                     theme,
                     glass::BAR_RADIUS,
                     egui::Margin::symmetric(4, 6),
-                    |ui| self.tool_rail(ui),
+                    |ui| {
+                        if self.tool_rail_open {
+                            self.tool_rail(ui);
+                        } else {
+                            ui.vertical_centered(|ui| {
+                                if tool_icons::icon_button(
+                                    ui,
+                                    self.settings.theme,
+                                    tool_icons::ActionIcon::ChevronRight,
+                                    true,
+                                    false,
+                                    vec2(22.0, 22.0),
+                                    tr("expand-tools-panel"),
+                                )
+                                .clicked()
+                                {
+                                    self.tool_rail_open = true;
+                                    ui.ctx().request_repaint();
+                                }
+                            });
+                        }
+                    },
                 );
             });
 
@@ -1111,6 +1155,7 @@ impl App {
         self.refresh_thumbnails(ctx);
         self.color_dropdown_popup(ctx, ribbon);
         self.dialogs(ctx);
+        self.paste_resize_dialog(ctx);
         self.geometry_dialogs(ctx);
         self.file_dialog_blocker(ctx);
         self.operation_dialog(ctx);

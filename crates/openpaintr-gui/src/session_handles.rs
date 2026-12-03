@@ -297,7 +297,12 @@ impl SessionHandles for TextSession {
         paint_dashed_line(painter, &rectangle_outline(box_rect));
         paint_crosshair(painter, anchor_screen, 5.5, 210, 4.0);
         // Blinking caret hint at top-right / cursor end when editing
-        if ((ui.input(|i| i.time) * 2.0) as u64).is_multiple_of(2) {
+        let time = ui.input(|i| i.time);
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(
+                (0.5 - (time % 0.5)).max(0.01),
+            ));
+        if ((time * 2.0) as u64).is_multiple_of(2) {
             let caret_x = match self.params.align {
                 TextAlign::Left => box_rect
                     .right()

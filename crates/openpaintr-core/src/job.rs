@@ -102,13 +102,11 @@ impl ReadLimits {
 
     /// Checks the length of a seekable input, and leaves it where it was.
     pub(crate) fn check_length(&self, input: &mut impl io::Seek) -> io::Result<()> {
-        if self.max_bytes == u64::MAX {
-            return Ok(());
-        }
+        let limit = MAX_FILE_BYTES.min(self.max_bytes);
         let start = input.stream_position()?;
         let end = input.seek(io::SeekFrom::End(0))?;
         input.seek(io::SeekFrom::Start(start))?;
-        if end.saturating_sub(start) > self.max_bytes {
+        if end.saturating_sub(start) > limit {
             return Err(Diagnostic::io(
                 io::ErrorKind::InvalidData,
                 msg::FILE_TOO_LARGE,

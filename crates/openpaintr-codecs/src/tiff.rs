@@ -1,6 +1,6 @@
 //! TIFF images, through JFLib.
 
-use std::io::{self, Cursor, Write};
+use std::io::{self, Write};
 
 use img_core::{ImgOpt, TIFC_DEFLATE, TIFC_LZW, TIFC_NONE, TIFC_PACKBITS};
 use openpaintr_core::Document;
@@ -92,13 +92,9 @@ impl Codec for TiffCodec {
     }
 
     fn decode(&self, input: &mut dyn Source, job: &Job) -> io::Result<Decoded> {
+        job.cancel.check()?;
         let bytes = job.limits.read_file(input)?;
-        let mut decoded = jflib::decode(
-            &mut Cursor::new(&bytes),
-            job,
-            img_tiff::dec::decode,
-            Loss::Pages,
-        )?;
+        let mut decoded = jflib::decode_bytes(&bytes, job, img_tiff::dec::decode, Loss::Pages)?;
         let metadata = meta::tiff::read(&bytes, &mut decoded.losses);
         meta::attach(&mut decoded.document, metadata, &mut decoded.losses);
         Ok(decoded)

@@ -80,9 +80,17 @@ fn parse(name: &[u8], value: &[u8]) -> Option<Item> {
             return Some(Item::Ignored);
         }
         let kind = u16::try_from(attribute(" type=\"")?).ok()?;
-        let bytes = from_base64(between(value, " value=\"", b'"')?)?;
         let size = size_of(kind);
-        if size == 0 || bytes.len() % size != 0 || bytes.len() != attribute(" len=\"")? as usize {
+        let declared_len = usize::try_from(attribute(" len=\"")?).ok()?;
+        if size == 0 || declared_len > crate::MAX_METADATA_BLOCK || declared_len % size != 0 {
+            return None;
+        }
+        let encoded = between(value, " value=\"", b'"')?;
+        if (encoded.len() / 4).saturating_mul(3) > declared_len.saturating_add(3) {
+            return None;
+        }
+        let bytes = from_base64(encoded)?;
+        if bytes.len() != declared_len {
             return None;
         }
         Some(Item::Field {

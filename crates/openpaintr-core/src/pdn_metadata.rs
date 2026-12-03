@@ -7,7 +7,8 @@
 use std::{io, ops::Range};
 
 use crate::{
-    Block, BlockFormat, BlockPlace, CutEdge, MAX_BLOCKS, Metadata, pdn_exif, try_vec_with_capacity,
+    Block, BlockFormat, BlockPlace, CutEdge, MAX_BLOCKS, MAX_METADATA_BLOCK, MAX_METADATA_BYTES,
+    Metadata, pdn_exif, try_vec_with_capacity,
 };
 
 const PREFIX: &str = "openpaintr.metadata.";
@@ -125,6 +126,7 @@ fn pack(blocks: &[Block]) -> Vec<u8> {
 
 fn unpack(mut packed: &[u8]) -> Option<Vec<Block>> {
     let mut blocks = Vec::new();
+    let mut total_bytes = 0usize;
     while !packed.is_empty() {
         // No more than a document may have, so that no more are held.
         if blocks.len() == MAX_BLOCKS {
@@ -143,7 +145,15 @@ fn unpack(mut packed: &[u8]) -> Option<Vec<Block>> {
             _ => return None,
         };
         let number = |at: usize| u32::from_le_bytes([0, 1, 2, 3].map(|i| header[at + i]));
-        let data = rest.get(..number(6) as usize)?;
+        let len = number(6) as usize;
+        if len > MAX_METADATA_BLOCK {
+            return None;
+        }
+        total_bytes = total_bytes.checked_add(len)?;
+        if total_bytes > MAX_METADATA_BYTES {
+            return None;
+        }
+        let data = rest.get(..len)?;
         blocks.push(Block {
             format,
             kind: number(2),
@@ -259,13 +269,19 @@ fn take_own(stored: Vec<u8>, metadata: Metadata) -> (Vec<u8>, Metadata, bool) {
     let mut end = 0;
     for item in items(&stored) {
         end = item.whole.end;
-        let decoded = || from_base64(item.value);
+        let decoded = |max_bytes: usize| {
+            // Base64 expands 3 bytes into 4 characters (with optional whitespace/padding).
+            if (item.value.len() / 4).saturating_mul(3) > max_bytes.saturating_add(3) {
+                return None;
+            }
+            from_base64(item.value).filter(|value| value.len() <= max_bytes)
+        };
         let read = match std::str::from_utf8(item.name) {
-            Ok(EXIF) => decoded().map(|value| found.exif = value),
-            Ok(XMP) => decoded().map(|value| found.xmp = value),
-            Ok(IPTC) => decoded().map(|value| found.iptc = value),
-            Ok(PHOTOSHOP) => decoded().map(|value| found.photoshop = value),
-            Ok(BLOCKS) => decoded()
+            Ok(EXIF) => decoded(MAX_METADATA_BLOCK).map(|value| found.exif = value),
+            Ok(XMP) => decoded(MAX_METADATA_BLOCK).map(|value| found.xmp = value),
+            Ok(IPTC) => decoded(MAX_METADATA_BLOCK).map(|value| found.iptc = value),
+            Ok(PHOTOSHOP) => decoded(MAX_METADATA_BLOCK).map(|value| found.photoshop = value),
+            Ok(BLOCKS) => decoded(MAX_METADATA_BYTES + MAX_BLOCKS * 10)
                 .and_then(|value| unpack(&value))
                 .map(|blocks| found.blocks = blocks),
             Ok(PICTURE) if item.value == SOURCE => {

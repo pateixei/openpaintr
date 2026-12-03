@@ -369,6 +369,7 @@ impl App {
     }
 
     pub(super) fn import_layer(&mut self, ctx: &egui::Context, path: &Path) {
+        self.commit_active_session();
         let mut lost = String::new();
         let result = (|| {
             let Opened {

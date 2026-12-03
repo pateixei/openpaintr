@@ -12,7 +12,7 @@ use crate::panels::history::history_glyph;
 use crate::theme::Theme;
 use crate::tool_icons::{self, ActionIcon};
 use crate::widgets::paint_thumbnail;
-use crate::{App, LAYERS_ID, i18n};
+use crate::{App, i18n};
 use eframe::egui::{self, Color32, Order, Pos2, Rect, Sense, Vec2, pos2, vec2};
 
 /// The width of the mode bar.
@@ -349,7 +349,7 @@ impl App {
         }
         if let Some(mode) = clicked_mode {
             self.dock.toggle(mode);
-            if self.dock.open.is_none() {
+            if self.dock.open != Some(DockMode::Layers) {
                 self.release_dock_focus(ctx);
             }
             ctx.request_repaint();
@@ -379,10 +379,10 @@ impl App {
 
     /// The keyboard leaves the layers card when its panel closes.
     pub(crate) fn release_dock_focus(&mut self, ctx: &egui::Context) {
-        if ctx.memory(|memory| memory.has_focus(egui::Id::new(LAYERS_ID))) {
-            self.release_layers_card(ctx);
-        }
-        self.layer_card.rename = None;
+        self.finish_opacity();
+        self.release_layers_card(ctx);
+        self.layer_card = Default::default();
+        self.layer_drag = None;
     }
 
     /// The height of the minimal bar's content, up to `max`.
@@ -466,8 +466,7 @@ impl App {
                 }
             });
         if let Some(layer) = chosen {
-            self.finish_opacity();
-            self.tab_mut().editor.selected = layer;
+            self.select_layer(layer);
         }
     }
 
