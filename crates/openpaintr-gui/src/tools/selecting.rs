@@ -41,14 +41,12 @@ impl ToolController for SelectionTool {
         {
             let pressed = app.shortcuts.mouse.pressed_in(ui.ctx(), Scope::Selection);
             if let Some((button, action)) = pressed {
-                let (combine, constrain) = match action {
-                    MouseAction::Select => (app.tool_settings.selection_combine, false),
-                    MouseAction::SelectSquare => (app.tool_settings.selection_combine, true),
-                    MouseAction::SelectAdd => (Combine::Add, false),
-                    MouseAction::SelectSubtract => (Combine::Subtract, false),
-                    MouseAction::SelectXor => (Combine::Xor, false),
-                    MouseAction::SelectIntersect => (Combine::Intersect, false),
-                    _ => (app.tool_settings.selection_combine, false),
+                let combine = match action {
+                    MouseAction::SelectAdd => Combine::Add,
+                    MouseAction::SelectSubtract => Combine::Subtract,
+                    MouseAction::SelectXor => Combine::Xor,
+                    MouseAction::SelectIntersect => Combine::Intersect,
+                    _ => app.tool_settings.selection_combine,
                 };
                 let world = origin
                     .or(pointer)
@@ -64,18 +62,17 @@ impl ToolController for SelectionTool {
                     last_world: world,
                     button,
                     combine,
-                    constrain,
                 });
                 tab.selection_path.clear();
                 tab.selection_path.push(start_pt);
             }
         }
 
-        if let Some((btn, mode, initial_constrain)) = app
+        if let Some((btn, mode)) = app
             .tab()
             .selection_gesture
             .as_ref()
-            .map(|g| (g.button, g.combine, g.constrain))
+            .map(|g| (g.button, g.combine))
         {
             let (down, released) = ui.input(|input| {
                 (
@@ -87,9 +84,11 @@ impl ToolController for SelectionTool {
                 let pixel = viewport.to_world(position);
                 let relocating = matches!(self.0, Tool::Select(_))
                     && ui.ctx().input(|i| {
-                        app.shortcuts
-                            .mouse
-                            .is_gesture_down(MouseAction::SelectionRelocate, i)
+                        app.shortcuts.mouse.is_gesture_down_during_drag(
+                            MouseAction::SelectionRelocate,
+                            btn,
+                            i,
+                        )
                     });
                 if let Some(g) = app.tab_mut().selection_gesture.as_mut() {
                     if relocating {
@@ -105,14 +104,12 @@ impl ToolController for SelectionTool {
                     (pixel.x.max(0.0) as u32).min(width - 1),
                     (pixel.y.max(0.0) as u32).min(height - 1),
                 );
-                let constrain = initial_constrain
-                    || modifiers.shift
-                    || app.shortcuts.mouse.at(
-                        ui.ctx(),
-                        Scope::Selection,
-                        Trigger::Button(btn),
-                        modifiers,
-                    ) == Some(MouseAction::SelectSquare);
+                let constrain = app.shortcuts.mouse.at(
+                    ui.ctx(),
+                    Scope::Selection,
+                    Trigger::Button(btn),
+                    modifiers,
+                ) == Some(MouseAction::SelectSquare);
                 if constrain && matches!(self.0, Tool::Select(_)) {
                     end = constrain_square_point(anchor, end, (width, height));
                 }

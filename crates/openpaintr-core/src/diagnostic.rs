@@ -41,6 +41,7 @@ pub(crate) mod msg {
         LAYER_MISSING = "error.layer-missing" => "Layer not found.";
         METADATA_TOO_LARGE = "error.metadata-too-large" => "The file's metadata exceeds the size limit.";
         NO_LAYER_BELOW = "error.no-layer-below" => "There is no layer below to merge with.";
+        OUT_OF_MEMORY = "error.out-of-memory" => "Not enough memory.";
         PDN_DECODE_LIMIT = "error.pdn-decode-limit" => "PDN decoding limit exceeded.";
         PDN_EMPTY = "error.pdn-empty" => "The PDN contains no image or layers.";
         PDN_ENCODE = "error.pdn-encode" => "Could not encode the PDN document.";
@@ -53,6 +54,7 @@ pub(crate) mod msg {
         PDN_SAVE_MEMORY = "error.pdn-save-memory" => "Not enough memory to save the PDN.";
         PDN_VARIANT = "error.pdn-variant" => "Unsupported PDN variant.";
         PIXEL_OUTSIDE = "error.pixel-outside" => "The pixel is outside the canvas.";
+        PNG_INVALID = "error.png-invalid" => "The PNG file is invalid, incomplete, or incompatible.";
         REGION_TOO_LARGE = "error.region-too-large" => "The region is too large.";
         TOTAL_LAYER_LIMIT = "error.total-layer-limit" => "The layers exceed the total pixel limit.";
     }

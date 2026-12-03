@@ -221,12 +221,16 @@ impl App {
         if chosen.history_memory != self.settings.history_memory {
             self.set_history_memory(chosen.history_memory);
         }
-        if chosen != self.settings {
-            self.settings = chosen;
-            self.save_settings();
-        }
         if preferences.locale != self.locale {
             self.set_locale(ctx, preferences.locale);
+        }
+        if chosen != self.settings {
+            let locale_notice = self.notice.clone();
+            self.settings = chosen;
+            self.save_settings();
+            if self.notice.is_none() {
+                self.notice = locale_notice;
+            }
         }
         ctx.request_repaint();
     }

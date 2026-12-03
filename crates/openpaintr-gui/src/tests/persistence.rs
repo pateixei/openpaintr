@@ -105,8 +105,8 @@ fn pdn_save_replaces_only_when_allowed_and_keeps_last_valid_file() -> io::Result
         Document::read_pdn(saved.as_slice())?.pixel(0, 1, 1),
         document.pixel(0, 1, 1)
     );
-    document.add_layer("Nome\0inválido")?;
-    assert!(write_project_atomically(&Registry::builtin(), &document, &path, true).is_err());
+    assert!(document.add_layer("Nome\0inválido").is_err());
+    assert!(write_project_atomically(&Registry::empty(), &document, &path, true).is_err());
     assert_eq!(std::fs::read(&path)?, saved);
     assert_eq!(std::fs::read_dir(directory.path())?.count(), 1);
     Ok(())

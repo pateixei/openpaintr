@@ -69,7 +69,7 @@ pub(super) fn chosen_save_path(mut path: PathBuf, extensions: &[&str]) -> Option
         .iter()
         .any(|extension| has_extension(&path, extension))
         .then(|| {
-            let needs_confirm = extension_added && path.exists();
+            let needs_confirm = extension_added && std::fs::symlink_metadata(&path).is_ok();
             (path, needs_confirm)
         })
 }
@@ -145,8 +145,11 @@ pub(super) fn open_document(formats: &Registry, path: &Path) -> io::Result<Opene
 }
 
 /// What the interface says a file lost on opening; empty when nothing.
-fn losses_text(losses: &[Loss]) -> String {
-    let texts: Vec<_> = losses.iter().map(|loss| tr(loss.message().key)).collect();
+fn losses_logical(losses: &[Loss]) -> String {
+    let texts: Vec<_> = losses
+        .iter()
+        .map(|loss| i18n::logical_text(loss.message().key))
+        .collect();
     texts.join(" ")
 }
 
@@ -311,6 +314,7 @@ impl App {
             &self.tab().editor.document,
             ctx,
         );
+        dialog.tab = self.active_tab;
         dialog.for_document = aim != SaveAim::Export;
         self.save_dialog = Some(dialog);
     }
@@ -322,9 +326,14 @@ impl App {
         if !ok {
             self.report(result, "");
         } else if dialog.for_document {
-            let keeps_document = dialog.is_project();
-            let kept = self.document_saved(dialog.path, dialog.format);
-            self.report_save(kept, keeps_document);
+            if dialog.tab < self.tabs.len() {
+                if dialog.tab != self.active_tab {
+                    self.active_tab = dialog.tab;
+                }
+                let keeps_document = dialog.is_project();
+                let kept = self.document_saved(dialog.path, dialog.format);
+                self.report_save(kept, keeps_document);
+            }
         } else {
             self.report(result, tr("file-exported"));
         }
@@ -356,8 +365,14 @@ impl App {
         })();
         match result {
             Ok(losses) => {
-                let message = format!("{} {}", tr("file-opened"), losses_text(&losses));
-                self.report(Ok(()), message.trim_end());
+                let mut logical = i18n::logical_text("file-opened").to_owned();
+                let lost = losses_logical(&losses);
+                if !lost.is_empty() {
+                    logical.push(' ');
+                    logical.push_str(&lost);
+                }
+                let message = i18n::display(&logical);
+                self.report(Ok(()), &message);
             }
             Err(error) => self.report(Err(error), ""),
         }
@@ -376,7 +391,7 @@ impl App {
                 losses,
                 ..
             } = open_document(&self.formats, path)?;
-            lost = losses_text(&losses);
+            lost = losses_logical(&losses);
             let cur = self.tab().editor.document.dimensions();
             let imp = imported.dimensions();
             let limit = max_texture_side(ctx);
@@ -388,7 +403,7 @@ impl App {
         let imported = result.is_ok();
         self.finish_geometry(result);
         if imported && !lost.is_empty() {
-            self.notice = Some((lost, false));
+            self.notice = Some((i18n::display(&lost).into_owned(), false));
         }
     }
 
@@ -430,7 +445,7 @@ impl App {
         };
         let result = format.and_then(|format| {
             let document = &self.tab().editor.document;
-            storage::atomic_write_bytes(&path, &format.encode(document)?, true)?;
+            storage::atomic_write_user_file(&path, &format.encode(document)?, true)?;
             Ok(format)
         });
         match result {

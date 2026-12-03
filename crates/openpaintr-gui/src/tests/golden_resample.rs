@@ -294,6 +294,7 @@ fn resized_documents_are_identical() -> io::Result<()> {
     Ok(())
 }
 
+// Selection masks updated for AA/bilinear/SSAA resampling in `transformed_mask` and feather edge preservation.
 const LAYER_GOLDEN: &[(&str, u64)] = &[
     ("layer/Nearest", 0x99137001f81bee1e),
     ("layer/Antialiased", 0x613ad2b02cca8729),
@@ -304,35 +305,35 @@ const LAYER_GOLDEN: &[(&str, u64)] = &[
     ("ellipse/Antialiased/clone=true", 0x4fcfd852024a7f35),
     ("ellipse/Bilinear/clone=false", 0xf69b676bd7aa9ee7),
     ("ellipse/Bilinear/clone=true", 0x251f50b99c714b22),
-    ("ellipse/mask", 0x30b4c17d97761ebe),
+    ("ellipse/mask", 0x6dcd07358492a9b2),
     ("inverted/Nearest/clone=false", 0xf61c2b13b841207b),
     ("inverted/Nearest/clone=true", 0x8cb39578df486313),
     ("inverted/Antialiased/clone=false", 0xaac87f42555eb59a),
     ("inverted/Antialiased/clone=true", 0x81752def1b9f3530),
     ("inverted/Bilinear/clone=false", 0x8f218adc7b233f0c),
     ("inverted/Bilinear/clone=true", 0x648681f0f7c264a2),
-    ("inverted/mask", 0xba1e04ca0b1010a1),
+    ("inverted/mask", 0xd0b5af1c6b8bf047),
     ("corner/Nearest/clone=false", 0xe31380bd4b5ca3b2),
     ("corner/Nearest/clone=true", 0x18385e9ccd8de89a),
     ("corner/Antialiased/clone=false", 0xdd6dabf3795b5585),
     ("corner/Antialiased/clone=true", 0x0398701ceb168724),
     ("corner/Bilinear/clone=false", 0xc0fb78fbd8b8dfb4),
     ("corner/Bilinear/clone=true", 0x0ca84f82c7e27a7c),
-    ("corner/mask", 0xf0629b2ebf93bfed),
-    ("feathered/Nearest/clone=false", 0x8f2fa4c839c273d1),
-    ("feathered/Nearest/clone=true", 0xa01490dd5ae8268c),
-    ("feathered/Antialiased/clone=false", 0x943f3f7d2d0ddc9f),
-    ("feathered/Antialiased/clone=true", 0x899d1ae788c67372),
-    ("feathered/Bilinear/clone=false", 0x18a2ce048d04989e),
-    ("feathered/Bilinear/clone=true", 0x7c4400f4159c0b3c),
-    ("feathered/mask", 0x7bfae76d313201e1),
+    ("corner/mask", 0x01bb2ca0ed68ef42),
+    ("feathered/Nearest/clone=false", 0x7fb8352a879cbff3),
+    ("feathered/Nearest/clone=true", 0x4195e66e2bf57616),
+    ("feathered/Antialiased/clone=false", 0x2f45e8ab595c933a),
+    ("feathered/Antialiased/clone=true", 0x911fba847ef438ec),
+    ("feathered/Bilinear/clone=false", 0x7256e1ae79c298c4),
+    ("feathered/Bilinear/clone=true", 0x0bb87e32bc67a82d),
+    ("feathered/mask", 0x3ac49c8c6a6c0895),
     ("apart/Nearest/clone=false", 0xb72c1abc8baaee36),
     ("apart/Nearest/clone=true", 0x90e192c9d498e838),
     ("apart/Antialiased/clone=false", 0x8002f2437a9e714b),
     ("apart/Antialiased/clone=true", 0x323d4badbe1ec044),
     ("apart/Bilinear/clone=false", 0x0629f2b43ccfb454),
     ("apart/Bilinear/clone=true", 0xd2a0908a243875a6),
-    ("apart/mask", 0x96c3a119f9f7a296),
+    ("apart/mask", 0x573a14c0e1534c8a),
 ];
 
 const FLOATING_GOLDEN: &[(&str, u64)] = &[
@@ -351,9 +352,9 @@ const FLOATING_GOLDEN: &[(&str, u64)] = &[
 ];
 
 const COMMIT_GOLDEN: &[(&str, u64)] = &[
-    ("commit/Nearest", 0x4fefc39c605c6a4b),
-    ("commit/Antialiased", 0x73f72cf9b324191f),
-    ("commit/Bilinear", 0x051c837e2fdbbaf7),
+    ("commit/Nearest", 0x9fa12f6d4c194a8a),
+    ("commit/Antialiased", 0x53c2bdd35daef896),
+    ("commit/Bilinear", 0x41c71b92cad3afca),
 ];
 
 const RESIZE_GOLDEN: &[(&str, u64)] = &[

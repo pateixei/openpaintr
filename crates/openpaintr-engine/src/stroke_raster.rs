@@ -55,11 +55,15 @@ pub fn apply_u8(color: Pixel, base: Pixel, coverage: u8) -> Pixel {
     if coverage == 0 {
         return base;
     }
-    if color == Pixel::default() {
-        base.scale_alpha(255 - coverage)
-    } else {
-        color.over(base, coverage)
+    color.over(base, coverage)
+}
+
+/// Erases `base` proportionally to `coverage` (`0..=255`).
+pub fn erase_u8(base: Pixel, coverage: u8) -> Pixel {
+    if coverage == 0 {
+        return base;
     }
+    base.scale_alpha(255 - coverage)
 }
 
 struct CapsuleCtx {
@@ -403,19 +407,32 @@ pub fn circle_pixel_area(dx: f64, dy: f64, r: f64) -> f64 {
     total.clamp(0.0, 1.0)
 }
 
-fn soft_radial_coverage(dist: f64, inner_r: f64, radius: f64) -> f64 {
+fn integrate_radial(a: f64, b: f64, inner_r: f64, radius: f64) -> f64 {
+    if b <= a {
+        return 0.0;
+    }
     let feather = radius - inner_r;
-    let lo = dist - 0.5;
-    let hi = dist + 0.5;
-    let solid = (hi.min(inner_r) - lo).max(0.0);
-    let rlo = lo.max(inner_r);
-    let rhi = hi.min(radius);
+    let solid = (b.min(inner_r) - a).max(0.0);
+    let rlo = a.max(inner_r);
+    let rhi = b.min(radius);
     let ramp = if rhi > rlo && feather > 1e-9 {
         (rhi - rlo) * ((radius - 0.5 * (rlo + rhi)) / feather)
     } else {
         0.0
     };
-    (solid + ramp).clamp(0.0, 1.0)
+    solid + ramp
+}
+
+fn soft_radial_coverage(dist: f64, inner_r: f64, radius: f64) -> f64 {
+    let lo = dist - 0.5;
+    let hi = dist + 0.5;
+    // Mirror the [lo, 0] portion across 0 so distance cannot artificially turn negative inside small brushes.
+    let total = if lo < 0.0 {
+        integrate_radial(0.0, -lo, inner_r, radius) + integrate_radial(0.0, hi, inner_r, radius)
+    } else {
+        integrate_radial(lo, hi, inner_r, radius)
+    };
+    total.clamp(0.0, 1.0)
 }
 
 /// Rasterize the capsule joining the two samples using analytical / SDF coverage
@@ -553,5 +570,23 @@ mod tests {
         });
         assert!(soft.values().any(|&v| v == 255));
         assert!(soft.values().any(|&v| (1..255).contains(&v)));
+    }
+
+    #[test]
+    fn erase_u8_lowers_alpha_while_apply_u8_transparent_leaves_base() {
+        let base = Pixel([120, 80, 40, 200]);
+        assert_eq!(apply_u8(Pixel::default(), base, 128), base);
+        let erased = erase_u8(base, 128);
+        assert_eq!(&erased.0[..3], &base.0[..3]);
+        assert!(erased.0[3] < base.0[3]);
+    }
+
+    #[test]
+    fn soft_radial_coverage_does_not_inflate_center_and_decreases_with_distance() {
+        let center = soft_radial_coverage(0.0, 0.0, 0.5);
+        assert!((center - 0.5).abs() < 1e-12, "got {center}");
+        let mid = soft_radial_coverage(0.25, 0.0, 0.5);
+        let outer = soft_radial_coverage(0.6, 0.0, 0.5);
+        assert!(center > mid && mid > outer);
     }
 }

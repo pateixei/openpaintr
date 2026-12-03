@@ -125,6 +125,10 @@ pub(crate) fn read(bytes: &[u8], profile: &[u8], losses: &mut Vec<Loss>) -> Meta
         if describes_encoding(&chunk) || fields.contains(&Some(chunk.data.as_ptr())) {
             continue;
         }
+        if &chunk.kind == b"eXIf" {
+            left_out = true;
+            continue;
+        }
         if metadata.blocks.len() < MAX_BLOCKS && budget.take(chunk.data.len()) {
             metadata.blocks.push(Block {
                 format: BlockFormat::Png,
@@ -222,9 +226,11 @@ pub(crate) fn write(encoded: Vec<u8>, document: &Document) -> io::Result<Vec<u8>
     // Documents at the default resolution state none, as before.
     let resolution = metadata.resolution != Default::default();
     let unchanged = document.has_source_picture();
+    let has_profile = !metadata.color_profile.is_empty();
     let blocks = || {
         metadata.blocks.iter().filter(move |block| {
             block.format == BlockFormat::Png
+                && (!has_profile || &block.kind.to_be_bytes() != b"sRGB")
                 && (unchanged || block.place == BlockPlace::Trailer || outlives_changes(block.kind))
         })
     };
@@ -277,4 +283,54 @@ pub(crate) fn write(encoded: Vec<u8>, document: &Document) -> io::Result<Vec<u8>
         output.extend_from_slice(&block.data);
     }
     Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openpaintr_core::Pixel;
+
+    #[test]
+    fn duplicate_exif_reports_discarded_and_iccp_suppresses_srgb() -> io::Result<()> {
+        let mut doc = Document::new(2, 2)?;
+        doc.fill_layer(0, Pixel([10, 20, 30, 255]))?;
+        let mut base = Vec::new();
+        doc.write_png(&mut base)?;
+
+        let mut with_dup = SIGNATURE.to_vec();
+        let mut rest = chunks(&base);
+        let ihdr = rest.next().expect("IHDR");
+        with_dup.extend_from_slice(ihdr.whole);
+        push(&mut with_dup, *b"eXIf", &[b"II*\0\x08\0\0\0\0\0\0\0\0\0"])?;
+        push(&mut with_dup, *b"eXIf", &[b"II*\0\x08\0\0\0\0\0\0\0\0\0"])?;
+        for chunk in rest {
+            with_dup.extend_from_slice(chunk.whole);
+        }
+
+        let mut losses = Vec::new();
+        let parsed = read(&with_dup, &[], &mut losses);
+        assert!(losses.contains(&Loss::MetadataDiscarded));
+        assert!(
+            parsed
+                .blocks
+                .iter()
+                .all(|b| &b.kind.to_be_bytes() != b"eXIf")
+        );
+
+        let mut doc_with_profile = Document::new(2, 2)?;
+        doc_with_profile.set_metadata(Metadata {
+            color_profile: vec![1, 2, 3, 4],
+            blocks: vec![Block {
+                format: BlockFormat::Png,
+                kind: u32::from_be_bytes(*b"sRGB"),
+                place: BlockPlace::Before,
+                data: vec![0],
+            }],
+            ..Metadata::default()
+        })?;
+        let written = write(base, &doc_with_profile)?;
+        assert!(chunks(&written).any(|c| &c.kind == b"iCCP"));
+        assert!(!chunks(&written).any(|c| &c.kind == b"sRGB"));
+        Ok(())
+    }
 }

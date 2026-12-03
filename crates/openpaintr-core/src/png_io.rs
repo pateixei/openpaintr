@@ -6,7 +6,7 @@ use png::{BitDepth, ColorType, Compression, Decoder, Encoder, Limits, Transforma
 
 use crate::{
     CancelToken, Document, Pixel, ReadLimits, Resolution, check_image_dimensions, diagnostic::msg,
-    try_vec_filled, try_vec_with_capacity,
+    out_of_memory, try_vec_filled, try_vec_with_capacity,
 };
 
 /// Memory the decoder may use for its own buffers and ancillary chunks.
@@ -22,14 +22,6 @@ pub enum PngDepth {
 
 impl PngDepth {
     pub const ALL: [Self; 3] = [Self::Rgba32, Self::Rgb24White, Self::Rgb24Black];
-
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::Rgba32 => "png-rgba32",
-            Self::Rgb24White => "png-rgb-white",
-            Self::Rgb24Black => "png-rgb-black",
-        }
-    }
 
     pub fn background(self) -> Option<Pixel> {
         match self {
@@ -59,15 +51,6 @@ pub enum PngCompression {
 impl PngCompression {
     pub const ALL: [Self; 4] = [Self::None, Self::Fast, Self::Balanced, Self::High];
 
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::None => "compression-none",
-            Self::Fast => "compression-fast",
-            Self::Balanced => "compression-balanced",
-            Self::High => "compression-high",
-        }
-    }
-
     fn into_png(self) -> Compression {
         match self {
             Self::None => Compression::NoCompression,
@@ -89,8 +72,74 @@ pub struct DecodedPng {
     pub color_profile: Vec<u8>,
 }
 
+struct CappedBufRead<R> {
+    inner: R,
+    read: u64,
+    limit: u64,
+}
+
+impl<R: BufRead> io::Read for CappedBufRead<R> {
+    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        if dst.is_empty() {
+            return Ok(0);
+        }
+        let buf = self.fill_buf()?;
+        let count = buf.len().min(dst.len());
+        dst[..count].copy_from_slice(&buf[..count]);
+        self.consume(count);
+        Ok(count)
+    }
+}
+
+impl<R: BufRead> BufRead for CappedBufRead<R> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if self.read >= self.limit {
+            if self.inner.fill_buf()?.is_empty() {
+                return Ok(&[]);
+            }
+            return Err(crate::Diagnostic::io(
+                io::ErrorKind::InvalidData,
+                msg::FILE_TOO_LARGE,
+            ));
+        }
+        let buf = self.inner.fill_buf()?;
+        let avail = (self.limit - self.read).min(buf.len() as u64) as usize;
+        Ok(&buf[..avail])
+    }
+
+    fn consume(&mut self, amt: usize) {
+        let allowed = (amt as u64).min(self.limit.saturating_sub(self.read)) as usize;
+        self.inner.consume(allowed);
+        self.read += allowed as u64;
+    }
+}
+
+// `png 0.18`'s `Decoder` requires `BufRead + Seek` on its type bound even though it reads sequentially via `BufRead`.
+impl<R: BufRead> Seek for CappedBufRead<R> {
+    fn seek(&mut self, _: io::SeekFrom) -> io::Result<u64> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+}
+
 pub fn decode_png_rgba(input: impl BufRead + Seek) -> io::Result<DecodedPng> {
     decode_png_within(input, &ReadLimits::default(), &CancelToken::new())
+}
+
+pub fn decode_png_rgba_stream(input: impl BufRead, max_bytes: u64) -> io::Result<DecodedPng> {
+    let cap = max_bytes.min(crate::MAX_FILE_BYTES);
+    let limits = ReadLimits {
+        max_bytes: cap,
+        ..ReadLimits::default()
+    };
+    decode_png_reader(
+        CappedBufRead {
+            inner: input,
+            read: 0,
+            limit: cap,
+        },
+        &limits,
+        &CancelToken::new(),
+    )
 }
 
 fn decode_png_within(
@@ -100,6 +149,38 @@ fn decode_png_within(
 ) -> io::Result<DecodedPng> {
     cancel.check()?;
     limits.check_length(&mut input)?;
+    decode_png_reader(input, limits, cancel)
+}
+
+fn map_decode_error(error: png::DecodingError) -> io::Error {
+    match error {
+        png::DecodingError::IoError(err) => {
+            if err
+                .get_ref()
+                .is_some_and(|inner| inner.is::<crate::Diagnostic>())
+            {
+                err
+            } else if err.kind() == io::ErrorKind::UnexpectedEof {
+                crate::Diagnostic::io(io::ErrorKind::InvalidData, msg::PNG_INVALID)
+            } else {
+                err
+            }
+        }
+        png::DecodingError::LimitsExceeded => {
+            crate::Diagnostic::io(io::ErrorKind::InvalidData, msg::IMAGE_TOO_LARGE)
+        }
+        png::DecodingError::Format(_) | png::DecodingError::Parameter(_) => {
+            crate::Diagnostic::io(io::ErrorKind::InvalidData, msg::PNG_INVALID)
+        }
+    }
+}
+
+fn decode_png_reader(
+    input: impl BufRead + Seek,
+    limits: &ReadLimits,
+    cancel: &CancelToken,
+) -> io::Result<DecodedPng> {
+    cancel.check()?;
     let mut decoder = Decoder::new_with_limits(
         input,
         Limits {
@@ -107,7 +188,7 @@ fn decode_png_within(
         },
     );
     decoder.set_transformations(Transformations::normalize_to_color8());
-    let mut reader = decoder.read_info()?;
+    let mut reader = decoder.read_info().map_err(map_decode_error)?;
     // The header alone decides how much is allocated below.
     check_image_dimensions(reader.info().width, reader.info().height, 1)?;
     limits.check_image(reader.info().width, reader.info().height, 1)?;
@@ -118,12 +199,12 @@ fn decode_png_within(
         .output_buffer_size()
         .ok_or_else(|| crate::Diagnostic::io(io::ErrorKind::InvalidData, msg::INVALID_PNG_SIZE))?;
     let mut bytes = try_vec_filled(size, 0u8)?;
-    let frame = reader.next_frame(&mut bytes)?;
-    reader.finish()?;
+    let frame = reader.next_frame(&mut bytes).map_err(map_decode_error)?;
+    reader.finish().map_err(map_decode_error)?;
     cancel.check()?;
 
     let pixel_count = usize::try_from(u64::from(frame.width) * u64::from(frame.height))
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        .map_err(|_| crate::Diagnostic::io(io::ErrorKind::InvalidData, msg::INVALID_PNG_SIZE))?;
     bytes.truncate(frame.buffer_size());
     let channels = frame.color_type.samples();
     let pixels = if channels == 4 {
@@ -221,7 +302,7 @@ impl Document {
         let mut palette = [0_u32; 256];
         let (colors, transparent, indices) =
             quantize::quantize_alloc(&surface, 256, quantize::opt_qcfg(&options), &mut palette)
-                .ok_or_else(|| io::Error::from(io::ErrorKind::OutOfMemory))?;
+                .ok_or_else(out_of_memory)?;
         cancel.check()?;
         let entries = &palette[..(colors as usize).min(palette.len())];
         let mut encoder = Encoder::new(output, self.width, self.height);
@@ -364,6 +445,62 @@ mod tests {
             decoded.composite()?,
             [Pixel([10, 20, 30, 40]), Pixel([100, 110, 120, 255])]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn decode_png_rgba_stream_decodes_unseekable_input_and_enforces_cap() -> io::Result<()> {
+        struct ReadOnly<R>(R);
+        impl<R: io::Read> io::Read for ReadOnly<R> {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                self.0.read(buf)
+            }
+        }
+
+        let mut doc = Document::new(2, 1)?;
+        doc.set_pixel(0, 0, 0, Pixel([12, 34, 56, 200]))?;
+        doc.set_pixel(0, 1, 0, Pixel([210, 120, 30, 255]))?;
+        let mut encoded = Vec::new();
+        doc.write_png(&mut encoded)?;
+
+        let exact = decode_png_rgba_stream(
+            io::BufReader::with_capacity(17, ReadOnly(encoded.as_slice())),
+            encoded.len() as u64,
+        )?;
+        assert_eq!((exact.width, exact.height), (2, 1));
+        assert_eq!(
+            exact.pixels,
+            [Pixel([12, 34, 56, 200]), Pixel([210, 120, 30, 255])]
+        );
+
+        let err = match decode_png_rgba_stream(
+            io::BufReader::with_capacity(17, ReadOnly(encoded.as_slice())),
+            (encoded.len() - 1) as u64,
+        ) {
+            Ok(_) => panic!("oversized stream accepted"),
+            Err(err) => err,
+        };
+        let diag = err
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<crate::Diagnostic>())
+            .expect("diagnostic");
+        assert_eq!(diag.key(), "error.file-too-large");
+        Ok(())
+    }
+
+    #[test]
+    fn corrupt_and_truncated_png_return_png_invalid_diagnostic() -> io::Result<()> {
+        for bytes in [b"not-a-png".as_slice(), b"\x89PNG\r\n\x1a\n\x00".as_slice()] {
+            let err = match Document::read_png(Cursor::new(bytes)) {
+                Ok(_) => panic!("corrupt PNG accepted"),
+                Err(err) => err,
+            };
+            let diag = err
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<crate::Diagnostic>())
+                .expect("diagnostic");
+            assert_eq!(diag.key(), "error.png-invalid");
+        }
         Ok(())
     }
 }

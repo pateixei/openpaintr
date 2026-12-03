@@ -4,7 +4,9 @@
 
 #[cfg(test)]
 use openpaintr_core::exif::size_of;
-pub(crate) use openpaintr_core::exif::{EXIF_DIRECTORY, Entry, Field, LONG, Tiff, Tree, align};
+pub(crate) use openpaintr_core::exif::{
+    EXIF_DIRECTORY, Entry, Field, GPS_DIRECTORY, INTEROP_DIRECTORY, LONG, Tiff, Tree, align,
+};
 
 pub(crate) const IMAGE_WIDTH: u16 = 256;
 pub(crate) const IMAGE_HEIGHT: u16 = 257;
@@ -32,33 +34,48 @@ fn find(entries: &[Entry], tag: u16) -> Option<&Entry> {
     entries.iter().find(|entry| entry.tag == tag)
 }
 
-/// The directories of a block: the picture's, its sub-directories, and the
-/// thumbnail's.
+/// The directories of a block: the picture's, its sub-directories, the
+/// thumbnail's, and the byte ranges of their IFD tables.
 struct Directories {
     main: Vec<Entry>,
     exif: Vec<Entry>,
+    gps: Vec<Entry>,
+    interop: Vec<Entry>,
     thumbnail: Vec<Entry>,
+    tables: Vec<(usize, usize)>,
 }
 
 fn directories(tiff: Tiff) -> Option<Directories> {
-    let (main, following) = tiff.directory(tiff.first()?)?;
-    let child = |entries: &[Entry], tag| {
+    let mut tables = Vec::new();
+    let mut read_dir = |at: usize| -> Option<(Vec<Entry>, usize)> {
+        let bounds = tiff.directory_bounds(at)?;
+        let dir = tiff.directory(at)?;
+        tables.push((bounds.start, bounds.end));
+        Some(dir)
+    };
+    let (main, following) = read_dir(tiff.first()?)?;
+    let mut child = |entries: &[Entry], tag| {
         find(entries, tag)
             .and_then(|entry| tiff.number(entry))
-            .and_then(|at| tiff.directory(at as usize))
+            .and_then(|at| read_dir(at as usize))
             .map(|(entries, _)| entries)
             .unwrap_or_default()
     };
     let exif = child(&main, EXIF_DIRECTORY);
+    let gps = child(&main, GPS_DIRECTORY);
+    let interop = child(&exif, INTEROP_DIRECTORY);
     let thumbnail = (following != 0)
-        .then(|| tiff.directory(following))
+        .then(|| read_dir(following))
         .flatten()
         .map(|(entries, _)| entries)
         .unwrap_or_default();
     Some(Directories {
         main,
         exif,
+        gps,
+        interop,
         thumbnail,
+        tables,
     })
 }
 
@@ -112,12 +129,24 @@ pub(crate) fn thumbnail(block: &[u8]) -> Thumbnail {
         && length > 2
         && end.is_some_and(|end| end <= block.len())
         && block[at..].starts_with(&[0xff, 0xd8]);
-    // Replacing it overwrites its bytes, which must be no field's.
+    // Replacing it overwrites its bytes, which must not overlap the header,
+    // any IFD table, or any field's value.
     let shared = end.is_some_and(|end| {
-        [&found.main, &found.exif, &found.thumbnail]
-            .into_iter()
-            .flatten()
-            .any(|entry| entry.value < end && at < entry.value + entry.length)
+        std::iter::once((0usize, 8usize))
+            .chain(found.tables.iter().copied())
+            .chain(
+                [
+                    &found.main,
+                    &found.exif,
+                    &found.gps,
+                    &found.interop,
+                    &found.thumbnail,
+                ]
+                .into_iter()
+                .flatten()
+                .map(|entry| (entry.value, entry.value + entry.length)),
+            )
+            .any(|(start, stop)| start < end && at < stop)
     });
     if jpeg && !shared {
         Thumbnail::Jpeg { at, length }
@@ -262,6 +291,23 @@ pub(crate) fn replace_thumbnail(
         }
     }
     Some(editor.block)
+}
+
+/// Zeros an embedded JPEG thumbnail and sets its length entry to zero.
+pub(crate) fn clear_thumbnail(block: &[u8]) -> Vec<u8> {
+    let mut editor = Editor {
+        block: block.to_vec(),
+        big_endian: block.starts_with(b"MM"),
+    };
+    if let Thumbnail::Jpeg { at, length } = thumbnail(block)
+        && let Some(found) = Tiff::new(block).and_then(directories)
+    {
+        editor.block[at..at + length].fill(0);
+        if let Some(entry) = find(&found.thumbnail, THUMBNAIL_LENGTH) {
+            editor.set(entry, 0);
+        }
+    }
+    editor.block
 }
 
 #[cfg(test)]
@@ -421,5 +467,37 @@ mod tests {
         let looped = b"II*\0\x08\0\0\0\x01\0\x69\x87\x04\0\x01\0\0\0\x08\0\0\0\0\0\0\0";
         let tiff = Tiff::new(looped).expect("header");
         assert!(Tree::read(tiff, 8, &|_| false).is_some());
+    }
+
+    #[test]
+    fn thumbnail_rejects_overlap_with_thumbnail_ifd_table() {
+        // IFD0 at 8 (1 entry, next IFD = 30), JPEG bytes at 26..30, IFD1 at 30..72.
+        // Thumbnail range 26..34 stops before IFD1's first entry value (at 40),
+        // overlapping only IFD1's table header (bytes 30..34).
+        let thumb_ifd = Tree {
+            fields: vec![
+                number(COMPRESSION, SHORT, JPEG_THUMBNAIL),
+                number(THUMBNAIL, LONG, 26),
+                number(THUMBNAIL_LENGTH, LONG, 8),
+            ],
+            children: Vec::new(),
+        };
+        let mut block = Tree {
+            fields: vec![number(ORIENTATION, SHORT, 1)],
+            children: Vec::new(),
+        }
+        .to_block();
+        let link = 8 + 2 + 12;
+        assert_eq!(block.len(), link + 4);
+        block.extend_from_slice(&[0xff, 0xd8, 0xff, 0xd9]);
+        let ifd1_at = thumb_ifd.append(&mut block);
+        assert_eq!(ifd1_at, 30);
+        block[link..link + 4].copy_from_slice(&ifd1_at.to_le_bytes());
+
+        assert_eq!(thumbnail(&block), Thumbnail::Other);
+        assert_eq!(
+            replace_thumbnail(&block, &[0xff, 0xd8, 1, 2, 3], (4, 3), 1 << 16),
+            None
+        );
     }
 }

@@ -32,14 +32,13 @@ impl App {
     }
 
     pub(super) fn command_bar(&mut self, ui: &mut egui::Ui) {
-        use tool_icons::{ActionIcon, icon_button};
+        use tool_icons::ActionIcon;
         let compact = ui.available_width() < 850.0;
         let wrap_wand = tools::controller(self.tool).wraps_options()
             && !self.has_active_session()
             && ui.available_width() < 1120.0;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            let btn_sz = vec2(26.0, 26.0);
             if self.command_icon_button(ui, ActionIcon::NewDoc, true, "new", Command::New) {
                 self.perform(ui.ctx(), Action::New);
             }
@@ -49,17 +48,13 @@ impl App {
             if self.command_icon_button(ui, ActionIcon::SaveDisk, true, "save", Command::Save) {
                 self.save_project(ui.ctx(), false);
             }
-            if icon_button(
+            if self.command_icon_button(
                 ui,
-                self.settings.theme,
                 ActionIcon::ExportPng,
                 true,
-                false,
-                btn_sz,
-                tr("export-options"),
-            )
-            .clicked()
-            {
+                "export-options",
+                Command::Export,
+            ) {
                 self.export(ui.ctx());
             }
 

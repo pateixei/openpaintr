@@ -194,7 +194,7 @@ impl App {
         self.shortcut_item(ui, Erase, selected);
         ui.separator();
         self.shortcut_item(ui, MoveMask, selected);
-        self.shortcut_item(ui, MovePixels, selected);
+        self.shortcut_item(ui, MovePixels, true);
     }
 
     pub(super) fn view_menu(&mut self, ui: &mut egui::Ui) {

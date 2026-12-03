@@ -29,8 +29,6 @@ pub(super) struct CanvasPointerEvent<'a> {
     pub(super) response: &'a egui::Response,
     pub(super) layout: &'a Layout,
     pub(super) viewport: CanvasViewport,
-    /// Where the image is drawn.
-    pub(super) rect: egui::Rect,
     pub(super) zoom: f32,
     /// The document's size.
     pub(super) size: Point,

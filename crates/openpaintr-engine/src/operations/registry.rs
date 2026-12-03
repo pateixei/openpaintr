@@ -8,7 +8,9 @@ use super::{
     host::{OperationContext, RenderPlan, TileView},
     schema::{ParamBag, Text, UiSchema},
 };
-use crate::engine_messages::{DUPLICATE_OPERATION, RESERVED_OPERATION_ID, invalid_input};
+use crate::engine_messages::{
+    DUPLICATE_OPERATION, INVALID_OPERATION, RESERVED_OPERATION_ID, invalid_input,
+};
 
 /// Identifiers that start with this belong to OpenPaintR's own entries.
 pub const NATIVE_PREFIX: &str = "openpaintr.";
@@ -50,7 +52,6 @@ pub enum DialogKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeDialog {
-    Curves,
     Levels,
 }
 
@@ -169,8 +170,17 @@ impl Registry {
     ) -> Vec<(OperationId, io::Error)> {
         let mut rejected = Vec::new();
         for entry in provider.entries() {
-            let id = entry.descriptor().id.clone();
-            if origin == Origin::External && id.as_str().starts_with(NATIVE_PREFIX) {
+            let descriptor = entry.descriptor();
+            let id = descriptor.id.clone();
+            let valid_effect = descriptor.kind != OperationKind::Effect
+                || (origin == Origin::External
+                    && descriptor
+                        .category_key
+                        .as_ref()
+                        .is_some_and(|key| !key.trim().is_empty()));
+            if id.as_str().is_empty() || !valid_effect {
+                rejected.push((id, invalid_input(INVALID_OPERATION)));
+            } else if origin == Origin::External && id.as_str().starts_with(NATIVE_PREFIX) {
                 rejected.push((id, invalid_input(RESERVED_OPERATION_ID)));
             } else if self.get(id.as_str()).is_some() {
                 rejected.push((id, invalid_input(DUPLICATE_OPERATION)));
@@ -293,5 +303,64 @@ mod tests {
         assert_eq!(ids, ["openpaintr.blur", "com.example.blur"]);
         assert!(registry.get("com.example.blur").is_some());
         assert_eq!(registry.of_kind(OperationKind::Effect).count(), 1);
+    }
+
+    #[test]
+    fn add_rejects_empty_ids_uncategorized_effects_and_invalid_schemas() {
+        struct Custom(Vec<(OperationDescriptor, UiSchema)>);
+        impl OperationProvider for Custom {
+            fn entries(&self) -> Vec<Arc<dyn Operation>> {
+                self.0
+                    .iter()
+                    .map(|(desc, schema)| -> Arc<dyn Operation> {
+                        Arc::new(Fixed(desc.clone(), schema.clone()))
+                    })
+                    .collect()
+            }
+        }
+
+        let base = |id: &'static str, kind, category: Option<&'static str>| OperationDescriptor {
+            id: OperationId::native(id),
+            label_key: "test",
+            kind,
+            category_key: category.map(Into::into),
+            shortcut_action: None,
+            shortcuts: DefaultShortcuts::default(),
+            dialog: DialogKind::Schema,
+            supports_repeat: true,
+        };
+        let bad_schema = UiSchema {
+            nodes: vec![crate::operations::UiNode::Control(
+                crate::operations::ControlSpec {
+                    key: "k".into(),
+                    label_key: "k".into(),
+                    enabled_if: Some(("k".into(), crate::operations::ParamValue::Bool(true))),
+                    kind: crate::operations::ControlKind::Checkbox { default: false },
+                },
+            )],
+        };
+        let mut registry = Registry::builtin();
+        let rejected = registry.add(
+            &Custom(vec![
+                (
+                    base("", OperationKind::Effect, Some("cat")),
+                    UiSchema::default(),
+                ),
+                (
+                    base("com.example.native_effect", OperationKind::Effect, None),
+                    UiSchema::default(),
+                ),
+                (
+                    base("com.example.bad_schema", OperationKind::Adjustment, None),
+                    bad_schema,
+                ),
+            ]),
+            Origin::External,
+        );
+        let ids: Vec<_> = rejected.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["", "com.example.native_effect", "com.example.bad_schema"]
+        );
     }
 }

@@ -129,45 +129,46 @@ impl App {
                             let current = state == undo_len;
                             let redo = state > undo_len;
                             let pill = theme.pill_frame(current, 8, egui::Margin::symmetric(6, 3));
-                            let clicked = pill
-                                .show(ui, |ui| {
-                                    ui.set_min_width(ui.available_width());
-                                    ui.horizontal(|ui| {
-                                        let (glyph, _) = ui.allocate_exact_size(
-                                            Vec2::splat(20.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        history_glyph(label, &operations).paint(
-                                            ui.painter(),
-                                            glyph,
-                                            theme,
-                                            !redo,
-                                            current,
-                                        );
-                                        let color = if current {
-                                            theme.pill_active_fg()
-                                        } else if redo {
-                                            theme.text_muted()
-                                        } else {
-                                            theme.text_primary()
-                                        };
-                                        let text = i18n::display(&format!(
-                                            "{state}. {}",
-                                            i18n::logical_text(label)
-                                        ))
-                                        .into_owned();
-                                        ui.add(
-                                            egui::Button::new(
-                                                RichText::new(text).size(12.0).color(color),
-                                            )
-                                            .frame(false),
+                            let response = pill.show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    let (glyph, _) = ui.allocate_exact_size(
+                                        Vec2::splat(20.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    history_glyph(label, &operations).paint(
+                                        ui.painter(),
+                                        glyph,
+                                        theme,
+                                        !redo,
+                                        current,
+                                    );
+                                    let color = if current {
+                                        theme.pill_active_fg()
+                                    } else if redo {
+                                        theme.text_muted()
+                                    } else {
+                                        theme.text_primary()
+                                    };
+                                    let text = i18n::display(&format!(
+                                        "{state}. {}",
+                                        i18n::logical_text(label)
+                                    ))
+                                    .into_owned();
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(text).size(12.0).color(color),
                                         )
-                                        .clicked()
-                                    })
-                                    .inner
-                                })
-                                .inner;
-                            if clicked {
+                                        .selectable(false),
+                                    );
+                                });
+                            });
+                            if response
+                                .response
+                                .interact(egui::Sense::click())
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
                                 target_state = Some(state);
                             }
                         }

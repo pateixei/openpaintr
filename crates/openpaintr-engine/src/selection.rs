@@ -185,7 +185,15 @@ impl Selection {
         }
     }
 
-    pub fn from_coverage(size: Point, mut coverage: impl FnMut(Point) -> u8) -> io::Result<Self> {
+    pub fn from_coverage(size: Point, coverage: impl FnMut(Point) -> u8) -> io::Result<Self> {
+        Self::from_coverage_with_aa(size, AaMode::default(), coverage)
+    }
+
+    pub fn from_coverage_with_aa(
+        size: Point,
+        aa_mode: AaMode,
+        mut coverage: impl FnMut(Point) -> u8,
+    ) -> io::Result<Self> {
         let mut mask = Mask::empty(size)?;
         for ty in 0..mask.inner.tiles_y() {
             for tx in 0..mask.inner.tiles_x() {
@@ -206,7 +214,7 @@ impl Selection {
         Ok(Self {
             region: mask.into_region(),
             inverted: false,
-            aa_mode: AaMode::default(),
+            aa_mode,
         })
     }
 
@@ -320,7 +328,9 @@ impl Selection {
             {
                 if !mask.contains(candidate) && matches(candidate) {
                     mask.set(candidate, 255);
-                    queue.try_reserve(1).map_err(io::Error::other)?;
+                    queue
+                        .try_reserve(1)
+                        .map_err(|_| openpaintr_core::out_of_memory())?;
                     queue.push_back(candidate);
                 }
             }
@@ -352,7 +362,11 @@ impl Selection {
                         }
                     }
                 }
+                let before = m.inner.count_tiles().0;
                 m.inner.optimize();
+                if m.inner.count_tiles().0 < before {
+                    m.inner = m.inner.clone();
+                }
                 m.inner
             }
         };
@@ -373,6 +387,8 @@ impl Selection {
         };
         let src = self.to_tmask(size)?;
         dst.combine(&src, mode.tmask_op());
+        dst.optimize();
+        let dst = dst.clone();
         Ok(Self {
             region: Mask { inner: dst }.into_region(),
             inverted: false,
@@ -594,9 +610,13 @@ fn ellipse_coverage(point: Point, min: Point, max: Point, aa_mode: AaMode) -> u8
     let Some((width, height, nx, ny)) = ellipse_normalized(point, min, max) else {
         return 0;
     };
-    let furthest = (nx.abs() + 0.75 / width).powi(2) + (ny.abs() + 0.75 / height).powi(2);
+    let half = match aa_mode {
+        AaMode::Analytical => 1.0,
+        AaMode::Ssaa4x4 => 0.75,
+    };
+    let furthest = (nx.abs() + half / width).powi(2) + (ny.abs() + half / height).powi(2);
     let nearest =
-        (nx.abs() - 0.75 / width).max(0.0).powi(2) + (ny.abs() - 0.75 / height).max(0.0).powi(2);
+        (nx.abs() - half / width).max(0.0).powi(2) + (ny.abs() - half / height).max(0.0).powi(2);
     if furthest <= 1.0 {
         255
     } else if nearest > 1.0 {
@@ -730,6 +750,32 @@ mod tests {
                 .feather_with_aa((10, 10), 100, mode)
                 .expect("valid feather");
             assert!((1..255).contains(&feathered.coverage_u8((2, 6))));
+
+            let feathered_ellipse = ellipse
+                .clone()
+                .feather_with_aa((16, 16), 1, mode)
+                .expect("feather");
+            let mut fringe_snapped = false;
+            for y in 0..=6 {
+                for x in 0..=6 {
+                    let orig = ellipse.coverage_u8((x, y));
+                    let fcov = feathered_ellipse.coverage_u8((x, y));
+                    if (1..128).contains(&orig) && fcov == 255 {
+                        fringe_snapped = true;
+                    }
+                }
+            }
+            assert!(
+                !fringe_snapped,
+                "1% feather snapped fringe pixel to 255 in {mode:?}"
+            );
         }
+
+        // Band (0.75/width, 1.0/width] evaluates analytical coverage instead of early-out snapping.
+        let wide_ellipse =
+            Selection::new_with_aa(Shape::Ellipse, (0, 0), (3, 19), AaMode::Analytical);
+        let top_band = wide_ellipse.coverage_u8((0, 1));
+        let inner_check = (1..255).contains(&wide_ellipse.coverage_u8((0, 2)));
+        assert!(top_band > 0 || inner_check);
     }
 }

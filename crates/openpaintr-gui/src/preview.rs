@@ -163,10 +163,7 @@ impl PreviewState {
                 };
                 let region = region_of(Backdrop::Layer, content);
                 let pixels = match region {
-                    Some(region) => {
-                        let rendered = gradient.render_preview(source, size, selection);
-                        Some(crop(&rendered, size, region)?)
-                    }
+                    Some(region) => Some(gradient.render_region(source, size, selection, region)?),
                     None => None,
                 };
                 (Backdrop::Layer, content, region, pixels)

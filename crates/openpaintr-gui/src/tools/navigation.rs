@@ -32,6 +32,10 @@ impl ToolController for Zoom {
         true
     }
 
+    fn deselects_outside(&self) -> bool {
+        false
+    }
+
     fn cursor(&self, event: &CanvasPointerEvent) -> Option<egui::CursorIcon> {
         event.response.hovered().then_some(egui::CursorIcon::ZoomIn)
     }
@@ -40,14 +44,13 @@ impl ToolController for Zoom {
         let app = &mut *cx.app;
         let ui = event.ui;
         let response = event.response;
-        let rect = event.rect;
         let zoom = event.zoom;
         let painter = event.painter;
         let pixels = event.layout.pixels;
         let usable = event.layout.usable;
         let padding = event.layout.padding;
         let modifiers = event.modifiers;
-        if let Some((btn, press_pos, start_zoom, is_scrubby)) = app.tab().zoom_drag {
+        if let Some((btn, press_pos, press_doc, start_zoom, is_scrubby)) = app.tab().zoom_drag {
             let (down, released, ptr) = ui.input(|i| {
                 (
                     i.pointer.button_down(btn),
@@ -61,11 +64,9 @@ impl ToolController for Zoom {
             {
                 if is_scrubby {
                     let factor = 2.0_f32.powf((pos.x - press_pos.x) / 80.0);
-                    event.layout.center_on(
-                        app.tab_mut(),
-                        start_zoom * factor,
-                        (press_pos - rect.min) / start_zoom,
-                    );
+                    event
+                        .layout
+                        .center_on(app.tab_mut(), start_zoom * factor, press_doc);
                     ui.ctx().request_repaint();
                 } else {
                     let marquee = Rect::from_two_pos(press_pos, pos);
@@ -75,8 +76,8 @@ impl ToolController for Zoom {
             if !down || released {
                 if dragged && !is_scrubby {
                     if let Some(pos) = ptr {
-                        let p0 = ((press_pos - rect.min) / start_zoom).clamp(Vec2::ZERO, pixels);
-                        let p1 = ((pos - rect.min) / start_zoom).clamp(Vec2::ZERO, pixels);
+                        let p0 = press_doc.clamp(Vec2::ZERO, pixels);
+                        let p1 = event.viewport.to_world(pos).clamp(Vec2::ZERO, pixels);
                         let box_w = (p1.x - p0.x).abs().max(2.0);
                         let box_h = (p1.y - p0.y).abs().max(2.0);
                         let next = ((usable.x - padding) / box_w).min((usable.y - padding) / box_h);
@@ -97,11 +98,9 @@ impl ToolController for Zoom {
                         _ => None,
                     };
                     if let Some(factor) = factor {
-                        event.layout.center_on(
-                            app.tab_mut(),
-                            start_zoom * factor,
-                            (press_pos - rect.min) / start_zoom,
-                        );
+                        event
+                            .layout
+                            .center_on(app.tab_mut(), start_zoom * factor, press_doc);
                         ui.ctx().request_repaint();
                     }
                 }
@@ -123,10 +122,15 @@ impl ToolController for Zoom {
                             | MouseAction::ZoomIn
                             | MouseAction::ZoomOut
                     )
-                    .then_some((btn, pos, act == MouseAction::ZoomScrubby))
+                    .then_some((
+                        btn,
+                        pos,
+                        event.viewport.to_world(pos),
+                        act == MouseAction::ZoomScrubby,
+                    ))
                 });
-            if let Some((btn, pos, is_scrubby)) = started {
-                app.tab_mut().zoom_drag = Some((btn, pos, zoom, is_scrubby));
+            if let Some((btn, pos, press_doc, is_scrubby)) = started {
+                app.tab_mut().zoom_drag = Some((btn, pos, press_doc, zoom, is_scrubby));
             }
         }
         ToolOutcome::Unchanged

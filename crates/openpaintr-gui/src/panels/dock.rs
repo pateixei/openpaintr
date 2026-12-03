@@ -228,8 +228,8 @@ impl App {
         let opacity =
             ctx.animate_value_with_time(id.with("opacity"), f32::from(u8::from(shown)), time);
         // Growing in, the content slides 12 points from the bar and scales up
-        // a little; going, it slides 8 points back.
-        let slide = (1.0 - opacity) * if shown { 12.0 } else { 8.0 };
+        // a little.
+        let slide = (1.0 - opacity) * 12.0;
         let scale = 0.98 + 0.02 * opacity;
         let content_height = (height * scale).max(bar.height());
         let content = Rect::from_min_max(
@@ -466,8 +466,7 @@ impl App {
                 }
             });
         if let Some(layer) = chosen {
-            self.finish_opacity();
-            self.tab_mut().editor.selected = layer;
+            self.select_layer(layer);
         }
     }
 

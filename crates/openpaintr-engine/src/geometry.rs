@@ -3,7 +3,11 @@ use std::{io, ops::Range};
 use openpaintr_core::math;
 use openpaintr_core::{BlendMode, Document, Pixel};
 
-use super::{selection::Point, stroke_raster::SSAA_OFFSETS_UNIT};
+use super::{
+    engine_messages::{EMPTY_SELECTION, failed},
+    selection::{Point, Selection, bounds_size},
+    stroke_raster::SSAA_OFFSETS_UNIT,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Resampling {
@@ -310,14 +314,17 @@ pub fn resample(
         }
         Resampling::Bilinear => {
             let (sx, sy) = inverse((x + 0.5, y + 0.5));
+            if !sx.is_finite() || !sy.is_finite() {
+                return Pixel::default();
+            }
             let (sx, sy) = (sx - 0.5, sy - 0.5);
             let (left, top) = (sx.floor() as i64, sy.floor() as i64);
             let (dx, dy) = (sx - left as f64, sy - top as f64);
             weighted([
                 (at(left, top), (1.0 - dx) * (1.0 - dy)),
-                (at(left + 1, top), dx * (1.0 - dy)),
-                (at(left, top + 1), (1.0 - dx) * dy),
-                (at(left + 1, top + 1), dx * dy),
+                (at(left.saturating_add(1), top), dx * (1.0 - dy)),
+                (at(left, top.saturating_add(1)), (1.0 - dx) * dy),
+                (at(left.saturating_add(1), top.saturating_add(1)), dx * dy),
             ])
         }
     }
@@ -389,6 +396,18 @@ pub fn orthogonal(document: &Document, operation: Orthogonal) -> io::Result<Docu
     })
 }
 
+/// Crops `document` to the bounds of `selection`, clearing pixels outside it.
+pub fn crop(document: &Document, selection: &Selection) -> io::Result<Document> {
+    let dimensions = document.dimensions();
+    let bounds = selection
+        .bounds(dimensions)
+        .ok_or_else(|| failed(EMPTY_SELECTION))?;
+    let size = bounds_size(bounds);
+    document.remap(size.0, size.1, |source, x, y| {
+        selection.mask_pixel(source, dimensions, (bounds.0.0 + x, bounds.0.1 + y))
+    })
+}
+
 /// The visible layers merged into one layer called `name`.
 pub fn flatten(document: &Document, name: &str) -> io::Result<Document> {
     let mut flattened = document.flattened()?;
@@ -409,10 +428,17 @@ pub fn isolate_layer(document: &Document, layer: usize) -> io::Result<Document> 
 /// The size with `value` as its width and the proportions of `original`, with
 /// neither side over `limit`.
 pub fn constrained_size(value: u32, original: Point, limit: u32) -> Point {
+    if limit == 0 {
+        return (1, 1);
+    }
+    let value = value.clamp(1, limit);
+    if original.0 == 0 || original.1 == 0 {
+        return (value, value);
+    }
     let ratio = f64::from(original.1) / f64::from(original.0);
     let width = f64::from(value).min(f64::from(limit) / ratio);
     (
-        (width.round() as u32).max(1),
+        (width.round() as u32).clamp(1, limit),
         ((width * ratio).round() as u32).clamp(1, limit),
     )
 }

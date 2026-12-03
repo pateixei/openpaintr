@@ -2287,7 +2287,6 @@ name = "openpaintr"
 version = "0.2.0-alpha"
 dependencies = [
  "openpaintr-cli",
- "openpaintr-core",
  "openpaintr-gui",
  "openpaintr-platform",
  "serde_json",

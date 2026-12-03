@@ -26,7 +26,7 @@ fn the_history_budget_is_shared_and_spares_the_active_document() -> io::Result<(
         driver.step();
         for step in 0..6_u8 {
             let editor = &mut driver.app.tab_mut().editor;
-            editor.fill_selection(Pixel::default(), "fill-selection")?;
+            editor.erase_selection("erase-selection")?;
             let pixels = vec![Pixel([step, index as u8, 7, 255]); 512 * 512];
             editor.commit_layer_preview(pixels, "gradient")?;
             driver.step();

@@ -438,8 +438,9 @@ fn preview_frames_equal_the_full_composite() -> io::Result<()> {
         changes_during_a_session(&mut screen)?;
         hash = screen.hash;
     }
+    // Updated for SSAA gradient Bayer dithering and arrow cap scaling fixes.
     assert_eq!(
-        hash, 0x56b6_8158_0c80_4da8,
+        hash, 0xc064_9cdb_9fac_d0a7,
         "behavior changed; actual: {hash:#018x}"
     );
     Ok(())

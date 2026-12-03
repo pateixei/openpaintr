@@ -6,6 +6,7 @@ use crate::canvas::overlays::paint_dashed_line;
 use crate::canvas::surface::Surface;
 use crate::mouse_shortcuts::{MouseAction, Scope};
 use crate::session::{ActiveSession, CanvasResizeDrag, CanvasResizeSession, rectangle_outline};
+use crate::view::ruler_rects;
 use crate::widgets::{max_canvas_side, paint_checker};
 use eframe::egui;
 use eframe::egui::{Color32, PointerButton, Rect, Vec2, pos2, vec2};
@@ -51,19 +52,36 @@ impl App {
                     CanvasResizeDrag::BottomRight
                 }
             };
-            if active_drag.is_none()
+            let ruler_area = surface.rulers.then(|| ruler_rects(rect, ui.clip_rect()));
+            let hovered_on_canvas = ui.input(|i| i.pointer.hover_pos()).filter(|p| {
+                ui.clip_rect().contains(*p)
+                    && !self.dock.contains(*p)
+                    && ui.ctx().layer_id_at(*p) == Some(surface.response.layer_id)
+                    && ruler_area.is_none_or(|(h, v)| !h.contains(*p) && !v.contains(*p))
+            });
+            let clicked_handle = if active_drag.is_none()
                 && (drag_resp.drag_started()
                     || ui.input(|i| i.pointer.button_pressed(PointerButton::Primary)))
-                && let Some(ptr) = ui
-                    .input(|i| i.pointer.interact_pos())
-                    .filter(|p| ui.clip_rect().contains(*p))
+            {
+                ui.input(|i| i.pointer.interact_pos())
+                    .filter(|p| {
+                        ui.clip_rect().contains(*p)
+                            && !self.dock.contains(*p)
+                            && ui.ctx().layer_id_at(*p) == Some(surface.response.layer_id)
+                            && ruler_area.is_none_or(|(h, v)| !h.contains(*p) && !v.contains(*p))
+                    })
+                    .map(&handle_hit)
+            } else {
+                None
+            };
+            if let Some(drag_kind) = clicked_handle
                 && let Some(cr) = self
                     .tab_mut()
                     .session
                     .as_mut()
                     .and_then(ActiveSession::as_canvas_resize_mut)
             {
-                cr.dragging = Some(handle_hit(ptr));
+                cr.dragging = Some(drag_kind);
             }
             let active_drag = self
                 .tab()
@@ -129,11 +147,8 @@ impl App {
                 {
                     cr.dragging = None;
                 }
-            } else if let Some(ptr) = ui.input(|i| i.pointer.hover_pos()) {
-                let cursor = handle_hit(ptr).cursor();
-                if ui.clip_rect().contains(ptr) {
-                    ui.ctx().set_cursor_icon(cursor);
-                }
+            } else if let Some(ptr) = hovered_on_canvas {
+                ui.ctx().set_cursor_icon(handle_hit(ptr).cursor());
             }
 
             let overlay = ui.painter();
@@ -229,12 +244,17 @@ impl App {
             ..
         } = *surface;
         let corner_zone = corner_zone(rect);
+        let ruler_area = surface.rulers.then(|| ruler_rects(rect, ui.clip_rect()));
         let trigger_corner_resize = if !self.has_active_session()
             && ui
                 .ctx()
                 .input(|input| input.pointer.interact_pos())
-                .is_some_and(|pos| corner_zone.contains(pos))
-        {
+                .is_some_and(|pos| {
+                    corner_zone.contains(pos)
+                        && !self.dock.contains(pos)
+                        && ui.ctx().layer_id_at(pos) == Some(surface.response.layer_id)
+                        && ruler_area.is_none_or(|(h, v)| !h.contains(pos) && !v.contains(pos))
+                }) {
             self.shortcuts
                 .mouse
                 .double_clicked_in(ui.ctx(), Scope::CanvasCorner)

@@ -8,7 +8,10 @@ use img_core::{
     ERR_CANCEL, ERR_LIMIT, ERR_NOMEM, ERR_UNSUPPORTED, IMF_ANIMATED, IMF_FLOAT, IMF_ORIENT_APPLIED,
     IMGD_PROBE, IMGD_STRAIGHT, IMR_INCH, ImgDec, ImgMeta, ImgOpt,
 };
-use openpaintr_core::{Document, MAX_PIXELS, Pixel, check_image_dimensions, try_vec_with_capacity};
+use openpaintr_core::{
+    DEFAULT_DPI, Document, MAX_PIXELS, Pixel, check_image_dimensions, out_of_memory,
+    try_vec_with_capacity,
+};
 
 use crate::messages::{invalid_image, unsupported_variant};
 use crate::{Choice, Decoded, Job, Loss, OptionKind, OptionSpec, Options, Source, invalid_option};
@@ -74,9 +77,6 @@ pub(crate) type Decoder = fn(&[u8], &mut Surface, &ImgDec, &mut ImgMeta) -> i32;
 /// A writer of JFLib.
 pub(crate) type Encoder = fn(&Surface, &ImgOpt, &mut Vec<u8>) -> i32;
 
-/// The resolution of a document that was given none.
-const DEFAULT_DPI: f64 = 96.0;
-
 fn failure(code: i32, job: &Job) -> io::Error {
     // A cancelled codec reports one of several codes.
     if let Err(error) = job.cancel.check() {
@@ -84,7 +84,7 @@ fn failure(code: i32, job: &Job) -> io::Error {
     }
     match code {
         ERR_LIMIT => openpaintr_core::image_too_large(),
-        ERR_NOMEM => io::Error::from(io::ErrorKind::OutOfMemory),
+        ERR_NOMEM => out_of_memory(),
         ERR_UNSUPPORTED => unsupported_variant(),
         ERR_CANCEL => io::Error::from(io::ErrorKind::Interrupted),
         _ => invalid_image(),
@@ -111,10 +111,14 @@ pub(crate) fn decode_bytes(
     several: Loss,
 ) -> io::Result<Decoded> {
     job.cancel.check()?;
+    let maxpx = job.limits.max_pixels.clamp(1, MAX_PIXELS);
     let options = |flags| ImgDec {
         flags: IMGD_STRAIGHT | flags,
-        maxpx: job.limits.max_pixels.clamp(1, MAX_PIXELS),
-        maxmem: MAX_PIXELS * 8,
+        maxpx,
+        maxmem: maxpx
+            .saturating_mul(8)
+            .saturating_add(128 * 1024)
+            .min(MAX_PIXELS * 8),
         cancel: Some(job.cancel.flag()),
         ..ImgDec::default()
     };

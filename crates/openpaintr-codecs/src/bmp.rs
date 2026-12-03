@@ -74,8 +74,12 @@ fn with_file_header(data: &[u8]) -> Option<Vec<u8>> {
     let (bits, masks, entry) = if size == 12 {
         (short(10)?, 0, 3)
     } else {
-        let bit_fields = word(16)? == 3 && size == 40;
-        (short(14)?, if bit_fields { 12 } else { 0 }, 4)
+        let masks = match (size, word(16)?) {
+            (40, 3) => 12,
+            (40, 6) => 16,
+            _ => 0,
+        };
+        (short(14)?, masks, 4)
     };
     let used = if size == 12 { 0 } else { word(32)? };
     let colors = match bits {
@@ -149,5 +153,30 @@ impl Codec for BmpCodec {
         let mut losses = losses_of(&FORMAT, document);
         jflib::depth_losses(options, &mut losses);
         losses
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn headerless_alpha_bitfields_reserves_16_byte_mask_header() {
+        let mut dib = Vec::new();
+        dib.extend_from_slice(&40u32.to_le_bytes()); // BITMAPINFOHEADER
+        dib.extend_from_slice(&1i32.to_le_bytes()); // width
+        dib.extend_from_slice(&1i32.to_le_bytes()); // height
+        dib.extend_from_slice(&1u16.to_le_bytes()); // planes
+        dib.extend_from_slice(&32u16.to_le_bytes()); // bpp
+        dib.extend_from_slice(&6u32.to_le_bytes()); // BI_ALPHABITFIELDS
+        dib.extend_from_slice(&4u32.to_le_bytes()); // image size
+        dib.extend_from_slice(&[0; 16]); // pels + colors used/important
+        // 16 bytes RGBA masks + 4 bytes pixel
+        dib.extend_from_slice(&[0xff; 20]);
+
+        let wrapped = with_file_header(&dib).expect("wrapped DIB");
+        assert_eq!(&wrapped[..2], b"BM");
+        let pixel_offset = u32::from_le_bytes(wrapped[10..14].try_into().unwrap());
+        assert_eq!(pixel_offset, 14 + 40 + 16);
     }
 }

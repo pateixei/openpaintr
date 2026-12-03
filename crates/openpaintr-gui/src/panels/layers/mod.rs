@@ -1,7 +1,8 @@
 //! The layers card: the layer list, whose rows can be dragged to reorder the
 //! layers, the menus with every layer command, and renaming in place.
 
-use crate::dialogs::LayerPropertiesDialog;
+mod actions;
+
 use crate::i18n::text as tr;
 use crate::mouse_shortcuts::{MouseAction, Scope};
 use crate::panels::dock;
@@ -11,7 +12,7 @@ use crate::widgets::{blend_mode_combo, opacity_slider, paint_thumbnail};
 use crate::{App, LAYERS_ID, i18n, tool_icons};
 use eframe::egui;
 use eframe::egui::{Align, Color32, PointerButton, Rect, RichText, Vec2, pos2, vec2};
-use openpaintr_core::{BlendMode, LayerMeta, LayerProps, is_valid_layer_name};
+use openpaintr_core::{BlendMode, LayerMeta, LayerProps};
 
 /// The menu with every layer command, opened from a row, the header, or the
 /// keyboard.
@@ -26,7 +27,7 @@ pub(crate) struct LayerCard {
     /// The keyboard asked for the layer menu.
     pub(crate) open_menu: bool,
     /// The menu opened from the keyboard and its first item takes focus.
-    focus_menu: bool,
+    pub(super) focus_menu: bool,
     /// Where the selected layer's row was last drawn.
     selected_row: Option<Rect>,
     /// Where the layer menu opened.
@@ -35,8 +36,8 @@ pub(crate) struct LayerCard {
 
 /// A layer's name being edited in its row.
 pub(crate) struct LayerRename {
-    tab: usize,
-    layer: usize,
+    pub(super) tab: usize,
+    pub(super) layer: usize,
     pub(crate) text: String,
     /// The field has been given focus and its text selected.
     started: bool,
@@ -97,182 +98,6 @@ pub(crate) fn paint_drag_outline(painter: &egui::Painter, rect: Rect, color: Col
 }
 
 impl App {
-    pub(crate) fn toggle_layer_visibility(&mut self, layer: usize) {
-        self.finish_opacity();
-        let Some(before) = self.tab().editor.document.layer_properties(layer) else {
-            return;
-        };
-        let result = self.tab_mut().editor.set_properties(
-            layer,
-            LayerProps {
-                visible: !before.visible,
-                ..before
-            },
-        );
-        if result.is_ok() {
-            self.tab_mut().editor.record_properties(layer, before);
-        }
-        self.finish_geometry(result);
-    }
-
-    pub(crate) fn open_layer_properties(&mut self, layer: usize) {
-        self.finish_opacity();
-        self.tab_mut().editor.finish_stroke();
-        if let Some(meta) = self.tab().editor.document.layer_meta(layer) {
-            self.layer_dialog = Some(LayerPropertiesDialog::new(layer, meta));
-        }
-    }
-
-    /// Edits the selected layer's name in its row.
-    pub(crate) fn start_layer_rename(&mut self) {
-        self.finish_opacity();
-        let layer = self.tab().editor.selected;
-        if let Some(name) = self.tab().editor.document.layer_name(layer) {
-            self.layer_card.rename = Some(LayerRename {
-                tab: self.active_tab,
-                layer,
-                text: name.to_owned(),
-                started: false,
-                cancelled: false,
-            });
-        }
-    }
-
-    /// Ends renaming, keeping a valid new name as one history entry, and gives
-    /// the keyboard back to the card.
-    pub(crate) fn finish_layer_rename(&mut self, ctx: &egui::Context, confirm: bool) {
-        let Some(rename) = self.layer_card.rename.take() else {
-            return;
-        };
-        if confirm
-            && rename.tab == self.active_tab
-            && is_valid_layer_name(&rename.text)
-            && let Some(before) = self.tab().editor.document.layer_meta(rename.layer)
-            && before.name != rename.text
-        {
-            let next = LayerMeta {
-                name: rename.text,
-                ..before.clone()
-            };
-            let result = self.tab_mut().editor.set_layer_meta(rename.layer, next);
-            if result.is_ok() {
-                self.tab_mut()
-                    .editor
-                    .record_layer_meta(rename.layer, before, "rename-layer");
-            }
-            self.finish_geometry(result);
-        }
-        self.focus_layers_card(ctx);
-    }
-
-    /// Gives the keyboard to the layers card.
-    pub(crate) fn focus_layers_card(&mut self, ctx: &egui::Context) {
-        ctx.memory_mut(|memory| memory.request_focus(egui::Id::new(LAYERS_ID)));
-        self.layers_clicked = true;
-    }
-
-    /// Gives the keyboard back to the canvas.
-    pub(crate) fn release_layers_card(&mut self, ctx: &egui::Context) {
-        ctx.memory_mut(|memory| memory.surrender_focus(egui::Id::new(LAYERS_ID)));
-        self.layers_clicked = false;
-    }
-
-    /// A menu item for a layer command, with its global shortcut and the
-    /// one it has while the card has focus.
-    fn layer_item(
-        &mut self,
-        ui: &mut egui::Ui,
-        command: Command,
-        panel: Option<Command>,
-        enabled: bool,
-    ) -> egui::Response {
-        let hints: Vec<String> = [Some(command), panel]
-            .into_iter()
-            .flatten()
-            .map(|command| self.shortcuts.hint(command))
-            .filter(|hint| !hint.is_empty())
-            .collect();
-        let button = self
-            .shortcuts
-            .button(ui, command)
-            .shortcut_text(hints.join(" / "));
-        let response = ui.add_enabled(enabled, button);
-        if response.clicked() {
-            self.execute_command(ui.ctx(), command);
-            ui.close();
-        }
-        response
-    }
-
-    /// Every layer command, grouped as the former Layers menu was.
-    pub(crate) fn layer_menu_items(&mut self, ui: &mut egui::Ui) {
-        use Command::*;
-        let count = self.tab().editor.document.layer_count();
-        let selected = self.tab().editor.selected;
-        let (top, bottom) = (selected + 1 < count, selected > 0);
-        let mut items = vec![
-            self.layer_item(ui, AddLayer, Some(InsertLayerInPanel), true),
-            self.layer_item(ui, DeleteLayer, Some(DeleteLayerInPanel), count > 1),
-            self.layer_item(ui, DuplicateLayer, None, true),
-            self.layer_item(ui, MergeLayerDown, None, bottom),
-            self.layer_item(ui, ImportLayer, None, true),
-        ];
-        ui.separator();
-        let rename_hints: Vec<String> = [
-            self.shortcuts.mouse_hint(MouseAction::LayerRename),
-            self.shortcuts.hint(RenameLayer),
-            self.shortcuts.hint(PanelRename),
-        ]
-        .into_iter()
-        .filter(|hint| !hint.is_empty())
-        .collect();
-        let rename = egui::Button::new(RenameLayer.label()).shortcut_text(rename_hints.join(" / "));
-        let rename = ui.add(rename);
-        if rename.clicked() {
-            self.execute_command(ui.ctx(), RenameLayer);
-            ui.close();
-        }
-        items.push(rename);
-        items.push(self.layer_item(ui, ToggleLayer, Some(PanelToggleLayer), true));
-        items.push(self.layer_item(ui, LayerProperties, Some(PanelProperties), true));
-        ui.separator();
-        for (command, panel, enabled) in [
-            (MoveLayerTop, PanelMoveTop, top),
-            (MoveLayerUp, PanelMoveUp, top),
-            (MoveLayerDown, PanelMoveDown, bottom),
-            (MoveLayerBottom, PanelMoveBottom, bottom),
-        ] {
-            items.push(self.layer_item(ui, command, Some(panel), enabled));
-        }
-        ui.separator();
-        for (command, panel, enabled) in [
-            (GoTopLayer, PanelGoTop, top),
-            (GoUpLayer, PanelGoUp, top),
-            (GoDownLayer, PanelGoDown, bottom),
-            (GoBottomLayer, PanelGoBottom, bottom),
-        ] {
-            items.push(self.layer_item(ui, command, Some(panel), enabled));
-        }
-        ui.separator();
-        items.push(
-            ui.menu_button(tr("layer-geometry"), |ui| self.layer_geometry_items(ui))
-                .response,
-        );
-        if std::mem::take(&mut self.layer_card.focus_menu) {
-            // Opened from the keyboard: the arrows and Enter go through it.
-            items[0].request_focus();
-        }
-        menu_arrows(ui, &items);
-    }
-
-    /// Flip and rotate the selected layer, in the card and the Image menu.
-    pub(crate) fn layer_geometry_items(&mut self, ui: &mut egui::Ui) {
-        use Command::*;
-        for command in [FlipLayerX, FlipLayerY, RotateLayerHalf, RotateZoom] {
-            self.shortcut_item(ui, command, true);
-        }
-    }
-
     /// The mouse gesture that `row` received, on its name or elsewhere.
     fn row_gesture(&self, row: &egui::Response, name: Rect) -> Option<MouseAction> {
         let mouse = &self.shortcuts.mouse;
@@ -281,7 +106,11 @@ impl App {
             .or_else(|| row.hover_pos())
             .is_some_and(|pos| name.contains(pos));
         on_name
-            .then(|| mouse.click(row, Scope::LayerName, false))
+            .then(|| {
+                mouse
+                    .click(row, Scope::LayerName, true)
+                    .or_else(|| mouse.click(row, Scope::LayerName, false))
+            })
             .flatten()
             .or_else(|| mouse.click(row, Scope::LayerRow, true))
             .or_else(|| mouse.click(row, Scope::LayerRow, false))
@@ -531,11 +360,9 @@ impl App {
                     }
 
                     let mut opacity = meta.opacity;
-                    ui.spacing_mut().slider_width = (ui.available_width()
-                        - blend_width
-                        - 46.0
-                        - ui.spacing().item_spacing.x * 2.0)
-                        .clamp(36.0, 78.0);
+                    ui.spacing_mut().slider_width =
+                        (ui.available_width() - 46.0 - ui.spacing().item_spacing.x)
+                            .clamp(36.0, 78.0);
                     let response = ui
                         .add(opacity_slider(&mut opacity))
                         .on_hover_text(tr("layer-opacity"));
@@ -550,10 +377,14 @@ impl App {
                                 opacity,
                             },
                         );
-                        if !ui.input(|input| input.pointer.primary_down()) {
-                            self.finish_opacity();
-                        }
                         self.report(result, "");
+                    }
+                    if self.tab().opacity_edit.is_some()
+                        && !response.has_focus()
+                        && !response.dragged()
+                        && !ui.input(|input| input.pointer.primary_down())
+                    {
+                        self.finish_opacity();
                     }
                 });
 
@@ -603,8 +434,7 @@ impl App {
                                     menu_at = Some((Some(layer), at));
                                 }
                                 _ if row.clicked() => {
-                                    self.finish_opacity();
-                                    self.tab_mut().editor.selected = layer;
+                                    self.select_layer(layer);
                                 }
                                 _ => {}
                             }
@@ -843,8 +673,7 @@ impl App {
         }
         if let Some((layer, at)) = menu_at {
             if let Some(layer) = layer {
-                self.finish_opacity();
-                self.tab_mut().editor.selected = layer;
+                self.select_layer(layer);
             }
             self.layer_card.menu_at = at;
             egui::Popup::open_id(ui.ctx(), menu_id);
@@ -863,8 +692,7 @@ impl App {
         .show(|ui| self.layer_menu_items(ui));
 
         if let Some(layer) = rename_layer {
-            self.finish_opacity();
-            self.tab_mut().editor.selected = layer;
+            self.select_layer(layer);
             self.start_layer_rename();
         } else if add_layer {
             self.execute_command(ui.ctx(), Command::AddLayer);
@@ -873,6 +701,7 @@ impl App {
         } else if let Some(layer) = open_props {
             self.open_layer_properties(layer);
         } else if let Some((from, to)) = move_pair {
+            self.commit_active_session();
             let result = self.tab_mut().editor.move_layer(from, to, "reorder-layer");
             self.finish_geometry(result);
         } else if let Some(layer) = double_clicked_layer {
@@ -912,7 +741,7 @@ impl LayerDrag {
 
 /// Moves the focus between the enabled `items` of a menu with the vertical
 /// arrows, which would otherwise leave the menu for the nearest widget.
-fn menu_arrows(ui: &egui::Ui, items: &[egui::Response]) {
+pub(super) fn menu_arrows(ui: &egui::Ui, items: &[egui::Response]) {
     let Some(current) = items.iter().position(egui::Response::has_focus) else {
         return;
     };

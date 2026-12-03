@@ -1,7 +1,7 @@
 //! Cropping, and the dialogs that resize the image or the canvas.
 
 use super::dialog_chrome::{Button, Chrome};
-use super::dialogs::modal;
+use super::dialogs::{escaped, modal};
 use super::geometry::{Resampling, anchor_offset, constrained_size};
 use super::i18n::text as tr;
 use super::selection::Point;
@@ -13,13 +13,14 @@ use eframe::egui::Vec2;
 use openpaintr_core::Document;
 use std::io;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SizeKind {
     Resize,
     Canvas,
 }
 
 pub struct SizeDialog {
+    pub(super) tab: usize,
     pub(super) kind: SizeKind,
     pub(super) dimensions: Point,
     pub(super) original: Point,
@@ -31,7 +32,7 @@ pub struct SizeDialog {
 pub(super) fn resampling_selector(ui: &mut egui::Ui, method: &mut Resampling) {
     enum_combo(
         ui,
-        "reamostragem",
+        "resampling",
         None,
         method,
         &Resampling::ALL,
@@ -41,6 +42,7 @@ pub(super) fn resampling_selector(ui: &mut egui::Ui, method: &mut Resampling) {
 
 impl App {
     pub(super) fn crop(&mut self, ctx: &egui::Context) {
+        self.commit_active_session();
         let dimensions = self.tab().editor.document.dimensions();
         let Some((min, max)) = self
             .tab()
@@ -61,9 +63,7 @@ impl App {
         let result = {
             let tab = self.tab();
             let selection = tab.editor.selection.as_ref().unwrap();
-            tab.editor.document.remap(size.0, size.1, |source, x, y| {
-                selection.mask_pixel(source, dimensions, (min.0 + x, min.1 + y))
-            })
+            geometry::crop(&tab.editor.document, selection)
         };
         self.install_geometry(result, selected, "crop-selection");
     }
@@ -75,6 +75,7 @@ impl App {
         label: &'static str,
     ) {
         self.finish_opacity();
+        self.commit_active_session();
         let result = result.and_then(|document| {
             self.tab_mut()
                 .editor
@@ -97,7 +98,7 @@ impl App {
         if let Some(mut dialog) = self.size_dialog.take() {
             let limit = max_canvas_side(ctx);
             let response = modal(ctx, "dimensions").show(ctx, |ui| {
-                let chrome = Chrome::new(ui, "dimensions", 320.0);
+                let chrome = Chrome::with_width_salt(ui, "dimensions", dialog.kind, 320.0);
                 let close = chrome.header(
                     ui,
                     if dialog.kind == SizeKind::Resize {
@@ -155,22 +156,27 @@ impl App {
                 (clicked == Some(1), close || clicked == Some(0))
             });
             if response.inner.0 {
-                let selected = self.tab().editor.selected;
+                if self.tabs.get(dialog.tab).is_none() {
+                    return;
+                }
+                self.switch_tab(dialog.tab);
+                let tab = self.tab();
+                let selected = tab.editor.selected;
                 let size = dialog.dimensions;
                 let (result, label) = if dialog.kind == SizeKind::Resize {
                     (
-                        geometry::resize(&self.tab().editor.document, size, dialog.method),
+                        geometry::resize(&tab.editor.document, size, dialog.method),
                         "resize",
                     )
                 } else {
                     let shift = anchor_offset(dialog.original, size, dialog.anchor);
                     (
-                        geometry::canvas_size(&self.tab().editor.document, size, shift),
+                        geometry::canvas_size(&tab.editor.document, size, shift),
                         "canvas-size",
                     )
                 };
                 self.install_geometry(result, selected, label);
-            } else if !response.inner.1 && !response.should_close() {
+            } else if !response.inner.1 && !escaped(&response) {
                 self.size_dialog = Some(dialog);
             }
         }

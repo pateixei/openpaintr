@@ -15,7 +15,7 @@ pub const MAX_METADATA_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_BLOCKS: usize = 4096;
 
 /// The resolution given to documents whose file states none.
-const DEFAULT_DPI: f64 = 96.0;
+pub const DEFAULT_DPI: f64 = 96.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResolutionUnit {

@@ -57,8 +57,9 @@ fn gradients_are_identical_for_every_option() {
             }
         }
     }
+    // Updated for canvas-space Bayer dithering after 4x4 SSAA accumulation and Overwrite weight denominator.
     assert_eq!(
-        hash, 0x1881_e226_1a0d_28e9,
+        hash, 0x13bc_6b59_675b_e14a,
         "output changed; actual: {hash:#018x}"
     );
 }

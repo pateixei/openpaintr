@@ -16,6 +16,7 @@ use super::{
 pub struct Transform {
     state: TransformState,
     gesture: Option<(Handle, Affine, Vec2, MouseAction)>,
+    pub(super) recorded_selection: Option<usize>,
 }
 
 impl std::ops::Deref for Transform {
@@ -59,6 +60,7 @@ impl Transform {
         Self {
             state,
             gesture: None,
+            recorded_selection: None,
         }
     }
 

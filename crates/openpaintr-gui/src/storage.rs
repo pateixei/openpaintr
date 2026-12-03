@@ -54,7 +54,10 @@ pub fn migrate(path: PathBuf, legacy: Option<PathBuf>, limit: u64) -> UserFile {
     };
     let copied = read_capped(&legacy, limit).and_then(|bytes| {
         ensure_parent_dir(&file.path)?;
-        atomic_write_bytes(&file.path, &bytes, false)
+        match atomic_write_bytes(&file.path, &bytes, false) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            other => other,
+        }
     });
     if let Err(error) = copied {
         // Keep the customizations visible in this session.
@@ -111,7 +114,7 @@ pub fn read_capped(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub use openpaintr_engine::files::atomic_write_bytes;
+pub use openpaintr_engine::files::{atomic_write_bytes, atomic_write_user_file};
 
 pub fn ensure_parent_dir(path: &Path) -> io::Result<()> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {

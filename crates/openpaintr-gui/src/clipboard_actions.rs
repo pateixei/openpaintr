@@ -16,6 +16,7 @@ use openpaintr_engine::floating::Image;
 use std::io;
 
 pub(super) struct PasteResizeDialog {
+    pub(super) tab: usize,
     pub(super) image: Image,
     pub(super) cut: Option<u64>,
     pub(super) new_layer: bool,
@@ -25,31 +26,33 @@ pub(super) struct PasteResizeDialog {
 impl App {
     pub(super) fn copy_to_clipboard(&mut self, flattened: bool, cut: bool) {
         self.finish_opacity();
+        self.commit_active_session();
         self.tab_mut().editor.finish_stroke();
+        let soft = self.tab().editor.has_soft_selection();
         match self.tab().editor.copy_image(flattened) {
             Ok(image) => {
-                let system = self.clipboard.put(image);
+                let mut cut_stamp = None;
                 if cut {
-                    let soft = self.tab().editor.has_soft_selection();
                     match self.tab_mut().editor.cut_image() {
                         Ok(changed) => {
                             if changed {
                                 self.tab_mut().editor.mark_full_refresh();
                             }
                             let editor = &self.tab().editor;
-                            if let Some(stamp) = editor
+                            cut_stamp = editor
                                 .document
                                 .layer_revision(editor.selected)
-                                .filter(|_| changed && soft)
-                            {
-                                self.clipboard.mark_cut(stamp);
-                            }
+                                .filter(|_| changed && soft);
                         }
                         Err(error) => {
                             self.report(Err(error), "");
                             return;
                         }
                     }
+                }
+                let system = self.clipboard.put(image);
+                if let Some(stamp) = cut_stamp {
+                    self.clipboard.mark_cut(stamp);
                 }
                 self.report(
                     Ok(()),
@@ -100,6 +103,7 @@ impl App {
             match self.settings.paste_resize {
                 PasteResizeBehavior::Ask => {
                     self.paste_resize_dialog = Some(PasteResizeDialog {
+                        tab: self.active_tab,
                         image,
                         cut,
                         new_layer,
@@ -161,16 +165,15 @@ impl App {
         let center = (min + max) * 0.5;
         affine.center = (f64::from(center.x), f64::from(center.y));
         let tab = self.tab_mut();
-        tab.editor.set_selection(
+        let recorded = tab.editor.set_selection(
             Some(Selection::new(Shape::Rectangle, image.origin, end)),
             "paste",
         );
+        let recorded_selection = recorded.then(|| tab.editor.undo_len());
         tab.editor.restore_cut(&image, cut);
-        tab.session = Some(ActiveSession::Transform(Transform::with_floating(
-            affine,
-            (min, max),
-            image,
-        )));
+        let mut transform = Transform::with_floating(affine, (min, max), image);
+        transform.recorded_selection = recorded_selection;
+        tab.session = Some(ActiveSession::Transform(transform));
         tab.editor.mark_full_refresh();
     }
 
@@ -178,7 +181,13 @@ impl App {
         let Some(mut dialog) = self.paste_resize_dialog.take() else {
             return;
         };
-        let canvas = self.tab().editor.document.dimensions();
+        let Some(canvas) = self
+            .tabs
+            .get(dialog.tab)
+            .map(|tab| tab.editor.document.dimensions())
+        else {
+            return;
+        };
         let mut choice: Option<Option<bool>> = None;
         let response = dialogs::modal(ctx, "paste_resize_modal").show(ctx, |ui| {
             ui.set_max_width(400.0);
@@ -219,6 +228,7 @@ impl App {
                     };
                     self.save_settings();
                 }
+                self.switch_tab(dialog.tab);
                 self.apply_paste(dialog.image, dialog.cut, dialog.new_layer, expand);
             }
         }
@@ -249,6 +259,7 @@ impl App {
     }
 
     pub(super) fn paste_mask(&mut self, mode: super::selection::Combine) {
+        self.commit_active_session();
         let Some((mask, old_size)) = &self.clipboard.mask else {
             return;
         };
@@ -257,10 +268,11 @@ impl App {
             .fit_to(*old_size, size)
             .and_then(|mask| mask.combine(self.tab().editor.selection.as_ref(), size, mode));
         match result {
-            Ok(mask) => self
-                .tab_mut()
-                .editor
-                .set_selection(Some(mask), "paste-mask"),
+            Ok(mask) => {
+                self.tab_mut()
+                    .editor
+                    .set_selection(Some(mask), "paste-mask");
+            }
             Err(error) => self.report(Err(error), ""),
         }
     }

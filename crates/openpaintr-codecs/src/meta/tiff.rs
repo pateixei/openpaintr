@@ -165,7 +165,12 @@ pub(crate) fn write(mut encoded: Vec<u8>, document: &Document) -> io::Result<Vec
     let first = tiff.first().ok_or_else(invalid)?;
     let mut tree = Tree::read(tiff, first, &|_| false).ok_or_else(invalid)?;
 
-    let block = super::saved_exif(document, usize::MAX)?;
+    let block = if metadata.exif.is_empty() {
+        Vec::new()
+    } else {
+        let (width, height) = document.dimensions();
+        exif::correct(&metadata.exif, &exif::Picture { width, height })
+    };
     if let Some(found) = super::jpeg::exif_tree(&block) {
         for field in found.fields {
             let taken = tree.fields.iter().any(|own| own.tag == field.tag);

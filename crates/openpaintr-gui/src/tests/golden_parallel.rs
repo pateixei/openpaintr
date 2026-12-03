@@ -178,8 +178,9 @@ fn large_images_give_identical_results() -> io::Result<()> {
             hash.selection(&combined);
         }
     }
+    // Updated for feather edge preservation and canvas-space gradient Bayer dithering under SSAA.
     assert_eq!(
-        hash.0, 0xa9f1_8379_3443_c0ca,
+        hash.0, 0xed41_a00a_82bd_4208,
         "behavior changed; actual: {:#018x}",
         hash.0
     );

@@ -102,6 +102,8 @@ impl App {
         if pan_trigger.is_some() || hand || temp_pan_held {
             let tab = self.tab_mut();
             tab.editor.finish_stroke();
+            tab.zoom_drag = None;
+            tab.stroke_gesture = None;
             tab.selection_gesture = None;
             tab.selection_path.clear();
             if tab.pan_gesture.is_none()

@@ -88,9 +88,9 @@ impl Unit {
 
     pub fn suffix(self) -> &'static str {
         match self {
-            Self::Pixels => "px",
-            Self::Inches => "pol",
-            Self::Centimeters => "cm",
+            Self::Pixels => tr("unit-px"),
+            Self::Inches => tr("unit-in"),
+            Self::Centimeters => tr("unit-cm"),
         }
     }
 }
@@ -114,7 +114,7 @@ impl View {
         let (width, height) = document.dimensions();
         let (dpi_x, dpi_y) = document.resolution_dpi();
         match self.unit {
-            Unit::Pixels => format!("{width} × {height} px"),
+            Unit::Pixels => format!("{width} × {height} {}", Unit::Pixels.suffix()),
             unit => format!(
                 "{:.2} × {:.2} {}",
                 f64::from(width) / unit.step_in_pixels(dpi_x),
@@ -128,7 +128,12 @@ impl View {
         let pos = self.pointer?;
         let (dpi_x, dpi_y) = document.resolution_dpi();
         Some(match self.unit {
-            Unit::Pixels => format!("{}, {} px", pos.x as u32, pos.y as u32),
+            Unit::Pixels => format!(
+                "{}, {} {}",
+                pos.x as u32,
+                pos.y as u32,
+                Unit::Pixels.suffix()
+            ),
             unit => format!(
                 "{:.2}, {:.2} {}",
                 f64::from(pos.x) / unit.step_in_pixels(dpi_x),
