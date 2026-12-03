@@ -9,3 +9,4 @@ Terminal=false
 Categories=Graphics;RasterGraphics;2DGraphics;
 MimeType=image/png;image/jpeg;image/bmp;image/tiff;image/gif;image/x-tga;
 Keywords=paint;image;layers;pdn;
+StartupWMClass=openpaintr

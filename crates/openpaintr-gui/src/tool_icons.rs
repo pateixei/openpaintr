@@ -101,6 +101,122 @@ fn button_fill(theme: Theme, enabled: bool, active: bool, hot: bool, close: bool
     }
 }
 
+pub fn rail_collapse_button(
+    ui: &mut egui::Ui,
+    theme: Theme,
+    size: Vec2,
+    pointing_right: bool,
+    tooltip: &str,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let hot = response.hovered() || response.has_focus();
+    let mut mesh = egui::Mesh::default();
+    if hot && ui.is_enabled() {
+        let fill = theme.hover_fill();
+        let i0 = mesh.vertices.len() as u32;
+        mesh.colored_vertex(rect.left_top(), fill);
+        mesh.colored_vertex(rect.right_top(), fill);
+        mesh.colored_vertex(rect.right_bottom(), fill);
+        mesh.colored_vertex(rect.left_bottom(), fill);
+        mesh.add_triangle(i0, i0 + 1, i0 + 2);
+        mesh.add_triangle(i0, i0 + 2, i0 + 3);
+    }
+    let color = if ui.is_enabled() {
+        theme.text_primary()
+    } else {
+        theme.text_muted().gamma_multiply(0.45)
+    };
+    let c = rect.center();
+    let add_bar = |mesh: &mut egui::Mesh, a: egui::Pos2, b: egui::Pos2, half_w: f32| {
+        let dir = (b - a).normalized();
+        let n = vec2(-dir.y, dir.x) * half_w;
+        let i0 = mesh.vertices.len() as u32;
+        mesh.colored_vertex(a + n, color);
+        mesh.colored_vertex(a - n, color);
+        mesh.colored_vertex(b - n, color);
+        mesh.colored_vertex(b + n, color);
+        mesh.add_triangle(i0, i0 + 1, i0 + 2);
+        mesh.add_triangle(i0, i0 + 2, i0 + 3);
+    };
+    let sign = if pointing_right { 1.0 } else { -1.0 };
+    add_bar(
+        &mut mesh,
+        c + vec2(-2.2 * sign, -4.2),
+        c + vec2(2.2 * sign, 0.0),
+        0.75,
+    );
+    add_bar(
+        &mut mesh,
+        c + vec2(2.2 * sign, 0.0),
+        c + vec2(-2.2 * sign, 4.2),
+        0.75,
+    );
+    ui.painter().add(PaintShape::mesh(mesh));
+    tool_tooltip(response, ui, tooltip)
+}
+
+pub fn shape_tool_button(
+    ui: &mut egui::Ui,
+    theme: Theme,
+    kind: crate::vector_tools::ShapeKind,
+    selected: bool,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(32.0, 32.0), egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            ui.is_enabled(),
+            selected,
+            Tool::DrawShape.label(),
+        )
+    });
+    let fill = button_fill(theme, ui.is_enabled(), selected, response.hovered(), false);
+    let stroke = if selected {
+        Stroke::new(1.0_f32, theme.accent().linear_multiply(0.45))
+    } else {
+        Stroke::NONE
+    };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(6),
+        fill,
+        stroke,
+        StrokeKind::Inside,
+    );
+    let ink = if !ui.is_enabled() {
+        theme.text_primary().gamma_multiply(0.45)
+    } else if selected {
+        theme.pill_active_fg()
+    } else {
+        theme.text_primary()
+    };
+    if kind == crate::vector_tools::ShapeKind::Rectangle {
+        Icon::ShapeRect.paint(
+            ui.painter(),
+            Rect::from_center_size(rect.center(), vec2(24.0, 24.0)),
+            theme == Theme::Dark,
+            ui.is_enabled(),
+        );
+    } else {
+        paint_shape_preview(
+            ui.painter(),
+            Rect::from_center_size(rect.center(), vec2(20.0, 20.0)),
+            kind,
+            ink,
+        );
+    }
+    // Small bottom-right flyout corner indicator (as a 3-vertex mesh).
+    let br = rect.right_bottom() - vec2(3.0, 3.0);
+    let corner_color = ink.gamma_multiply(0.75);
+    let mut corner = egui::Mesh::default();
+    corner.colored_vertex(br, corner_color);
+    corner.colored_vertex(br - vec2(4.0, 0.0), corner_color);
+    corner.colored_vertex(br - vec2(0.0, 4.0), corner_color);
+    corner.add_triangle(0, 1, 2);
+    ui.painter().add(PaintShape::mesh(corner));
+    tool_tooltip(response, ui, tr(kind.label_key()))
+}
+
 pub fn button(ui: &mut egui::Ui, theme: Theme, tool: Tool, selected: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(32.0, 32.0), egui::Sense::click());
     response.widget_info(|| {
@@ -173,20 +289,40 @@ pub fn paint_small_tool(ui: &mut egui::Ui, tool: Tool) {
     paint_tool_symbol(ui.painter(), rect, theme, ui.is_enabled(), tool);
 }
 
-pub fn paint_shape_icon(ui: &mut egui::Ui, kind: crate::vector_tools::ShapeKind) {
-    use crate::vector_tools::ShapeKind;
-    let icon = match kind {
-        ShapeKind::RoundedRect => Icon::ShapeRoundRect,
-        ShapeKind::Ellipse | ShapeKind::CalloutOval => Icon::ShapeEllipse,
-        ShapeKind::Pentagon
-        | ShapeKind::Hexagon
-        | ShapeKind::Triangle
-        | ShapeKind::RightTriangle => Icon::ShapePolygon,
-        ShapeKind::Star4 | ShapeKind::Star5 | ShapeKind::Star6 => Icon::ShapeStar,
-        _ => Icon::ShapeRect,
-    };
-    let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::hover());
-    icon.paint(ui.painter(), rect, ui.visuals().dark_mode, ui.is_enabled());
+pub fn paint_shape_preview(
+    painter: &Painter,
+    rect: Rect,
+    kind: crate::vector_tools::ShapeKind,
+    color: Color32,
+) {
+    let inner = rect.shrink((rect.width().min(rect.height()) * 0.08).max(1.0));
+    if inner.width() <= 1.0 || inner.height() <= 1.0 {
+        return;
+    }
+    let stroke = Stroke::new(
+        (inner.width().min(inner.height()) * 0.08).clamp(1.1, 1.7),
+        color,
+    );
+    for (pts, closed) in kind.preview_polylines() {
+        if pts.len() < 2 {
+            continue;
+        }
+        let mapped: Vec<egui::Pos2> = pts
+            .into_iter()
+            .map(|(nx, ny)| {
+                pos2(
+                    inner.left() + nx * inner.width(),
+                    inner.top() + ny * inner.height(),
+                )
+            })
+            .collect();
+        let shape = if closed {
+            egui::epaint::PathShape::closed_line(mapped, stroke)
+        } else {
+            egui::epaint::PathShape::line(mapped, stroke)
+        };
+        painter.add(PaintShape::Path(shape));
+    }
 }
 
 pub fn icon_button(

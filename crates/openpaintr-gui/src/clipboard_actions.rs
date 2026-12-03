@@ -1,15 +1,26 @@
 //! Copying and pasting pixels, documents, and selection masks.
 
 use super::App;
+use super::app_settings::PasteResizeBehavior;
+use super::dialogs;
+use super::editor::canvas_fitting;
 use super::geometry::Affine;
-use super::i18n::text as tr;
+use super::i18n::{self, text as tr};
 use super::selection::{Selection, Shape};
 use super::session::ActiveSession;
 use super::transform::Transform;
 use super::widgets::max_canvas_side;
 use eframe::egui;
 use eframe::egui::vec2;
+use openpaintr_engine::floating::Image;
 use std::io;
+
+pub(super) struct PasteResizeDialog {
+    pub(super) image: Image,
+    pub(super) cut: Option<u64>,
+    pub(super) new_layer: bool,
+    pub(super) dont_ask_again: bool,
+}
 
 impl App {
     pub(super) fn copy_to_clipboard(&mut self, flattened: bool, cut: bool) {
@@ -63,14 +74,61 @@ impl App {
         self.report(Ok(()), tr(key));
     }
 
-    pub(super) fn paste_from_clipboard(&mut self, new_layer: bool) {
+    /// Pastes the clipboard's image; one larger than the canvas may expand
+    /// it, to at most `limit` pixels a side.
+    pub(super) fn paste_from_clipboard(&mut self, new_layer: bool, limit: u32) {
         self.finish_opacity();
         self.commit_active_session();
+        let image = match self.clipboard.get() {
+            Ok(image) => image,
+            Err(error) => {
+                self.report(Err(error), "");
+                return;
+            }
+        };
+        let cut = self.clipboard.cut_of(&image);
+        let canvas = self.tab().editor.document.dimensions();
+        let larger = image.size.0 > canvas.0 || image.size.1 > canvas.1;
+        let fitting = canvas_fitting(canvas, image.size);
+        if larger && fitting.0.max(fitting.1) > limit {
+            // The canvas cannot grow that far: the image is pasted as it is.
+            self.apply_paste(image, cut, new_layer, false);
+            self.report(Ok(()), tr("clipboard-image-too-large"));
+            return;
+        }
+        if larger {
+            match self.settings.paste_resize {
+                PasteResizeBehavior::Ask => {
+                    self.paste_resize_dialog = Some(PasteResizeDialog {
+                        image,
+                        cut,
+                        new_layer,
+                        dont_ask_again: false,
+                    });
+                    return;
+                }
+                PasteResizeBehavior::Expand => {
+                    self.apply_paste(image, cut, new_layer, true);
+                    return;
+                }
+                PasteResizeBehavior::Keep => {}
+            }
+        }
+        self.apply_paste(image, cut, new_layer, false);
+    }
+
+    pub(super) fn apply_paste(
+        &mut self,
+        mut image: Image,
+        cut: Option<u64>,
+        new_layer: bool,
+        expand: bool,
+    ) {
         if new_layer {
-            let result = self.clipboard.get().and_then(|image| {
-                let cut = self.clipboard.cut_of(&image);
-                self.tab_mut().editor.paste_cut_into_new_layer(image, cut)
-            });
+            let result = self
+                .tab_mut()
+                .editor
+                .paste_cut_into_new_layer_expanding(image, cut, expand);
             let merged = matches!(result, Ok(true));
             self.finish_geometry(result.map(drop));
             if merged {
@@ -78,34 +136,91 @@ impl App {
             }
             return;
         }
-        match self.clipboard.get() {
-            Ok(mut image) => {
-                let cut = self.clipboard.cut_of(&image);
-                let size = self.tab().editor.document.dimensions();
-                image.origin = image.clamped_origin(size);
-                let end = (
-                    (image.origin.0 + image.size.0.saturating_sub(1)).min(size.0 - 1),
-                    (image.origin.1 + image.size.1.saturating_sub(1)).min(size.1 - 1),
-                );
-                let min = vec2(image.origin.0 as f32, image.origin.1 as f32);
-                let max = vec2(end.0 as f32 + 1.0, end.1 as f32 + 1.0);
-                let mut affine = Affine::centered(size);
-                let center = (min + max) * 0.5;
-                affine.center = (f64::from(center.x), f64::from(center.y));
-                let tab = self.tab_mut();
-                tab.editor.set_selection(
-                    Some(Selection::new(Shape::Rectangle, image.origin, end)),
-                    "paste",
-                );
-                tab.editor.restore_cut(&image, cut);
-                tab.session = Some(ActiveSession::Transform(Transform::with_floating(
-                    affine,
-                    (min, max),
-                    image,
-                )));
-                tab.editor.mark_full_refresh();
+        if expand {
+            match self.tab_mut().editor.expand_canvas_to_fit(image.size) {
+                Ok(true) => {
+                    self.finish_geometry(Ok(()));
+                    image.origin = (0, 0);
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    self.report(Err(error), "");
+                    return;
+                }
             }
-            Err(error) => self.report(Err(error), ""),
+        }
+        let size = self.tab().editor.document.dimensions();
+        image.origin = image.clamped_origin(size);
+        let end = (
+            (image.origin.0 + image.size.0.saturating_sub(1)).min(size.0 - 1),
+            (image.origin.1 + image.size.1.saturating_sub(1)).min(size.1 - 1),
+        );
+        let min = vec2(image.origin.0 as f32, image.origin.1 as f32);
+        let max = vec2(end.0 as f32 + 1.0, end.1 as f32 + 1.0);
+        let mut affine = Affine::centered(size);
+        let center = (min + max) * 0.5;
+        affine.center = (f64::from(center.x), f64::from(center.y));
+        let tab = self.tab_mut();
+        tab.editor.set_selection(
+            Some(Selection::new(Shape::Rectangle, image.origin, end)),
+            "paste",
+        );
+        tab.editor.restore_cut(&image, cut);
+        tab.session = Some(ActiveSession::Transform(Transform::with_floating(
+            affine,
+            (min, max),
+            image,
+        )));
+        tab.editor.mark_full_refresh();
+    }
+
+    pub(super) fn paste_resize_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut dialog) = self.paste_resize_dialog.take() else {
+            return;
+        };
+        let canvas = self.tab().editor.document.dimensions();
+        let mut choice: Option<Option<bool>> = None;
+        let response = dialogs::modal(ctx, "paste_resize_modal").show(ctx, |ui| {
+            ui.set_max_width(400.0);
+            ui.heading(tr("paste-resize-title"));
+            ui.add_space(6.0);
+            let iw = dialog.image.size.0.to_string();
+            let ih = dialog.image.size.1.to_string();
+            let cw = canvas.0.to_string();
+            let ch = canvas.1.to_string();
+            ui.label(i18n::format("paste-resize-body", &[&iw, &ih, &cw, &ch]));
+            ui.add_space(8.0);
+            ui.checkbox(&mut dialog.dont_ask_again, tr("dont-ask-again"));
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.button(tr("expand-canvas")).clicked() {
+                    choice = Some(Some(true));
+                }
+                if ui.button(tr("keep-canvas-size")).clicked() {
+                    choice = Some(Some(false));
+                }
+                if ui.button(tr("cancel")).clicked() {
+                    choice = Some(None);
+                }
+            });
+        });
+        if response.should_close() {
+            choice = Some(None);
+        }
+        match choice {
+            None => self.paste_resize_dialog = Some(dialog),
+            Some(None) => {}
+            Some(Some(expand)) => {
+                if dialog.dont_ask_again {
+                    self.settings.paste_resize = if expand {
+                        PasteResizeBehavior::Expand
+                    } else {
+                        PasteResizeBehavior::Keep
+                    };
+                    self.save_settings();
+                }
+                self.apply_paste(dialog.image, dialog.cut, dialog.new_layer, expand);
+            }
         }
     }
 

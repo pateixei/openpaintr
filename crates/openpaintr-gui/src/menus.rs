@@ -208,6 +208,7 @@ impl App {
             (Fullscreen, self.fullscreen),
             (Grid, self.tab().view.grid),
             (Rulers, self.tab().view.rulers),
+            (ToggleTools, self.tool_rail_open),
             (
                 ToggleHistory,
                 self.dock.open == Some(crate::panels::dock::DockMode::History),

@@ -7,6 +7,7 @@ use super::session::ActiveSession;
 use super::shortcuts::Command;
 use super::transform::{Transform, TransformTarget};
 use super::view::{MAX_ZOOM, MIN_ZOOM, ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR};
+use super::widgets::max_canvas_side;
 use super::workspace::Action;
 use super::{App, MAX_BRUSH_DIAMETER, Tool, geometry};
 use eframe::egui;
@@ -107,7 +108,9 @@ impl App {
             Cut => self.copy_to_clipboard(false, true),
             Copy => self.copy_to_clipboard(false, false),
             CopyComposite => self.copy_to_clipboard(true, false),
-            Paste | PasteLayer => self.paste_from_clipboard(command == PasteLayer),
+            Paste | PasteLayer => {
+                self.paste_from_clipboard(command == PasteLayer, max_canvas_side(ctx));
+            }
             PasteImage => self.paste_new_document(ctx),
             CopyMask => self.copy_mask(),
             PasteMask => self.paste_mask(super::selection::Combine::Replace),
@@ -202,6 +205,7 @@ impl App {
                 self.dock.show(crate::panels::dock::DockMode::Layers);
                 self.focus_layers_card(ctx);
             }
+            ToggleTools => self.toggle_tool_rail(),
             ToggleHistory => self.toggle_history_panel(),
             MoveLayerTop | MoveLayerUp | MoveLayerDown | MoveLayerBottom | PanelMoveTop
             | PanelMoveUp | PanelMoveDown | PanelMoveBottom => {

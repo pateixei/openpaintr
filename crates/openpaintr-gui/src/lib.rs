@@ -47,6 +47,7 @@ mod workspace;
 
 // The engine's modules, under the names the interface knows them by.
 use app_settings::GlobalSettings;
+use clipboard_actions::PasteResizeDialog;
 use colors::ColorPalette;
 use dialogs::{LayerPropertiesDialog, RecentFiles, SaveOptionsDialog};
 use eframe::egui;
@@ -87,6 +88,8 @@ const TITLE_BAR_HEIGHT: f32 = 42.0;
 const FLOAT_GAP: i8 = 8;
 /// The width of the tool rail, its gap included.
 const TOOL_RAIL_WIDTH: f32 = 84.0;
+/// The width of the collapsed tool rail, which keeps only its expand button.
+const COLLAPSED_TOOL_RAIL_WIDTH: f32 = 46.0;
 const DEFAULT_PRIMARY: [u8; 3] = [103, 75, 195];
 const DEFAULT_SECONDARY: [u8; 3] = [255, 255, 255];
 const MAX_BRUSH_DIAMETER: u32 = 96;
@@ -234,6 +237,7 @@ struct App {
     clipboard: clipboard::Clipboard,
     size_dialog: Option<SizeDialog>,
     save_dialog: Option<SaveOptionsDialog>,
+    paste_resize_dialog: Option<PasteResizeDialog>,
     /// The file formats that open and save.
     formats: Arc<Registry>,
     /// Every adjustment and effect.
@@ -250,6 +254,8 @@ struct App {
     colors_open: bool,
     /// The Layers and History dock over the canvas.
     dock: panels::dock::Dock,
+    /// The tool rail shows its tools, or only the button that expands it.
+    tool_rail_open: bool,
     tool: Tool,
     last_paint_tool: Tool,
     tool_size_popup: bool,
@@ -305,6 +311,7 @@ impl App {
             clipboard: clipboard::Clipboard::new(),
             size_dialog: None,
             save_dialog: None,
+            paste_resize_dialog: None,
             formats: Arc::new(Registry::builtin()),
             operations,
             last_operation: None,
@@ -315,6 +322,7 @@ impl App {
             palette: ColorPalette::new(DEFAULT_PRIMARY, DEFAULT_SECONDARY),
             colors_open: false,
             dock: panels::dock::Dock::default(),
+            tool_rail_open: true,
             tool: Tool::Brush,
             last_paint_tool: Tool::Brush,
             tool_size_popup: false,
@@ -546,6 +554,7 @@ impl App {
             || self.new_size.is_some()
             || self.size_dialog.is_some()
             || self.save_dialog.is_some()
+            || self.paste_resize_dialog.is_some()
             || self.layer_dialog.is_some()
             || self.shortcut_dialog.is_some()
             || self.preferences.is_some()
@@ -1071,8 +1080,13 @@ impl App {
                 );
             });
 
+        let tool_rail_width = if self.tool_rail_open {
+            TOOL_RAIL_WIDTH
+        } else {
+            COLLAPSED_TOOL_RAIL_WIDTH
+        };
         egui::SidePanel::left("tool_rail")
-            .exact_width(TOOL_RAIL_WIDTH)
+            .exact_width(tool_rail_width)
             .show_separator_line(false)
             .frame(egui::Frame::new().inner_margin(egui::Margin {
                 left: FLOAT_GAP,
@@ -1086,7 +1100,13 @@ impl App {
                     theme,
                     glass::BAR_RADIUS,
                     egui::Margin::symmetric(4, 6),
-                    |ui| self.tool_rail(ui),
+                    |ui| {
+                        if self.tool_rail_open {
+                            self.tool_rail(ui);
+                        } else {
+                            self.collapsed_tool_rail(ui);
+                        }
+                    },
                 );
             });
 
@@ -1111,6 +1131,7 @@ impl App {
         self.refresh_thumbnails(ctx);
         self.color_dropdown_popup(ctx, ribbon);
         self.dialogs(ctx);
+        self.paste_resize_dialog(ctx);
         self.geometry_dialogs(ctx);
         self.file_dialog_blocker(ctx);
         self.operation_dialog(ctx);

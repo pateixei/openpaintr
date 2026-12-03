@@ -1590,6 +1590,44 @@ impl Editor {
         Ok(source.is_some())
     }
 
+    /// Adds `image` as a new top layer, expanding the canvas top-left anchored
+    /// to `(max(cur.w, img.w), max(cur.h, img.h))` as one history entry when
+    /// `expand_canvas` is true and the image exceeds the canvas.
+    pub fn paste_cut_into_new_layer_expanding(
+        &mut self,
+        image: Image,
+        cut: Option<u64>,
+        expand_canvas: bool,
+    ) -> io::Result<bool> {
+        let cur = self.document.dimensions();
+        let target = canvas_fitting(cur, image.size);
+        if !expand_canvas || target == cur {
+            return self.paste_cut_into_new_layer(image, cut);
+        }
+        self.finish_stroke();
+        self.edge_missed = false;
+        let mut next = geometry::canvas_size(&self.document, target, (0, 0))?;
+        let mut pixels = blit_onto_blank(&image.pixels, image.size, target, (0, 0))?.into();
+        let name = (self.names.numbered)(next.layer_count() + 1);
+        let index = next.add_layer(name)?;
+        next.swap_layer_pixels(index, &mut pixels)?;
+        self.replace_geometry(next, index, "paste-new-layer")?;
+        Ok(false)
+    }
+
+    /// Expands the canvas, anchored top-left, until an image of `size` fits,
+    /// as one history entry; returns whether it grew.
+    pub fn expand_canvas_to_fit(&mut self, size: Point) -> io::Result<bool> {
+        let cur = self.document.dimensions();
+        let target = canvas_fitting(cur, size);
+        if target == cur {
+            return Ok(false);
+        }
+        let next = geometry::canvas_size(&self.document, target, (0, 0))?;
+        self.replace_geometry(next, self.selected, "canvas-size")?;
+        Ok(true)
+    }
+
     pub fn paste_into_new_layer(&mut self, image: Image) -> io::Result<()> {
         self.insert_pasted_layer(image, None)
     }
@@ -2366,6 +2404,13 @@ fn blit_onto_blank(
     Ok(pixels)
 }
 
+/// The canvas that holds both the current one, `canvas`, and an image of
+/// `image`'s size placed at its top left.
+#[must_use]
+pub fn canvas_fitting(canvas: Point, image: Point) -> Point {
+    (canvas.0.max(image.0), canvas.1.max(image.1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2985,6 +3030,33 @@ mod tests {
         assert_eq!(editor.document.pixel(0, 1, 0), Some(neighbor));
         assert!(editor.undo()?);
         assert_eq!(editor.document.pixel(0, 0, 0), Some(original));
+        Ok(())
+    }
+
+    #[test]
+    fn paste_into_new_layer_expanding_resizes_and_undoes_in_one_step() -> io::Result<()> {
+        let mut editor = Editor::new(Document::new(8, 6)?);
+        let red = Pixel([220, 20, 20, 255]);
+        let green = Pixel([20, 200, 40, 255]);
+        editor.document.set_pixel(0, 1, 1, red)?;
+
+        let pasted = Image {
+            size: (14, 10),
+            pixels: vec![green; 14 * 10],
+            origin: (0, 0),
+        };
+        let merged = editor.paste_cut_into_new_layer_expanding(pasted, None, true)?;
+        assert!(!merged);
+        assert_eq!(editor.document.dimensions(), (14, 10));
+        assert_eq!(editor.document.layer_count(), 2);
+        assert_eq!(editor.selected, 1);
+        assert_eq!(editor.document.pixel(0, 1, 1), Some(red));
+        assert_eq!(editor.document.pixel(1, 13, 9), Some(green));
+
+        assert!(editor.undo()?);
+        assert_eq!(editor.document.dimensions(), (8, 6));
+        assert_eq!(editor.document.layer_count(), 1);
+        assert_eq!(editor.document.pixel(0, 1, 1), Some(red));
         Ok(())
     }
 }

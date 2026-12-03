@@ -723,6 +723,48 @@ fn the_canvas_spans_the_window_under_the_dock() -> io::Result<()> {
 }
 
 #[test]
+fn the_tool_rail_collapses_and_expands_freeing_canvas_space() -> io::Result<()> {
+    use crate::shortcuts::Command;
+    let mut drv = TestDriver::with_screen(Document::new(640, 480)?, 1120.0, 760.0);
+    drv.step();
+    drv.step();
+    assert!(drv.app.tool_rail_open);
+    let rail = |drv: &TestDriver| {
+        egui::containers::panel::PanelState::load(&drv.ctx, egui::Id::new("tool_rail"))
+            .expect("the tool rail")
+            .rect
+    };
+    let expanded = rail(&drv);
+
+    // View > Tools panel collapses it, and the canvas takes the space.
+    drv.app.execute_command(&drv.ctx, Command::ToggleTools);
+    drv.step();
+    drv.step();
+    assert!(!drv.app.tool_rail_open);
+    let collapsed = rail(&drv);
+    assert!(
+        collapsed.width() < expanded.width() - 30.0,
+        "expanded={expanded:?}, collapsed={collapsed:?}"
+    );
+    let canvas_area = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("the canvas")
+        .interact_rect;
+    assert!(canvas_area.left() >= collapsed.right() - 1.0);
+
+    // The collapsed rail keeps one button, which expands it again.
+    drv.click(
+        pos2(collapsed.center().x, collapsed.top() + 28.0),
+        PointerButton::Primary,
+        egui::Modifiers::NONE,
+    );
+    drv.step();
+    assert!(drv.app.tool_rail_open);
+    Ok(())
+}
+
+#[test]
 fn layer_card_shortcuts_require_a_click_and_keep_canvas_delete() -> io::Result<()> {
     let mut doc = new_document(32, 24)?;
     doc.add_layer("Top")?;

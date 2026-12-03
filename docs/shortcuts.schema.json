@@ -297,6 +297,9 @@
             "layer.focus_panel": {
               "$ref": "#/$defs/combinações"
             },
+            "view.tools_panel": {
+              "$ref": "#/$defs/combinações"
+            },
             "view.history_panel": {
               "$ref": "#/$defs/combinações"
             },

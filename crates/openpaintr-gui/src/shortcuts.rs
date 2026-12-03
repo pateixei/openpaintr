@@ -186,6 +186,7 @@ actions! {
     PanelMenu: "layer.panel_menu", "layer-panel-menu", ["Shift+F10"], ["Shift+F10"];
     PanelRelease: "layer.panel_release", "layer-panel-release", ["Escape"], ["Escape"];
     FocusLayers: "layer.focus_panel", "focus-layers-panel", ["F7"], ["F7"];
+    ToggleTools: "view.tools_panel", "tools-panel", ["F5"], [];
     ToggleHistory: "view.history_panel", "history-panel", ["F6"], [];
     RenameLayer: "layer.rename", "rename-layer", [], [];
     DuplicateLayer: "layer.duplicate", "duplicate-layer", ["Ctrl+Shift+D"], ["Ctrl+J"];

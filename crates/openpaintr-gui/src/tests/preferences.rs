@@ -178,3 +178,29 @@ fn every_dialog_moves_with_its_header_and_its_cross_closes_it() -> io::Result<()
     }
     Ok(())
 }
+
+#[test]
+fn the_canvas_section_chooses_what_pasting_a_larger_image_does() -> io::Result<()> {
+    use crate::app_settings::PasteResizeBehavior;
+    let mut driver = TestDriver::new(Document::new(8, 6)?);
+    driver.step();
+    assert_eq!(driver.app.settings.paste_resize, PasteResizeBehavior::Ask);
+    open(&mut driver);
+    click_text(&mut driver, tr("preferences-canvas"));
+    let output = driver.step();
+    assert!(!text_rects(&output, tr("paste-larger-image")).is_empty());
+    // The section fits above the dialog's buttons.
+    let last = *text_rects(&output, tr(PasteResizeBehavior::Keep.label_key()))
+        .last()
+        .expect("the last choice");
+    let ok = *text_rects(&output, tr("ok")).last().expect("an OK button");
+    assert!(last.bottom() < ok.top() - 8.0, "{last:?} reaches {ok:?}");
+    click_text(&mut driver, tr(PasteResizeBehavior::Expand.label_key()));
+    assert_eq!(driver.app.settings.paste_resize, PasteResizeBehavior::Ask);
+    click_text(&mut driver, tr("ok"));
+    assert_eq!(
+        driver.app.settings.paste_resize,
+        PasteResizeBehavior::Expand
+    );
+    Ok(())
+}

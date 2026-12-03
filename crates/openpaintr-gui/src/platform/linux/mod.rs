@@ -64,10 +64,13 @@ impl SystemClipboard {
     }
 }
 
-/// Chooses X11 or Wayland when the environment asks for one, and X11 under
-/// WSLg, whose Wayland compositor misplaces the window's decorations when it is
-/// maximized or made fullscreen.
+/// Names the window after the desktop entry's `StartupWMClass`, so that GNOME
+/// matches the two for the icon and for pinning to the dash. Chooses X11 or
+/// Wayland when the environment asks for one, and X11 under WSLg, whose
+/// Wayland compositor misplaces the window's decorations when it is maximized
+/// or made fullscreen.
 pub(crate) fn configure_event_loop(options: &mut eframe::NativeOptions) {
+    options.viewport = std::mem::take(&mut options.viewport).with_app_id("openpaintr");
     use winit::platform::{
         wayland::EventLoopBuilderExtWayland as _, x11::EventLoopBuilderExtX11 as _,
     };
