@@ -92,7 +92,7 @@ pub struct ApplyArgs {
 
 #[derive(Args, Debug)]
 pub struct InfoArgs {
-    /// A PNG image or PDN document
+    /// An image or PDN document
     pub input: PathBuf,
     /// Print JSON
     #[arg(long)]

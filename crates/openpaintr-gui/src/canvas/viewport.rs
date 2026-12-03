@@ -79,10 +79,10 @@ impl App {
         let padding = 24.0;
         let rulers = self.tab().view.rulers;
         let insets = ruler_insets(rulers);
-        let usable = available - insets;
+        let usable = (available - insets).max(Vec2::splat(1.0));
         let fit = ((usable.x - padding) / pixels.x)
             .min((usable.y - padding) / pixels.y)
-            .clamp(0.001, 1.0);
+            .clamp(MIN_ZOOM, 1.0);
         let overscroll = (usable * 0.35).max(Vec2::splat(padding));
         let geometry = Layout {
             pixels,
@@ -109,10 +109,14 @@ impl App {
 
         let modal_open = self.has_modal_open() || self.colors_open;
         let panel_rect = ui.available_rect_before_wrap();
-        if !modal_open {
+        if !modal_open && !egui::Popup::is_any_open(ui.ctx()) {
             let hover_pos = ui.input(|input| input.pointer.hover_pos());
-            // The wheel over the dock scrolls the dock, not the image.
-            if hover_pos.is_some_and(|pos| panel_rect.contains(pos) && !self.dock.contains(pos)) {
+            // The wheel over the dock or another floating layer scrolls it, not the image.
+            if hover_pos.is_some_and(|pos| {
+                panel_rect.contains(pos)
+                    && !self.dock.contains(pos)
+                    && ui.ctx().layer_id_at(pos) == Some(ui.layer_id())
+            }) {
                 let line_scroll_speed = ui
                     .ctx()
                     .options(|options| options.input_options.line_scroll_speed);
@@ -164,7 +168,9 @@ impl App {
                     }
                     (scroll, magnify, size_delta)
                 });
-                if size_delta != 0 && self.adjust_stroke_size(size_delta) {
+                if size_delta != 0
+                    && self.adjust_stroke_size(size_delta) == super::SizeAdjust::Adjusted
+                {
                     ui.ctx().request_repaint();
                 }
                 if scroll != Vec2::ZERO || magnify != 0.0 {

@@ -18,7 +18,7 @@ Each rule has a number for reviews to cite, and says what checks it:
 | `openpaintr-engine` | The editor and its history, selections, rasterizers, tool sessions, geometry, and files | `core`, `codecs`, `platform` |
 | `openpaintr-cli` | The command line | `core`, `codecs`, `engine` |
 | `openpaintr-gui` | The editor window, tools' interaction, shortcuts, translations, clipboard, dialogs, and settings | `core`, `codecs`, `engine`, `platform` |
-| `openpaintr` | The program, which starts the interface or the command line | `cli`, `core`, `gui` |
+| `openpaintr` | The program, which starts the interface or the command line | `cli`, `gui` |
 
 ## Rules
 

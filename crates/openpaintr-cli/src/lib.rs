@@ -74,7 +74,7 @@ pub fn run_with(registry: &Registry, args: impl IntoIterator<Item = OsString>) -
 fn command(registry: &Registry) -> clap::Command {
     let formats: Vec<_> = registry
         .writable()
-        .filter_map(|codec| codec.format().extensions.first().copied())
+        .flat_map(|codec| codec.format().extensions.iter().copied())
         .collect();
     Cli::command().mut_subcommands(|subcommand| {
         if subcommand
@@ -84,6 +84,7 @@ fn command(registry: &Registry) -> clap::Command {
             let formats = formats.clone();
             subcommand.mut_arg("format", |arg| {
                 arg.value_parser(PossibleValuesParser::new(formats))
+                    .ignore_case(true)
             })
         } else {
             subcommand
@@ -463,6 +464,12 @@ fn transform(
     default: Option<&str>,
     change: &dyn Fn(Document) -> io::Result<Document>,
 ) -> Result<(), Vec<String>> {
+    let mut seen = std::collections::BTreeSet::new();
+    for (name, _) in &files.options {
+        if !seen.insert(name.as_str()) {
+            return Err(vec![format!("--option {name}: duplicate option")]);
+        }
+    }
     let errors: Vec<_> = pairs(registry, files, default)
         .map_err(|error| vec![error])?
         .into_iter()

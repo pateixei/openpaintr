@@ -195,16 +195,16 @@ pub fn blend_covered(fg: Pixel, base: Pixel, alpha_u8: u8, blend: StrokeBlend) -
             }
             let w1 = u32::from(alpha_u8);
             let w0 = 255 - w1;
-            let a = (u32::from(base.0[3]) * w0 + u32::from(fg.0[3]) * w1 + 127) / 255;
+            let weight = u32::from(base.0[3]) * w0 + u32::from(fg.0[3]) * w1;
+            let a = (weight + 127) / 255;
             if a == 0 {
                 return Pixel::default();
             }
-            let denom = a * 255;
             let mut out = [0, 0, 0, a as u8];
             for (i, channel) in out.iter_mut().enumerate().take(3) {
                 let num = u32::from(base.0[i]) * u32::from(base.0[3]) * w0
                     + u32::from(fg.0[i]) * u32::from(fg.0[3]) * w1;
-                *channel = ((num + denom / 2) / denom).min(255) as u8;
+                *channel = ((num + weight / 2) / weight).min(255) as u8;
             }
             Pixel(out)
         }
@@ -259,6 +259,12 @@ mod tests {
         assert_eq!(
             blend_covered(half_green, base, 255, StrokeBlend::Overwrite),
             half_green
+        );
+
+        let low_alpha = Pixel([200, 100, 50, 130]);
+        assert_eq!(
+            blend_covered(low_alpha, Pixel::default(), 1, StrokeBlend::Overwrite),
+            Pixel([200, 100, 50, 1])
         );
     }
 }

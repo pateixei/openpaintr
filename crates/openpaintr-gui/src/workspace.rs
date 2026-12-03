@@ -48,7 +48,6 @@ pub(super) struct SelectionGesture {
     pub(super) last_world: Vec2,
     pub(super) button: PointerButton,
     pub(super) combine: Combine,
-    pub(super) constrain: bool,
 }
 
 pub(super) struct StrokeGesture {
@@ -75,7 +74,7 @@ pub(super) struct DocumentTab {
     pub(super) session_creation: Option<(PointerButton, Vec2)>,
     pub(super) clone_anchor: Option<Point>,
     pub(super) clone_offset: Option<(i64, i64)>,
-    pub(super) zoom_drag: Option<(PointerButton, egui::Pos2, f32, bool)>,
+    pub(super) zoom_drag: Option<(PointerButton, egui::Pos2, Vec2, f32, bool)>,
     pub(super) image: Option<TextureHandle>,
     pub(super) thumbnails: Thumbnails,
     /// What the texture shows while a session previews the active layer.
@@ -118,11 +117,23 @@ impl App {
         &mut self.tabs[self.active_tab]
     }
 
+    pub(super) fn cancel_tab_modals(&mut self) {
+        self.size_dialog = None;
+        self.save_dialog = None;
+        self.paste_resize_dialog = None;
+        if let Some(dialog) = self.layer_dialog.take()
+            && let Some(tab) = self.tabs.get_mut(dialog.tab)
+        {
+            let _ = tab.editor.set_layer_meta(dialog.layer, dialog.original);
+        }
+    }
+
     pub(super) fn switch_tab(&mut self, index: usize) {
         if index >= self.tabs.len() || index == self.active_tab {
             return;
         }
         self.finish_opacity();
+        self.cancel_tab_modals();
         let tab = self.tab_mut();
         tab.editor.finish_stroke();
         tab.pan_gesture = None;
@@ -211,7 +222,10 @@ impl App {
     pub(super) fn request(&mut self, ctx: &egui::Context, action: Action) {
         self.flush_edits();
         match action {
-            Action::New | Action::Open => self.perform(ctx, action),
+            Action::New | Action::Open => {
+                self.commit_active_session();
+                self.perform(ctx, action);
+            }
             Action::CloseDocument => self.begin_close_flow(ctx, CloseScope::Single),
             Action::CloseAll => self.begin_close_flow(ctx, CloseScope::All),
             Action::Close => self.begin_close_flow(ctx, CloseScope::Exit),
@@ -230,6 +244,7 @@ impl App {
     }
 
     pub(super) fn begin_close_flow(&mut self, ctx: &egui::Context, scope: CloseScope) {
+        self.cancel_tab_modals();
         match scope {
             CloseScope::Single => {
                 if self.tab().editor.has_unsaved_edits() {
@@ -476,12 +491,20 @@ impl App {
         }
         let mut order: Vec<usize> = (0..self.tabs.len()).collect();
         order.sort_by_key(|&index| self.tabs[index].activated);
+        for &index in &order {
+            while used > self.history_budget.limit {
+                let Some(freed) = self.tabs[index].editor.drop_oldest_redo() else {
+                    break;
+                };
+                used = used.saturating_sub(freed);
+            }
+        }
         for index in order {
             while used > self.history_budget.limit {
                 let Some(freed) = self.tabs[index].editor.drop_oldest_entry() else {
                     break;
                 };
-                used -= freed;
+                used = used.saturating_sub(freed);
             }
         }
     }
@@ -523,7 +546,10 @@ impl DocumentTab {
     }
 
     pub(super) fn is_untouched_default(&self) -> bool {
-        !self.editor.has_edits() && self.project_path.is_none() && self.name.is_empty()
+        !self.editor.has_edits()
+            && !self.editor.can_redo()
+            && self.project_path.is_none()
+            && self.name.is_empty()
     }
 
     pub(super) fn clear_gestures(&mut self) {

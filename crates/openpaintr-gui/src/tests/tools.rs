@@ -929,3 +929,351 @@ fn indicator_shape_draws_and_commits_one_history_entry() -> io::Result<()> {
     assert!(cleared, "single undo must restore original blank layer");
     Ok(())
 }
+
+#[test]
+fn brush_smaller_at_shape_session_limit_does_not_mutate_brush_diameter() -> io::Result<()> {
+    let mut drv = TestDriver::new(Document::new(32, 32)?);
+    drv.app.tool_settings.diameter = 12;
+    let session = ShapeSession::new(
+        vec2(4.0, 4.0),
+        vec2(20.0, 20.0),
+        Pixel([255, 0, 0, 255]),
+        Pixel([0, 0, 255, 255]),
+        ShapeParams {
+            thickness: 1,
+            ..ShapeParams::default()
+        },
+    );
+    drv.app.tab_mut().session = Some(ActiveSession::Shape(session));
+    drv.send_key(egui::Key::OpenBracket, egui::Modifiers::NONE);
+    assert_eq!(
+        drv.app.tab().session.as_ref().and_then(|s| match s {
+            ActiveSession::Shape(s) => Some(s.params.thickness),
+            _ => None,
+        }),
+        Some(1)
+    );
+    assert_eq!(drv.app.tool_settings.diameter, 12);
+    Ok(())
+}
+
+#[test]
+fn eyedropper_ctrl_right_samples_composite_into_secondary_color() -> io::Result<()> {
+    let mut doc = Document::new(32, 32)?;
+    doc.fill_layer(0, Pixel([240, 0, 0, 255]))?;
+    let top = doc.add_layer("Top")?;
+    doc.fill_layer(top, Pixel([0, 0, 240, 128]))?;
+
+    let mut drv = TestDriver::new(doc);
+    drv.app.tab_mut().editor.selected = 0;
+    drv.app.tool_settings.eyedropper_composite = false;
+    drv.app.tool_settings.eyedropper_stay = true;
+    drv.app.activate_tool(Tool::Eyedropper);
+    let initial_primary = drv.app.palette.primary();
+    drv.step();
+
+    let rect = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect;
+    let center = rect.center();
+    drv.click(center, PointerButton::Secondary, egui::Modifiers::CTRL);
+
+    assert_eq!(drv.app.palette.primary(), initial_primary);
+    assert_eq!(
+        drv.app.palette.secondary(),
+        drv.app.tab().editor.sample_pixel((16, 16), true)
+    );
+    assert_ne!(drv.app.palette.secondary(), Pixel([240, 0, 0, 255]));
+    Ok(())
+}
+
+#[test]
+fn selection_right_drag_and_adobe_modifiers_do_not_collapse_or_constrain() -> io::Result<()> {
+    let mut drv = TestDriver::new(Document::new(80, 60)?);
+    drv.app.activate_tool(Tool::Select(Shape::Rectangle));
+    drv.step();
+    let rect = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect;
+    let zoom = drv.app.tab().display_zoom;
+    let at = |x: f32, y: f32| rect.min + vec2(x, y) * zoom;
+
+    let from = at(10.0, 10.0);
+    let to = at(50.0, 30.0);
+    drv.run(
+        egui::Modifiers::NONE,
+        vec![
+            egui::Event::PointerMoved(from),
+            egui::Event::PointerButton {
+                pos: from,
+                button: PointerButton::Secondary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    drv.run(egui::Modifiers::NONE, vec![egui::Event::PointerMoved(to)]);
+    drv.run(
+        egui::Modifiers::NONE,
+        vec![
+            egui::Event::PointerMoved(to),
+            egui::Event::PointerButton {
+                pos: to,
+                button: PointerButton::Secondary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let sel = drv
+        .app
+        .tab()
+        .editor
+        .selection
+        .as_ref()
+        .expect("right-drag must create rectangle selection");
+    let (min, max) = sel.bounds((80, 60)).expect("bounds");
+    assert!(max.0 - min.0 >= 30 && max.1 - min.1 >= 15);
+
+    // Switch to Adobe bindings: Shift+Left is SelectAdd (must not constrain 1:1 square),
+    // and Space+Left during selection drag relocates anchor.
+    let bindings = crate::mouse_shortcuts::MouseAction::ALL
+        .iter()
+        .map(|action| {
+            (
+                action.id().to_owned(),
+                action
+                    .defaults(crate::shortcuts::Base::Adobe)
+                    .iter()
+                    .map(|&s| s.to_owned())
+                    .collect(),
+            )
+        })
+        .collect();
+    drv.app.shortcuts.mouse = crate::mouse_shortcuts::MouseBindings::compile(&bindings).unwrap();
+
+    let s0 = at(20.0, 20.0);
+    let s1 = at(60.0, 30.0);
+    drv.run(
+        egui::Modifiers::SHIFT,
+        vec![
+            egui::Event::PointerMoved(s0),
+            egui::Event::PointerButton {
+                pos: s0,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::SHIFT,
+            },
+        ],
+    );
+    drv.run(egui::Modifiers::SHIFT, vec![egui::Event::PointerMoved(s1)]);
+    drv.run(
+        egui::Modifiers::SHIFT,
+        vec![
+            egui::Event::PointerMoved(s1),
+            egui::Event::PointerButton {
+                pos: s1,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::SHIFT,
+            },
+        ],
+    );
+    let (add_min, add_max) = drv
+        .app
+        .tab()
+        .editor
+        .selection
+        .as_ref()
+        .expect("selection")
+        .bounds((80, 60))
+        .expect("bounds");
+    assert_eq!(add_min, (10, 10));
+    assert_eq!(add_max.0, 60);
+    assert_eq!(add_max.1, 30);
+
+    // Clear selection and relocate via Space+Left while dragging.
+    drv.app.tab_mut().editor.selection = None;
+    let p0 = at(10.0, 10.0);
+    let p1 = at(20.0, 20.0);
+    let p2 = at(30.0, 25.0);
+    drv.run(
+        egui::Modifiers::NONE,
+        vec![
+            egui::Event::PointerMoved(p0),
+            egui::Event::PointerButton {
+                pos: p0,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    drv.run(egui::Modifiers::NONE, vec![egui::Event::PointerMoved(p1)]);
+    drv.run(
+        egui::Modifiers::NONE,
+        vec![
+            egui::Event::Key {
+                key: egui::Key::Space,
+                physical_key: Some(egui::Key::Space),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::PointerMoved(p2),
+        ],
+    );
+    drv.run(
+        egui::Modifiers::NONE,
+        vec![
+            egui::Event::PointerButton {
+                pos: p2,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::Key {
+                key: egui::Key::Space,
+                physical_key: Some(egui::Key::Space),
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let (rel_min, _) = drv
+        .app
+        .tab()
+        .editor
+        .selection
+        .as_ref()
+        .expect("selection")
+        .bounds((80, 60))
+        .expect("bounds");
+    assert!(rel_min.0 > 12 && rel_min.1 > 11, "got {rel_min:?}");
+    Ok(())
+}
+
+#[test]
+fn zoom_keeps_selection_and_scrubby_zoom_is_stationary_when_pointer_is_still() -> io::Result<()> {
+    let mut drv = TestDriver::new(Document::new(64, 64)?);
+    drv.app.tab_mut().editor.selection = Some(Selection::new(Shape::Ellipse, (20, 20), (44, 44)));
+    drv.app.activate_tool(Tool::Zoom);
+    drv.step();
+    let rect = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect;
+    let zoom = drv.app.tab().display_zoom;
+    let outside = rect.min + vec2(2.0, 2.0) * zoom;
+    drv.click(outside, PointerButton::Primary, egui::Modifiers::NONE);
+    assert!(drv.app.tab().editor.selection.is_some());
+
+    let bindings = crate::mouse_shortcuts::MouseAction::ALL
+        .iter()
+        .map(|action| {
+            (
+                action.id().to_owned(),
+                action
+                    .defaults(crate::shortcuts::Base::Adobe)
+                    .iter()
+                    .map(|&s| s.to_owned())
+                    .collect(),
+            )
+        })
+        .collect();
+    drv.app.shortcuts.mouse = crate::mouse_shortcuts::MouseBindings::compile(&bindings).unwrap();
+    drv.app.tab_mut().zoom = Some(4.0);
+    drv.step();
+    let rect = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect;
+    let start = rect.min + vec2(32.0, 48.0);
+    let moved = start + vec2(40.0, 0.0);
+    drv.run(
+        egui::Modifiers::NONE,
+        vec![
+            egui::Event::PointerMoved(start),
+            egui::Event::PointerButton {
+                pos: start,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    drv.run(
+        egui::Modifiers::NONE,
+        vec![egui::Event::PointerMoved(moved)],
+    );
+    // Advance one frame so `place_canvas` applies `tab.zoom` and `scroll_to` from the drag.
+    drv.step();
+    let z1 = drv.app.tab().display_zoom;
+    let s1 = drv.app.tab().view.offset;
+    for _ in 0..4 {
+        drv.step();
+    }
+    assert!((drv.app.tab().display_zoom - z1).abs() < 1e-4);
+    assert!((drv.app.tab().view.offset - s1).length() < 0.1);
+    drv.run(
+        egui::Modifiers::NONE,
+        vec![egui::Event::PointerButton {
+            pos: moved,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    Ok(())
+}
+
+#[test]
+fn canvas_corner_under_dock_does_not_start_canvas_resize() -> io::Result<()> {
+    let mut drv = TestDriver::with_screen(Document::new(96, 48)?, 640.0, 480.0);
+    drv.app.tab_mut().zoom = Some(4.0);
+    for _ in 0..3 {
+        drv.step();
+    }
+    let rect = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect;
+    let dock_rect = drv
+        .app
+        .dock
+        .silhouette
+        .expect("dock silhouette must be laid out");
+    let corner = rect.right_bottom();
+    assert!(
+        drv.app.dock.contains(corner),
+        "corner {corner:?} not in dock {:?}",
+        dock_rect.content
+    );
+    drv.run(
+        egui::Modifiers::CTRL,
+        vec![egui::Event::PointerMoved(corner)],
+    );
+    for _ in 0..2 {
+        for pressed in [true, false] {
+            drv.run(
+                egui::Modifiers::CTRL,
+                vec![egui::Event::PointerButton {
+                    pos: corner,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::CTRL,
+                }],
+            );
+        }
+    }
+    assert!(!drv.app.has_active_session());
+    Ok(())
+}

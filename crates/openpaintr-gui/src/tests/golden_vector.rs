@@ -283,7 +283,8 @@ const SHAPE_GOLDEN: &[(&str, u64)] = &[
     ("Analytical/Starburst", 0xa66ce1b8c5337e42),
     ("Analytical/CurlyBrace", 0x1ea3f79504a17980),
     ("Analytical/Freeform", 0x91d2e4515a0155ca),
-    ("Analytical/patterns", 0xdcaa4281e7e59837),
+    // Updated for Overwrite weight denominator fix.
+    ("Analytical/patterns", 0x0a4f8194cecb83df),
     ("Ssaa4x4/Rectangle", 0x0b207e69c8b0aff5),
     ("Ssaa4x4/RoundedRect", 0x91ffd1b4a87b3440),
     ("Ssaa4x4/Ellipse", 0x3009c49fce50b579),
@@ -323,7 +324,7 @@ const SHAPE_GOLDEN: &[(&str, u64)] = &[
     ("Ssaa4x4/Starburst", 0x7eefa102b92b9638),
     ("Ssaa4x4/CurlyBrace", 0x663958d83b0797ba),
     ("Ssaa4x4/Freeform", 0x4a5965bfe55b7e44),
-    ("Ssaa4x4/patterns", 0x204d526d4a2d7f80),
+    ("Ssaa4x4/patterns", 0x3fd84c421505977b),
 ];
 
 const LINE_GOLDEN: &[(&str, u64)] = &[
@@ -332,11 +333,12 @@ const LINE_GOLDEN: &[(&str, u64)] = &[
     ("Analytical/Dot", 0xa2e40cb6c7d6c4e7),
     ("Analytical/DashDot", 0xb5f78096f98d4d9d),
     ("Analytical/DashDotDot", 0x03f68da59bf882d1),
-    ("Ssaa4x4/Solid", 0x0fb8a24b13250638),
-    ("Ssaa4x4/Dash", 0x11eb60d75247a448),
-    ("Ssaa4x4/Dot", 0x3e484ace97ad86f1),
-    ("Ssaa4x4/DashDot", 0x3ed264e0493143d1),
-    ("Ssaa4x4/DashDotDot", 0x0056bb5350802888),
+    // Ssaa4x4 hashes updated for 1x arrow-cap geometry scaling before 4x SSAA rasterization.
+    ("Ssaa4x4/Solid", 0x6923b91d62adc105),
+    ("Ssaa4x4/Dash", 0x8d3bd82162353488),
+    ("Ssaa4x4/Dot", 0xaef323d3b132eb35),
+    ("Ssaa4x4/DashDot", 0x5b96230603aa9f0c),
+    ("Ssaa4x4/DashDotDot", 0x6a26220dedb1e965),
 ];
 
 const LASSO_GOLDEN: &[(&str, u64)] = &[

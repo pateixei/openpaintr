@@ -1,8 +1,15 @@
 # Configuration for `cargo deny check`, run by .github/workflows/ci.yml.
 
 [graph]
-# Only the platforms OpenPaintR builds for.
-targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+# Platforms OpenPaintR builds for (Linux, macOS preview builds, and Windows).
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+]
 all-features = true
 
 [advisories]
@@ -23,6 +30,8 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    # Boost Software License 1.0 (transitive Windows clipboard crates `clipboard-win`/`error-code`; no binary attribution notice required).
+    "BSL-1.0",
     "ISC",
     "MIT",
     "OFL-1.1",

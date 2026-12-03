@@ -92,7 +92,8 @@ impl<'a> Tiff<'a> {
     /// The entries of the directory at `at` whose values lie within the block,
     /// and the offset of the directory that follows, zero if none.
     pub fn directory(&self, at: usize) -> Option<(Vec<Entry>, usize)> {
-        let count = usize::from(self.u16(at)?).min(MAX_ENTRIES);
+        let raw_count = usize::from(self.u16(at)?);
+        let count = raw_count.min(MAX_ENTRIES);
         let mut entries = Vec::with_capacity(count);
         for index in 0..count {
             let at = at.checked_add(2 + 12 * index)?;
@@ -100,6 +101,9 @@ impl<'a> Tiff<'a> {
                 break;
             }
             let (tag, kind, count) = (self.u16(at)?, self.u16(at + 2)?, self.u32(at + 4)?);
+            if count == 0 {
+                continue;
+            }
             let Some(length) = size_of(kind).checked_mul(count as usize) else {
                 continue;
             };
@@ -124,12 +128,18 @@ impl<'a> Tiff<'a> {
                 length,
             });
         }
-        let following = self.u32(at.checked_add(2 + 12 * count)?).unwrap_or(0);
+        let following = at
+            .checked_add(2 + 12 * raw_count)
+            .and_then(|offset| self.u32(offset))
+            .unwrap_or(0);
         Some((entries, following as usize))
     }
 
     /// The value of an entry holding one number.
     pub fn number(&self, entry: &Entry) -> Option<u32> {
+        if entry.count == 0 {
+            return None;
+        }
         match entry.kind {
             SHORT => self.u16(entry.value).map(u32::from),
             LONG | 13 => self.u32(entry.value),
@@ -139,6 +149,17 @@ impl<'a> Tiff<'a> {
 
     pub fn value(&self, entry: &Entry) -> &'a [u8] {
         &self.bytes[entry.value..entry.value + entry.length]
+    }
+
+    /// Byte range of the directory table at `at` (count, entries, next-IFD pointer).
+    pub fn directory_bounds(&self, at: usize) -> Option<std::ops::Range<usize>> {
+        let raw_count = usize::from(self.u16(at)?);
+        let end = at
+            .saturating_add(2)
+            .saturating_add(raw_count.saturating_mul(12))
+            .saturating_add(4)
+            .min(self.bytes.len());
+        Some(at..end)
     }
 }
 
@@ -273,5 +294,37 @@ impl Tree {
 pub fn align(block: &mut Vec<u8>) {
     if !block.len().is_multiple_of(2) {
         block.push(0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn directory_skips_and_number_rejects_zero_count_tags() {
+        // Little-endian TIFF header pointing to IFD at offset 8, with 1 entry whose count is 0.
+        let mut bytes = b"II*\0\x08\0\0\0".to_vec();
+        bytes.extend_from_slice(&1u16.to_le_bytes()); // 1 entry
+        bytes.extend_from_slice(&EXIF_DIRECTORY.to_le_bytes()); // tag
+        bytes.extend_from_slice(&LONG.to_le_bytes()); // kind = LONG
+        bytes.extend_from_slice(&0u32.to_le_bytes()); // count = 0
+        bytes.extend_from_slice(&0u32.to_le_bytes()); // inline value
+        bytes.extend_from_slice(&0u32.to_le_bytes()); // next IFD = 0
+
+        let tiff = Tiff::new(&bytes).expect("tiff");
+        let (entries, following) = tiff.directory(8).expect("directory");
+        assert!(entries.is_empty());
+        assert_eq!(following, 0);
+
+        let fake_zero = Entry {
+            tag: 274,
+            kind: SHORT,
+            count: 0,
+            at: 10,
+            value: 18,
+            length: 0,
+        };
+        assert_eq!(tiff.number(&fake_zero), None);
     }
 }

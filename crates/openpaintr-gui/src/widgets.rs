@@ -52,22 +52,16 @@ pub fn translated<T>(key: fn(T) -> &'static str) -> impl Fn(T) -> &'static str {
 }
 
 pub fn blend_mode_combo(ui: &mut egui::Ui, combo: egui::ComboBox, blend: &mut BlendMode) -> bool {
-    let previous = *blend;
-    combo
-        .selected_text(i18n::blend_name(*blend))
-        .show_ui(ui, |ui| {
-            for mode in BlendMode::CHOICES {
-                ui.selectable_value(blend, mode, i18n::blend_name(mode));
-            }
-        });
-    *blend != previous
+    enum_combo_box(ui, combo, blend, &BlendMode::CHOICES, i18n::blend_name)
 }
 
 pub fn opacity_slider(opacity: &mut u8) -> egui::Slider<'_> {
     egui::Slider::new(opacity, 0..=255)
         .custom_formatter(|value, _| format!("{:.0}%", value * 100.0 / 255.0))
         .custom_parser(|text| {
-            text.trim_end_matches('%')
+            text.trim()
+                .trim_end_matches('%')
+                .trim()
                 .parse::<f64>()
                 .ok()
                 .map(|value| value * 255.0 / 100.0)

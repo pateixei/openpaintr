@@ -15,7 +15,6 @@ pub struct Clipboard {
     local: Option<Image>,
     /// The state that the layer `local` was cut from in part has after the cut.
     local_cut: Option<u64>,
-    system_exported: bool,
     pub mask: Option<(Selection, Point)>,
 }
 
@@ -26,7 +25,6 @@ impl Clipboard {
             desktop: SystemClipboard::new(),
             local: None,
             local_cut: None,
-            system_exported: false,
             mask: None,
         }
     }
@@ -55,7 +53,7 @@ impl Clipboard {
     pub fn put(&mut self, image: Image) -> bool {
         self.desktop.supersede_selection();
         let system = self.system();
-        self.system_exported = system.is_some_and(|system| {
+        let exported = system.is_some_and(|system| {
             let Ok(bytes) = Pixel::to_rgba_bytes(&image.pixels) else {
                 return false;
             };
@@ -69,7 +67,7 @@ impl Clipboard {
         });
         self.local = Some(image);
         self.local_cut = None;
-        self.system_exported
+        exported
     }
 
     /// Records that the image just put was cut with partly covered pixels,
@@ -118,42 +116,37 @@ impl Clipboard {
         if let Some(image) = self.desktop.get_image()? {
             return Ok(Some(image));
         }
-        if self.system_exported || self.local.is_none() {
-            if self.system().is_none() {
-                return Ok(None);
-            }
-            let Self {
-                system: Some(system),
-                desktop,
-                ..
-            } = self
-            else {
-                return Ok(None);
-            };
-            let image = system.get_image();
-            if matches!(image, Err(arboard::Error::ContentNotAvailable))
-                && let Some(image) = desktop.image_from_files(system)?
-            {
-                return Ok(Some(image));
-            }
-            let image = image.map_err(io::Error::other)?;
-            let w = u32::try_from(image.width).map_err(io::Error::other)?;
-            let h = u32::try_from(image.height).map_err(io::Error::other)?;
-            if w == 0
-                || h == 0
-                || u64::from(w)
-                    .checked_mul(u64::from(h))
-                    .and_then(|size| size.checked_mul(4))
-                    != Some(image.bytes.len() as u64)
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    tr("clipboard-image-invalid"),
-                ));
-            }
-            openpaintr_core::check_image_dimensions(w, h, 1)?;
-            return Ok(Some(((w, h), Pixel::from_rgba_bytes(&image.bytes)?)));
+        if self.system().is_none() {
+            return Ok(None);
         }
-        Ok(None)
+        let Self {
+            system: Some(system),
+            desktop,
+            ..
+        } = self
+        else {
+            return Ok(None);
+        };
+        let image = system.get_image();
+        if matches!(image, Err(arboard::Error::ContentNotAvailable)) {
+            return desktop.image_from_files(system);
+        }
+        let image = image.map_err(io::Error::other)?;
+        let w = u32::try_from(image.width).map_err(io::Error::other)?;
+        let h = u32::try_from(image.height).map_err(io::Error::other)?;
+        if w == 0
+            || h == 0
+            || u64::from(w)
+                .checked_mul(u64::from(h))
+                .and_then(|size| size.checked_mul(4))
+                != Some(image.bytes.len() as u64)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                tr("clipboard-image-invalid"),
+            ));
+        }
+        openpaintr_core::check_image_dimensions(w, h, 1)?;
+        Ok(Some(((w, h), Pixel::from_rgba_bytes(&image.bytes)?)))
     }
 }

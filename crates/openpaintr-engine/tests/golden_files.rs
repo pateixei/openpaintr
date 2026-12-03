@@ -261,7 +261,7 @@ pdn-without-extension: project=true 37x23 dpi=(96.0, 96.0) Background:true:255:N
 text.png: Unsupported: Unsupported file format.\n\
 text.pdn: Unsupported: Unsupported file format.\n\
 empty.png: Unsupported: Unsupported file format.\n\
-cut.png: UnexpectedEof: unexpected end of file\n\
+cut.png: InvalidData: The PNG file is invalid, incomplete, or incompatible.\n\
 cut.pdn: InvalidData: The PDN file is invalid, incomplete, or incompatible.\n\
 missing.png: NotFound: No such file or directory (os error 2)\n\
 directory: IsADirectory: Is a directory (os error 21)\n\

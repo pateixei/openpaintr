@@ -243,7 +243,7 @@ demo taken: 1||error: taken: File exists (os error 17)\n\
 demo-png kept.png: 1||error: kept.png: File exists (os error 17)\n\
 png kept.png taken: 1||error: taken: File exists (os error 17)\n\
 png missing.png out.png: 1||error: missing.png: No such file or directory (os error 2)\n\
-png broken out.png: 1||error: broken: Invalid PNG signature.\n\
+png broken out.png: 1||error: broken: The PNG file is invalid, incomplete, or incompatible.\n\
 pdn missing.pdn out.png: 1||error: missing.pdn: No such file or directory (os error 2)\n\
 pdn broken out.png: 1||error: broken: The PDN file is invalid, incomplete, or incompatible.\n\
 pdn kept.png out.png: 1||error: kept.png: The PDN file is invalid, incomplete, or incompatible.\n\

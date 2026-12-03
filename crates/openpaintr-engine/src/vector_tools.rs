@@ -685,7 +685,10 @@ impl LineCurveSession {
     pub fn paints(&self, size: Point, aa_mode: AaMode) -> Vec<Paint<'_>> {
         let mut path = GfxPath::default();
         let scale = aa_mode.path_scale();
-        let s = |v: Vec2| (v.x * scale, v.y * scale);
+        if scale > 1.0 {
+            path.set_tolerance(0.2 / scale);
+        }
+        let s = |v: Vec2| (v.x, v.y);
         let [p0, p1, p2, p3] = self.points;
         let (ax, ay) = s(p0);
         path.move_f(ax, ay);
@@ -705,14 +708,21 @@ impl LineCurveSession {
                 seg(p1, p2, p3, p3, &mut path);
             }
         }
+        // Stroke in 1x canvas coordinates so arrow caps keep their true size under 4x4 SSAA.
         let style = stroke_style(
             self.params.thickness,
-            scale,
+            1.0,
             self.params.dash.code(),
             self.params.start_cap.code(),
             self.params.end_cap.code(),
         );
         dash_stroke(&mut path, &style);
+        if scale != 1.0 {
+            for pt in path.pts_mut() {
+                pt.0 *= scale;
+                pt.1 *= scale;
+            }
+        }
         vec![Paint {
             coverage: rasterize_path(&mut path, RULE_NONZERO, size, aa_mode),
             color: Box::new(|_| self.color),
@@ -1003,6 +1013,47 @@ mod tests {
             let rendered_shape = shape.render_preview(&base, size, None, mode);
             assert!(rendered_shape.iter().any(|p| p.0[3] > 0));
             assert!(rendered_shape.iter().any(|p| (1..255).contains(&p.0[3])));
+        }
+    }
+
+    #[test]
+    fn line_arrow_cap_size_matches_between_analytical_and_ssaa() {
+        let size = (48, 32);
+        let base = vec![Pixel::default(); (size.0 * size.1) as usize];
+        for thickness in [1, 2] {
+            let line = LineCurveSession::new(
+                vec2(8.0, 16.0),
+                vec2(32.0, 16.0),
+                Pixel([255, 0, 0, 255]),
+                LineCurveParams {
+                    kind: CurveKind::CubicBezier,
+                    thickness,
+                    dash: DashPreset::Solid,
+                    start_cap: LineCapStyle::Flat,
+                    end_cap: LineCapStyle::ArrowFilled,
+                    blend: StrokeBlend::Normal,
+                },
+            );
+            let span_of = |mode| {
+                let pixels = line.render_preview(&base, size, None, mode);
+                let mut min_y = size.1;
+                let mut max_y = 0;
+                for y in 0..size.1 {
+                    for x in 0..size.0 {
+                        if pixels[(y * size.0 + x) as usize].0[3] > 0 {
+                            min_y = min_y.min(y);
+                            max_y = max_y.max(y);
+                        }
+                    }
+                }
+                (min_y, max_y)
+            };
+            let (a0, a1) = span_of(AaMode::Analytical);
+            let (s0, s1) = span_of(AaMode::Ssaa4x4);
+            assert!(
+                a0.abs_diff(s0) <= 1 && a1.abs_diff(s1) <= 1,
+                "thickness {thickness} spans differ: Analytical=({a0}, {a1}) Ssaa=({s0}, {s1})"
+            );
         }
     }
 }

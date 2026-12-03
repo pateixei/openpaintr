@@ -62,16 +62,59 @@ impl GlobalSettings {
     }
 
     pub fn load_at(path: &Path) -> io::Result<Self> {
-        super::storage::read_json(path)
+        let value: serde_json::Value = super::storage::read_json(path)?;
+        let Some(map) = value.as_object() else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "settings root must be a JSON object",
+            ));
+        };
+        Ok(Self {
+            antialiasing: setting_field(map, "antialiasing"),
+            theme: setting_field(map, "theme"),
+            text_style: setting_field(map, "text_style"),
+            history_memory: setting_field(map, "history_memory"),
+            renderer: setting_field(map, "renderer"),
+            paste_resize: setting_field(map, "paste_resize"),
+        })
     }
 
     pub fn save_at(&self, path: &Path) -> io::Result<()> {
-        super::storage::write_json_atomic(path, self, super::storage::JsonWrite::PRETTY)
+        let mut map = match super::storage::read_json::<serde_json::Value>(path) {
+            Ok(serde_json::Value::Object(existing)) => existing,
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "settings root must be a JSON object",
+                ));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => serde_json::Map::new(),
+            Err(error) => return Err(error),
+        };
+        if let serde_json::Value::Object(current) =
+            serde_json::to_value(self).map_err(io::Error::other)?
+        {
+            map.extend(current);
+        }
+        super::storage::write_json_atomic(
+            path,
+            &serde_json::Value::Object(map),
+            super::storage::JsonWrite::PRETTY,
+        )
     }
 
     fn settings_path() -> io::Result<PathBuf> {
         super::storage::config_file("settings.json")
     }
+}
+
+fn setting_field<T: serde::de::DeserializeOwned + Default>(
+    map: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> T {
+    map.get(key)
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -132,6 +175,34 @@ mod tests {
                 paste_resize: PasteResizeBehavior::Ask,
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn load_at_falls_back_per_field_and_save_at_preserves_unknown_keys() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("settings.json");
+
+        std::fs::write(
+            &path,
+            br#"{"theme":"dark","antialiasing":"future-mode","extra_flag":42}"#,
+        )?;
+        let loaded = GlobalSettings::load_at(&path)?;
+        assert_eq!(loaded.theme, Theme::Dark);
+        assert_eq!(loaded.antialiasing, AaMode::Analytical);
+
+        loaded.save_at(&path)?;
+        let raw: serde_json::Value = super::super::storage::read_json(&path)?;
+        assert_eq!(raw["extra_flag"], 42);
+        assert_eq!(raw["theme"], "dark");
+
+        std::fs::write(&path, b"{not valid json")?;
+        assert!(loaded.save_at(&path).is_err());
+        assert_eq!(std::fs::read(&path)?, b"{not valid json");
+
+        std::fs::write(&path, b"[1, 2, 3]")?;
+        assert!(loaded.save_at(&path).is_err());
+        assert_eq!(std::fs::read(&path)?, b"[1, 2, 3]");
         Ok(())
     }
 }

@@ -347,13 +347,21 @@ impl MouseBindings {
             })
     }
 
-    pub fn is_gesture_down(&self, action: MouseAction, input: &egui::InputState) -> bool {
+    pub fn is_gesture_down_during_drag(
+        &self,
+        action: MouseAction,
+        drag_button: PointerButton,
+        input: &egui::InputState,
+    ) -> bool {
         let scope = action.scope();
         self.0.iter().any(|(&(registered, gesture), &act)| {
             registered == scope
                 && act == action
                 && match gesture.trigger {
-                    Trigger::Button(btn) | Trigger::Double(btn) => input.pointer.button_down(btn),
+                    Trigger::Button(btn) | Trigger::Double(btn) => {
+                        (btn != drag_button || gesture.held.is_some() || gesture.mods.any())
+                            && input.pointer.button_down(btn)
+                    }
                     Trigger::Wheel | Trigger::WheelX => false,
                 }
                 && gesture.held.is_none_or(|key| input.key_down(key))
@@ -361,12 +369,22 @@ impl MouseBindings {
         })
     }
 
-    pub fn click(
+    pub fn action_modifiers_down(&self, action: MouseAction, input: &egui::InputState) -> bool {
+        let scope = action.scope();
+        self.0.iter().any(|(&(registered, gesture), &act)| {
+            registered == scope
+                && act == action
+                && gesture.mods.matches(input.modifiers)
+                && gesture.held.is_none_or(|key| input.key_down(key))
+        })
+    }
+
+    pub fn click_with_button(
         &self,
         response: &egui::Response,
         scope: Scope,
         double: bool,
-    ) -> Option<MouseAction> {
+    ) -> Option<(PointerButton, MouseAction)> {
         let modifiers = response.ctx.input(|input| input.modifiers);
         BUTTONS.into_iter().find_map(|button| {
             let trigger = if double && response.double_clicked_by(button) {
@@ -377,7 +395,18 @@ impl MouseBindings {
                 return None;
             };
             self.at(&response.ctx, scope, trigger, modifiers)
+                .map(|action| (button, action))
         })
+    }
+
+    pub fn click(
+        &self,
+        response: &egui::Response,
+        scope: Scope,
+        double: bool,
+    ) -> Option<MouseAction> {
+        self.click_with_button(response, scope, double)
+            .map(|(_, action)| action)
     }
 
     pub fn at(

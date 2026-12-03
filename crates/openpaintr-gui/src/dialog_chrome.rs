@@ -23,6 +23,7 @@ pub(super) struct Chrome {
     id: egui::Id,
     name: &'static str,
     width: f32,
+    min_width: f32,
     theme: Theme,
 }
 
@@ -59,12 +60,23 @@ impl<'a> Button<'a> {
 impl Chrome {
     /// Starts the dialog `name`, at least `min_width` wide.
     pub fn new(ui: &mut egui::Ui, name: &'static str, min_width: f32) -> Self {
-        let id = egui::Id::new(name).with("chrome-width");
+        Self::with_width_salt(ui, name, (), min_width)
+    }
+
+    /// Starts the dialog `name` with an extra salt for remembering its width.
+    pub fn with_width_salt(
+        ui: &mut egui::Ui,
+        name: &'static str,
+        width_salt: impl std::hash::Hash,
+        min_width: f32,
+    ) -> Self {
+        let id = egui::Id::new(name).with("chrome-width").with(width_salt);
+        let max_width = (ui.ctx().content_rect().width() - 32.0).max(min_width);
         let width = ui
             .ctx()
             .data(|data| data.get_temp::<f32>(id))
             .unwrap_or(0.0)
-            .max(min_width);
+            .clamp(min_width, max_width);
         ui.set_min_width(width);
         ui.spacing_mut().item_spacing.y = 8.0;
         let theme = if ui.visuals().dark_mode {
@@ -76,6 +88,7 @@ impl Chrome {
             id,
             name,
             width,
+            min_width,
             theme,
         }
     }
@@ -172,7 +185,8 @@ impl Chrome {
 
     /// Records the dialog's width for the next frame.
     pub fn end(self, ui: &egui::Ui) {
-        let width = ui.min_rect().width();
+        let max_width = (ui.ctx().content_rect().width() - 32.0).max(self.min_width);
+        let width = ui.min_rect().width().clamp(self.min_width, max_width);
         ui.ctx().data_mut(|data| data.insert_temp(self.id, width));
     }
 }

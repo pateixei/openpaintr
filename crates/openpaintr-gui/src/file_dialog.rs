@@ -208,6 +208,9 @@ impl App {
         if cancel {
             // The dialog's answer, if it ever comes, finds nobody to hear it.
             self.file_dialog = None;
+            if let Some(close) = &mut self.pending_close {
+                close.waiting_save_dialog = false;
+            }
         }
     }
 }

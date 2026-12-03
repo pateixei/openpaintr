@@ -1,0 +1,211 @@
+use std::io;
+
+use openpaintr_core::{Document, LayerMeta, LayerProps, try_vec_with_capacity};
+
+use super::{Editor, blit_onto_blank, history::Edit};
+use crate::geometry;
+
+impl Editor {
+    pub fn set_layer_meta(&mut self, layer: usize, meta: LayerMeta) -> io::Result<()> {
+        self.finish_stroke();
+        self.document.set_layer_name(layer, meta.name)?;
+        self.document.set_layer_properties(
+            layer,
+            LayerProps {
+                visible: meta.visible,
+                opacity: meta.opacity,
+            },
+        )?;
+        self.document.set_layer_blend_mode(layer, meta.blend)?;
+        self.mark_full_refresh();
+        Ok(())
+    }
+
+    pub fn record_layer_meta(&mut self, layer: usize, before: LayerMeta, label: &'static str) {
+        self.finish_stroke();
+        let Some(after) = self.document.layer_meta(layer) else {
+            return;
+        };
+        if before != after {
+            self.record(Edit::LayerMetadata {
+                label,
+                layer,
+                before,
+                after,
+            });
+        }
+    }
+
+    pub fn add_layer(&mut self) -> io::Result<()> {
+        self.insert_blank_layer(self.document.layer_count())
+    }
+
+    pub fn insert_blank_layer(&mut self, index: usize) -> io::Result<()> {
+        self.finish_stroke();
+        let name = (self.names.numbered)(self.document.layer_count() + 1);
+        self.document.insert_blank_layer(index, name)?;
+        let prev_selected = self.selected;
+        self.record_inserted_layer("add-layer", index, prev_selected, self.selection.clone());
+        Ok(())
+    }
+
+    pub fn delete_layer(&mut self, index: usize) -> io::Result<()> {
+        self.finish_stroke();
+        let prev_selected = self.selected;
+        let removed = self.document.remove_layer(index)?;
+        self.selected = index.min(self.document.layer_count() - 1);
+        self.mark_full_refresh();
+        self.record(Edit::LayerRemoved {
+            label: "delete-layer",
+            index,
+            data: Some(removed),
+            prev_selected,
+        });
+        Ok(())
+    }
+
+    pub fn duplicate_layer(&mut self, index: usize) -> io::Result<()> {
+        self.finish_stroke();
+        let prev_selected = self.selected;
+        let target = self
+            .document
+            .duplicate_layer_with_name(index, |name| (self.names.copy)(name))?;
+        self.record_inserted_layer(
+            "duplicate-layer",
+            target,
+            prev_selected,
+            self.selection.clone(),
+        );
+        Ok(())
+    }
+
+    pub fn merge_layer_down(&mut self, index: usize) -> io::Result<()> {
+        self.finish_stroke();
+        let prev_selected = self.selected;
+        let (top, bottom_before) = self.document.merge_layer_down(index)?;
+        self.selected = index - 1;
+        self.mark_full_refresh();
+        self.record(Edit::LayerMergedDown {
+            top_index: index,
+            top: Some(top),
+            bottom_before: Some(bottom_before),
+            prev_selected,
+        });
+        Ok(())
+    }
+
+    pub fn move_layer(&mut self, from: usize, to: usize, label: &'static str) -> io::Result<()> {
+        if from == to {
+            return Ok(());
+        }
+        self.finish_stroke();
+        let prev_selected = self.selected;
+        self.document.move_layer(from, to)?;
+        self.selected = to;
+        self.mark_full_refresh();
+        self.record(Edit::LayerMoved {
+            label,
+            from,
+            to,
+            prev_selected,
+        });
+        Ok(())
+    }
+
+    pub fn import_document_layers(&mut self, imported: Document) -> io::Result<()> {
+        self.finish_stroke();
+        let cur = self.document.dimensions();
+        let imp = imported.dimensions();
+        let target_size = (cur.0.max(imp.0), cur.1.max(imp.1));
+        if imported.layer_count() == 1 && target_size == cur {
+            let mut data = imported.clone_layer_data(0)?;
+            if imp != cur {
+                data.pixels = blit_onto_blank(&data.pixels, imp, cur, (0, 0))?.into();
+            }
+            let index = self.document.layer_count();
+            let prev_selected = self.selected;
+            self.document.insert_layer_data(index, data)?;
+            self.record_inserted_layer(
+                "import-layer",
+                index,
+                prev_selected,
+                self.selection.clone(),
+            );
+            return Ok(());
+        }
+
+        let mut next = if target_size == cur {
+            self.document.snapshot()?
+        } else {
+            geometry::canvas_size(&self.document, target_size, (0, 0))?
+        };
+        for idx in 0..imported.layer_count() {
+            let mut data = imported.clone_layer_data(idx)?;
+            if imp != target_size {
+                data.pixels = blit_onto_blank(&data.pixels, imp, target_size, (0, 0))?.into();
+            }
+            next.insert_layer_data(next.layer_count(), data)?;
+        }
+        let target_layer = next.layer_count() - 1;
+        self.replace_geometry(next, target_layer, "import-layer")
+    }
+
+    pub fn select_first_layer(&mut self) {
+        self.selected = self.document.layer_count() - 1;
+    }
+
+    pub fn select_last_layer(&mut self) {
+        self.selected = 0;
+    }
+
+    pub fn select_prev_layer(&mut self) {
+        if self.selected + 1 < self.document.layer_count() {
+            self.selected += 1;
+        }
+    }
+
+    pub fn select_next_layer(&mut self) {
+        if self.selected > 0 {
+            self.selected -= 1;
+        }
+    }
+
+    pub fn set_properties(&mut self, layer: usize, properties: LayerProps) -> io::Result<()> {
+        self.finish_stroke();
+        self.document.set_layer_properties(layer, properties)?;
+        self.mark_full_refresh();
+        Ok(())
+    }
+
+    pub fn record_properties(&mut self, layer: usize, before: LayerProps) {
+        self.finish_stroke();
+        let Some(after) = self.document.layer_meta(layer) else {
+            return;
+        };
+        let prev = LayerMeta {
+            name: after.name.clone(),
+            visible: before.visible,
+            opacity: before.opacity,
+            blend: after.blend,
+        };
+        let label = if prev.visible != after.visible {
+            "visibility"
+        } else {
+            "opacity"
+        };
+        self.record_layer_meta(layer, prev, label);
+    }
+
+    pub fn orthogonal_layer(&mut self, operation: geometry::Orthogonal) -> io::Result<()> {
+        let size = self.document.dimensions();
+        let source = self.active_pixels()?;
+        let mut pixels = try_vec_with_capacity(source.len())?;
+        for y in 0..size.1 {
+            for x in 0..size.0 {
+                let (sx, sy) = operation.source(size, (x, y));
+                pixels.push(geometry::pixel(source, size, i64::from(sx), i64::from(sy)));
+            }
+        }
+        self.commit_buffer(pixels, None, operation.label_key())
+    }
+}

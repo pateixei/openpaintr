@@ -118,10 +118,13 @@ pub(crate) fn block(stored: &[u8]) -> Vec<u8> {
         {
             // The value, and the entry that holds or points to it.
             bytes = bytes.saturating_add(field.value.len() + 13);
+            if bytes > MAX_METADATA_BLOCK - 128 {
+                return Vec::new();
+            }
             fields[index].push(field);
         }
     }
-    if fields.iter().all(Vec::is_empty) || bytes > MAX_METADATA_BLOCK - 128 {
+    if fields.iter().all(Vec::is_empty) {
         return Vec::new();
     }
     let [main, camera, place, interop] = fields;
@@ -164,16 +167,26 @@ fn read(exif: &[u8]) -> Option<Tree> {
     Tree::read(tiff, tiff.first()?, &|_| false)
 }
 
-/// The number for the next item: the library numbers the items it adds after
-/// the largest number.
-fn next_number(stored: &[u8]) -> u32 {
+/// The tag numbers already used by EXIF items in `stored`.
+fn used_numbers(stored: &[u8]) -> BTreeSet<u32> {
     items(stored)
         .filter_map(|item| {
             let rest = item.name.strip_prefix(PREFIX)?;
             number(&rest[..rest.iter().position(|byte| !byte.is_ascii_digit())?])
         })
-        .max()
-        .map_or(0, |largest| largest.saturating_add(1))
+        .collect()
+}
+
+fn next_free_number(used: &mut BTreeSet<u32>, cursor: &mut u32) -> Option<u32> {
+    if used.len() > u32::MAX as usize {
+        return None;
+    }
+    while !used.insert(*cursor) {
+        *cursor = cursor.wrapping_add(1);
+    }
+    let chosen = *cursor;
+    *cursor = cursor.wrapping_add(1);
+    Some(chosen)
 }
 
 fn add_field(all: &mut Vec<u8>, index: u32, directory: u16, field: &Field) -> io::Result<()> {
@@ -201,14 +214,18 @@ pub(crate) fn add(all: &mut Vec<u8>, exif: &[u8]) -> io::Result<()> {
     let Some(tree) = read(exif).filter(|_| !held) else {
         return Ok(());
     };
-    let first = next_number(all);
+    let mut used = used_numbers(all);
+    let mut cursor = used.last().map_or(0, |largest| largest.wrapping_add(1));
     let mut fields = Vec::new();
     walk(&tree, 0, &mut |directory, field| {
         if !OF_THE_SOURCE.contains(&field.tag) {
             fields.push((directory, field));
         }
     });
-    for (index, (directory, field)) in (first..).zip(fields) {
+    for (directory, field) in fields {
+        let Some(index) = next_free_number(&mut used, &mut cursor) else {
+            break;
+        };
         add_field(all, index, directory, field)?;
     }
     Ok(())
@@ -264,7 +281,12 @@ pub(crate) fn set_packet(all: &mut Vec<u8>, tag: (u16, u16), value: &[u8]) -> io
         count: u32::try_from(value.len()).unwrap_or(u32::MAX),
         value: value.to_vec(),
     };
-    add_field(all, next_number(all), 0, &field)
+    let mut used = used_numbers(all);
+    let mut cursor = used.last().map_or(0, |largest| largest.wrapping_add(1));
+    let Some(index) = next_free_number(&mut used, &mut cursor) else {
+        return Ok(());
+    };
+    add_field(all, index, 0, &field)
 }
 
 /// Whether `stored` holds a field that `exif` does not, so that formats given
@@ -282,4 +304,32 @@ pub(crate) fn holds_more(stored: &[u8], exif: &[u8]) -> bool {
         Some(Item::Unread) => true,
         Some(Item::Ignored) | None => false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn next_free_number_wraps_past_u32_max_without_collision() -> io::Result<()> {
+        let mut stored = Vec::new();
+        push(
+            &mut stored,
+            "$exif.tag4294967295[0]",
+            b"<exif id=\"315\" len=\"1\" type=\"2\" value=\"QQ==\" />",
+        );
+        push(
+            &mut stored,
+            "$exif.tag0[0]",
+            b"<exif id=\"270\" len=\"1\" type=\"2\" value=\"Qg==\" />",
+        );
+
+        set_packet(&mut stored, XMP, b"<x:xmpmeta/>")?;
+        let names: Vec<_> = items(&stored)
+            .filter_map(|item| std::str::from_utf8(item.name).ok().map(str::to_owned))
+            .collect();
+        assert!(names.iter().any(|n| n == "$exif.tag1[0]"), "{names:?}");
+        assert_eq!(packet(&stored, XMP), b"<x:xmpmeta/>");
+        Ok(())
+    }
 }

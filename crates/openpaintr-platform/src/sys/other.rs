@@ -19,6 +19,12 @@ pub(crate) fn open_without_blocking(options: &mut OpenOptions) -> &mut OpenOptio
     options
 }
 
+pub(crate) fn system_locale() -> Option<String> {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|variable| std::env::var(variable).ok().filter(|name| !name.is_empty()))
+}
+
 #[cfg(any(test, feature = "testing"))]
 pub(crate) mod testing {
     use std::{io, path::Path};

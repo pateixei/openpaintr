@@ -45,7 +45,7 @@ static CATALOGS: LazyLock<Catalogs> = LazyLock::new(|| {
 });
 
 /// Largest translation file that is loaded.
-const CATALOG_LIMIT: u64 = 1024 * 1024;
+const CATALOG_LIMIT: u64 = super::storage::JSON_LIMIT;
 
 static VISUAL_LABELS: LazyLock<BTreeMap<&'static str, String>> = LazyLock::new(|| {
     CATALOGS
@@ -196,7 +196,6 @@ impl Locale {
         visual_label(name)
     }
 
-    #[cfg_attr(test, allow(dead_code))]
     pub fn prefers_simplified_chinese(self) -> bool {
         self.0 == "zh" || self.0.starts_with("zh-hans") || self.0 == "zh-cn"
     }
@@ -208,9 +207,7 @@ impl Locale {
         {
             return Self(code);
         }
-        ["LC_ALL", "LC_MESSAGES", "LANG"]
-            .iter()
-            .find_map(|variable| std::env::var(variable).ok().filter(|name| !name.is_empty()))
+        openpaintr_platform::system_locale()
             .map_or_else(Self::default, |name| Self(CATALOGS.system_code(&name)))
     }
 

@@ -85,7 +85,7 @@ impl App {
                     BrushSmallerFast => -5,
                     _ => 5,
                 };
-                if !self.adjust_stroke_size(delta) {
+                if self.adjust_stroke_size(delta) == super::canvas::SizeAdjust::NoTarget {
                     self.tool_settings.diameter = self
                         .tool_settings
                         .diameter
@@ -114,9 +114,17 @@ impl App {
             PasteImage => self.paste_new_document(ctx),
             CopyMask => self.copy_mask(),
             PasteMask => self.paste_mask(super::selection::Combine::Replace),
-            SelectAll => self.tab_mut().editor.select_all(),
-            Deselect => self.tab_mut().editor.set_selection(None, "deselect"),
-            Invert => self.tab_mut().editor.invert_selection(),
+            SelectAll => {
+                self.commit_active_session();
+                self.tab_mut().editor.select_all();
+            }
+            Deselect => {
+                self.tab_mut().editor.set_selection(None, "deselect");
+            }
+            Invert => {
+                self.commit_active_session();
+                self.tab_mut().editor.invert_selection();
+            }
             Fill | Erase => self.paint_selection(command == Erase),
             MovePixels | FreeTransform if self.tab().editor.selection.is_some() => {
                 self.start_transform(TransformTarget::Pixels)
@@ -151,8 +159,10 @@ impl App {
             }
             Crop => self.crop(ctx),
             Resize | CanvasSize => {
+                self.commit_active_session();
                 let original = self.tab().editor.document.dimensions();
                 self.size_dialog = Some(SizeDialog {
+                    tab: self.active_tab,
                     kind: if command == Resize {
                         SizeKind::Resize
                     } else {
@@ -224,6 +234,7 @@ impl App {
             GoTopLayer | GoUpLayer | GoDownLayer | GoBottomLayer | PanelGoTop | PanelGoUp
             | PanelGoDown | PanelGoBottom => {
                 self.finish_opacity();
+                self.commit_active_session();
                 let ed = &mut self.tab_mut().editor;
                 match command {
                     GoTopLayer | PanelGoTop => ed.select_first_layer(),

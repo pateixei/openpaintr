@@ -64,6 +64,11 @@ impl System {
     /// The paths of a list such as `PATH`, split by this system's separator
     /// (`:`, or `;` on Windows); empty entries are dropped.
     pub fn split_paths(self, list: &OsStr) -> Vec<PathBuf> {
+        if self == Self::CURRENT {
+            return std::env::split_paths(list)
+                .filter(|part| !part.as_os_str().is_empty())
+                .collect();
+        }
         let separator = match self {
             Self::Linux | Self::MacOs => ':',
             Self::Windows => ';',
@@ -204,6 +209,11 @@ pub fn new_file_permissions() -> Option<fs::Permissions> {
 /// a FIFO returns at once and the caller can check the file's type.
 pub fn open_without_blocking(options: &mut OpenOptions) -> &mut OpenOptions {
     sys::open_without_blocking(options)
+}
+
+/// The preferred system locale tag or POSIX locale identifier, if set.
+pub fn system_locale() -> Option<String> {
+    sys::system_locale()
 }
 
 #[cfg(test)]

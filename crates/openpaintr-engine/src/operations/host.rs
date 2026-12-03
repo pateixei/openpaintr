@@ -4,7 +4,10 @@
 
 use std::{
     io,
-    sync::{Mutex, PoisonError},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use openpaintr_core::{CancelToken, Document, Pixel, for_each_row_with, try_vec_filled};
@@ -165,6 +168,7 @@ pub fn prepare<'a>(
                 let coverage = selection.map(|_| coverage.as_slice());
                 partials.push(reduction.reduce_tile(&ctx, &params, &view, coverage)?);
             }
+            cancel.check()?;
             Some(reduction.finish(&ctx, &params, partials)?)
         }
     };
@@ -194,12 +198,16 @@ impl Prepared<'_> {
             return Ok(());
         };
         let width = self.ctx.size.0 as usize;
+        let abort = AtomicBool::new(false);
         let failure = Mutex::new(None);
         for_each_row_with(
             out,
             width * TILE as usize,
             || (Vec::new(), Vec::new()),
             |(input, result), band, rows| {
+                if abort.load(Ordering::Relaxed) {
+                    return;
+                }
                 let top = band as u32 * TILE;
                 let band_area = (
                     (area.0.0, area.0.1.max(top)),
@@ -209,10 +217,14 @@ impl Prepared<'_> {
                     return;
                 }
                 for (origin, size) in tiles(band_area) {
+                    if abort.load(Ordering::Relaxed) {
+                        return;
+                    }
                     let outcome = cancel.check().and_then(|()| {
                         self.render_tile(source, selection, origin, size, input, result, rows, top)
                     });
                     if let Err(error) = outcome {
+                        abort.store(true, Ordering::Relaxed);
                         failure
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
@@ -291,13 +303,24 @@ pub fn apply(
     selection: Option<&Selection>,
     cancel: &CancelToken,
 ) -> io::Result<Vec<Pixel>> {
+    apply_with_params(operation, ctx, params, source, selection, cancel).map(|(out, _)| out)
+}
+
+fn apply_with_params(
+    operation: &dyn Operation,
+    ctx: OperationContext,
+    params: &ParamBag,
+    source: &[Pixel],
+    selection: Option<&Selection>,
+    cancel: &CancelToken,
+) -> io::Result<(Vec<Pixel>, ParamBag)> {
     let prepared = prepare(operation, ctx, params, source, selection, cancel)?;
     let mut out = try_vec_filled(source.len(), Pixel::default())?;
     out.copy_from_slice(source);
     if let Some(area) = prepared.ctx.area() {
         prepared.render(source, selection, area, &mut out, cancel)?;
     }
-    Ok(out)
+    Ok((out, prepared.params))
 }
 
 /// Applies `operation` to the editor's active layer and selection as one
@@ -312,7 +335,7 @@ pub fn apply_to_editor(
     let ctx = OperationContext::for_editor(editor, primary, secondary, seed);
     let descriptor = operation.descriptor();
     let source = editor.active_pixels()?;
-    let after = apply(
+    let (after, validated) = apply_with_params(
         operation,
         ctx,
         params,
@@ -321,10 +344,12 @@ pub fn apply_to_editor(
         cancel,
     )?;
     let changed = editor.commit_layer_preview(after, descriptor.label_key)?;
-    Ok(changed.then(|| LastOperation {
-        id: descriptor.id.clone(),
-        params: params.clone(),
-    }))
+    Ok(
+        (changed && descriptor.supports_repeat).then(|| LastOperation {
+            id: descriptor.id.clone(),
+            params: validated,
+        }),
+    )
 }
 
 /// Applies `operation` to one layer of `document`, or to every layer, without
@@ -427,7 +452,7 @@ fn read_tile(
     input.clear();
     input
         .try_reserve((width * height) as usize)
-        .map_err(io::Error::other)?;
+        .map_err(|_| openpaintr_core::out_of_memory())?;
     let left = i64::from(origin.0) - halo;
     let top = i64::from(origin.1) - halo;
     if left >= 0

@@ -177,6 +177,9 @@ pub fn resize_edges(ctx: &egui::Context, fullscreen: bool) {
     let x = viewport.x_range();
     let y = viewport.y_range();
     let (edge, corner) = (4.0, 12.0);
+    if viewport.width() <= corner * 2.0 || viewport.height() <= corner * 2.0 {
+        return;
+    }
     let left = pos2(x.min + corner, y.min + corner);
     let right = pos2(x.max - corner, y.max - corner);
     for (direction, cursor, min, max) in [
@@ -195,26 +198,26 @@ pub fn resize_edges(ctx: &egui::Context, fullscreen: bool) {
         (
             ResizeDirection::West,
             CursorIcon::ResizeWest,
-            pos2(x.min, left.y),
+            pos2(x.min, y.min + edge),
             pos2(x.min + edge, right.y),
         ),
         (
             ResizeDirection::East,
             CursorIcon::ResizeEast,
-            pos2(x.max - edge, left.y),
+            pos2(x.max - edge, y.min + edge),
             pos2(x.max, right.y),
         ),
         (
             ResizeDirection::NorthWest,
             CursorIcon::ResizeNorthWest,
             viewport.min,
-            left,
+            pos2(left.x, y.min + edge),
         ),
         (
             ResizeDirection::NorthEast,
             CursorIcon::ResizeNorthEast,
             pos2(right.x, y.min),
-            pos2(x.max, left.y),
+            pos2(x.max, y.min + edge),
         ),
         (
             ResizeDirection::SouthWest,
@@ -230,13 +233,19 @@ pub fn resize_edges(ctx: &egui::Context, fullscreen: bool) {
         ),
     ] {
         let rect = Rect::from_min_max(min, max);
+        if !rect.is_positive() {
+            continue;
+        }
         let response = egui::Area::new(egui::Id::new(("window_resize", direction as u8)))
             .order(Order::Foreground)
             .fixed_pos(rect.min)
             .default_size(rect.size())
             .sense(Sense::drag())
             .fade_in(false)
-            .show(ctx, |ui| ui.set_min_size(rect.size()))
+            .show(ctx, |ui| {
+                ui.set_min_size(rect.size());
+                ui.set_max_size(rect.size());
+            })
             .response
             .on_hover_and_drag_cursor(cursor);
         if response.drag_started_by(PointerButton::Primary) {

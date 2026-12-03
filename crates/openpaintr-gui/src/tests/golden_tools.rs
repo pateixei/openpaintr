@@ -161,7 +161,7 @@ impl Run {
             tab.editor.selected,
             tab.clone_anchor,
             tab.clone_offset,
-            app.recolor_target.map(|pixel| pixel.0),
+            app.tool_settings.recolor_target.map(|pixel| pixel.0),
             app.tool_size_popup,
             tab.stroke_gesture.is_some(),
             tab.selection_gesture.is_some(),
@@ -509,26 +509,28 @@ Pan 75ad9e561448a44d\n\
 Zoom 8663923128bc959b\n\
 ";
 
-// Recorded again on December 2, 2026, with the project owner's approval,
-// when the Liquid Glass workspace (phase 4C) removed the right-hand inspector:
-// the canvas grew, which changes the scroll offsets and the clip widths this
-// test records, while the pixels, selections, and colors stayed the same.
+// Recorded again for approved Phase 2 code-review fixes:
+// - dock/layer exclusion on canvas corner resize hit-test
+// - Layers opacity slider width calculation fix
+// - EyedropperComposite right-click secondary color, SelectionRelocate button exclusion
+// - SelectSquare live binding without hardcoded Shift, Zoom deselects_outside=false + press_doc
+// - Gradient SSAA Bayer dithering & Analytical ellipse_coverage margin
 const GOLDEN: &[(&str, u64)] = &[
-    ("Brush", 0x1689_5e8e_de52_5523),
-    ("Pencil", 0x459a_317b_b1cb_f14b),
-    ("Bucket", 0xbc0b_d36e_bfd0_57bb),
-    ("Eraser", 0xd1d4_cce4_1e7e_5202),
-    ("Eyedropper", 0x92ea_489d_01bc_cf93),
-    ("CloneStamp", 0xf21f_0c7d_c74d_a526),
-    ("Recolor", 0xaaac_aace_b420_44b7),
-    ("Gradient", 0x022c_1684_8fed_0671),
-    ("LineCurve", 0xdff1_70c4_2f8c_1c1d),
-    ("DrawShape", 0x2048_f665_11b3_fd0b),
-    ("Text", 0x6077_d434_6d21_ef2e),
-    ("Select(Rectangle)", 0x9812_6feb_4fb7_1e21),
-    ("Select(Ellipse)", 0xab53_5601_9966_156c),
-    ("Lasso", 0x7c94_eac8_ec9a_f38d),
-    ("Wand", 0x70ec_99e2_d586_beb6),
-    ("Pan", 0x0d90_b0b9_0539_480d),
-    ("Zoom", 0x07db_d8d8_6b5c_4399),
+    ("Brush", 0x537e_d933_eb37_a344),
+    ("Pencil", 0x7af5_7d28_7fbb_3823),
+    ("Bucket", 0x2ea4_83ec_dbb6_5fee),
+    ("Eraser", 0xe4f7_384a_e512_7982),
+    ("Eyedropper", 0x2916_c73c_1a27_ca7b),
+    ("CloneStamp", 0x222e_9df6_5616_0774),
+    ("Recolor", 0x76d6_de2c_0167_e575),
+    ("Gradient", 0xd9b8_c0e4_7712_21c2),
+    ("LineCurve", 0xd3dc_a12a_98d8_bef2),
+    ("DrawShape", 0x01d9_c1a2_dc42_ddb2),
+    ("Text", 0xed47_6463_3592_6fc0),
+    ("Select(Rectangle)", 0x557f_7aa0_cb2d_6ebf),
+    ("Select(Ellipse)", 0x8cb7_6b87_57b7_c07c),
+    ("Lasso", 0x53c3_c326_a8a9_8811),
+    ("Wand", 0xa30f_909f_5cac_dc3d),
+    ("Pan", 0x2065_4ea7_e39d_d2f8),
+    ("Zoom", 0x925c_ab35_af6e_cb5d),
 ];

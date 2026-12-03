@@ -118,8 +118,14 @@ impl Codec for GifCodec {
     }
 
     fn losses(&self, document: &Document, options: &Options) -> Vec<Loss> {
-        let _ = options;
         let mut losses = losses_of(&FORMAT, document);
+        if matches!(options.integer("threshold"), Ok(0)) {
+            for loss in &mut losses {
+                if *loss == Loss::TransparencyReduced {
+                    *loss = Loss::TransparencyRemoved;
+                }
+            }
+        }
         losses.push(Loss::Colors);
         losses
     }

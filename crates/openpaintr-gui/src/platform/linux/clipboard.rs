@@ -1,12 +1,12 @@
 use std::{
     collections::BTreeMap,
-    io::{self, Cursor, Read},
+    io::{self, BufRead, BufReader, Read},
     os::{fd::AsFd, unix::net::UnixStream},
     sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use openpaintr_core::{Pixel, decode_png_rgba};
+use openpaintr_core::{Pixel, decode_png_rgba_stream};
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle,
     backend::Backend,
@@ -109,21 +109,28 @@ impl Clipboard {
         };
 
         if formats.png.load(Ordering::Relaxed) {
-            let bytes = self.receive(offer, PNG, MAX_IMAGE_BYTES)?;
-            if !bytes.is_empty() {
-                let decoded = decode_png_rgba(Cursor::new(&bytes)).map_err(|error| {
-                    // Core errors, such as the size limit, already have a translation.
-                    if error.kind() == io::ErrorKind::OutOfMemory
-                        || error
-                            .get_ref()
-                            .is_some_and(|source| source.is::<openpaintr_core::Diagnostic>())
-                    {
-                        error
-                    } else {
-                        io::Error::new(io::ErrorKind::InvalidData, tr("clipboard-image-invalid"))
+            let mut reader = BufReader::new(self.open_receive(offer, PNG)?);
+            let peeked = match reader.fill_buf() {
+                Ok(buf) => !buf.is_empty(),
+                Err(_) if formats.uri_list.load(Ordering::Relaxed) => false,
+                Err(error) => return Err(error),
+            };
+            if peeked {
+                match decode_png_rgba_stream(reader, MAX_IMAGE_BYTES) {
+                    Ok(decoded) => {
+                        return Ok(Some(((decoded.width, decoded.height), decoded.pixels)));
                     }
-                })?;
-                return Ok(Some(((decoded.width, decoded.height), decoded.pixels)));
+                    Err(error)
+                        if formats.uri_list.load(Ordering::Relaxed)
+                            && matches!(
+                                error.kind(),
+                                io::ErrorKind::TimedOut
+                                    | io::ErrorKind::BrokenPipe
+                                    | io::ErrorKind::ConnectionReset
+                                    | io::ErrorKind::ConnectionAborted
+                            ) => {}
+                    Err(error) => return Err(map_png_stream_error(error)),
+                }
             }
         }
         if formats.uri_list.load(Ordering::Relaxed) {
@@ -133,18 +140,29 @@ impl Clipboard {
         Ok(None)
     }
 
+    fn open_receive(
+        &self,
+        offer: &wl_data_offer::WlDataOffer,
+        mime: &str,
+    ) -> io::Result<DeadlineReader> {
+        let (reader, writer) = UnixStream::pair()?;
+        let deadline = Instant::now() + Duration::from_secs(4);
+        offer.receive(mime.to_owned(), writer.as_fd());
+        self.queue.flush().map_err(io::Error::other)?;
+        drop(writer);
+        Ok(DeadlineReader {
+            stream: reader,
+            deadline,
+        })
+    }
+
     fn receive(
         &self,
         offer: &wl_data_offer::WlDataOffer,
         mime: &str,
         limit: u64,
     ) -> io::Result<Vec<u8>> {
-        let (reader, writer) = UnixStream::pair()?;
-        reader.set_read_timeout(Some(Duration::from_secs(4)))?;
-        offer.receive(mime.to_owned(), writer.as_fd());
-        self.queue.flush().map_err(io::Error::other)?;
-        drop(writer);
-
+        let reader = self.open_receive(offer, mime)?;
         let mut bytes = Vec::new();
         reader.take(limit + 1).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > limit {
@@ -152,6 +170,41 @@ impl Clipboard {
         }
         Ok(bytes)
     }
+}
+
+struct DeadlineReader {
+    stream: UnixStream,
+    deadline: Instant,
+}
+
+impl Read for DeadlineReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "clipboard receive timed out",
+            ));
+        }
+        self.stream.set_read_timeout(Some(remaining))?;
+        self.stream.read(buf)
+    }
+}
+
+fn map_png_stream_error(error: io::Error) -> io::Error {
+    if error.kind() == io::ErrorKind::OutOfMemory {
+        return error;
+    }
+    if let Some(diagnostic) = error
+        .get_ref()
+        .and_then(|source| source.downcast_ref::<openpaintr_core::Diagnostic>())
+    {
+        if diagnostic.key() == "error.file-too-large" {
+            return io::Error::other(tr("clipboard-image-too-large"));
+        }
+        return error;
+    }
+    io::Error::new(io::ErrorKind::InvalidData, tr("clipboard-image-invalid"))
 }
 
 impl Drop for Clipboard {

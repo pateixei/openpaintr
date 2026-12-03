@@ -13,10 +13,17 @@ use super::canvas::overlays::paint_selection_overlay;
 use super::canvas::viewport::Placement;
 use super::mouse_shortcuts::MouseAction;
 use super::tools::{CanvasPointerEvent, ToolContext, ToolOutcome};
-use super::view::{RULER_GAP, RULER_HEIGHT, RULER_WIDTH};
+use super::view::{RULER_GAP, RULER_HEIGHT, RULER_WIDTH, ruler_rects};
 use super::{App, MAX_BRUSH_DIAMETER, MAX_OUTLINE_THICKNESS, Tool, tools};
 use eframe::egui;
 use eframe::egui::{Color32, Rect, Vec2, vec2};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SizeAdjust {
+    NoTarget,
+    AtLimit,
+    Adjusted,
+}
 
 impl App {
     pub(crate) fn stroke_size_target(&mut self) -> Option<(&mut u32, u32)> {
@@ -37,21 +44,21 @@ impl App {
         })
     }
 
-    pub(crate) fn adjust_stroke_size(&mut self, delta: i32) -> bool {
+    pub(crate) fn adjust_stroke_size(&mut self, delta: i32) -> SizeAdjust {
         let active_session = self.has_active_session();
         let Some((size, max)) = self.stroke_size_target() else {
-            return false;
+            return SizeAdjust::NoTarget;
         };
         let next = size.saturating_add_signed(delta).clamp(1, max);
         if *size == next {
-            return false;
+            return SizeAdjust::AtLimit;
         }
         *size = next;
         if active_session {
             self.tab_mut().editor.mark_full_refresh();
             self.tool_settings.shape_thickness = next;
         }
-        true
+        SizeAdjust::Adjusted
     }
 
     pub(crate) fn paint_stroke_size_cursor(
@@ -99,7 +106,14 @@ impl App {
         let mut tool = tools::controller(self.tool);
         let mut corner_hovered = false;
         let mut suppress_corner_click = false;
-        if !modal_open {
+        if modal_open {
+            let tab = self.tab_mut();
+            tab.zoom_drag = None;
+            tab.stroke_gesture = None;
+            tab.selection_gesture = None;
+            tab.selection_path.clear();
+            tab.editor.finish_stroke();
+        } else {
             if self.transform_session(ui, &surface)
                 || self.canvas_resize(ui, &surface)
                 || self.drawing_session(ui, &surface)
@@ -107,27 +121,39 @@ impl App {
                 return;
             }
             let corner = corner_zone(surface.rect);
-            corner_hovered = ui.input(|input| {
-                input.modifiers.ctrl
-                    && input
-                        .pointer
-                        .hover_pos()
-                        .is_some_and(|p| corner.contains(p))
+            let ruler_area = surface
+                .rulers
+                .then(|| ruler_rects(surface.rect, ui.clip_rect()));
+            let corner_mods = ui.input(|input| {
+                self.shortcuts
+                    .mouse
+                    .action_modifiers_down(MouseAction::CanvasCornerResize, input)
             });
+            let corner_hit = |pos: egui::Pos2| {
+                corner.contains(pos)
+                    && !self.dock.contains(pos)
+                    && ui.ctx().layer_id_at(pos) == Some(surface.response.layer_id)
+                    && ruler_area.is_none_or(|(h, v)| !h.contains(pos) && !v.contains(pos))
+            };
+            corner_hovered = corner_mods
+                && ui
+                    .input(|input| input.pointer.hover_pos())
+                    .is_some_and(corner_hit);
+            suppress_corner_click = corner_mods
+                && ui
+                    .ctx()
+                    .input(|input| input.pointer.interact_pos())
+                    .is_some_and(corner_hit);
             if self.start_canvas_resize(ui, &surface) {
                 return;
             }
-            suppress_corner_click = ui.ctx().input(|input| {
-                input.modifiers.ctrl
-                    && input
-                        .pointer
-                        .interact_pos()
-                        .is_some_and(|p| corner.contains(p))
-            });
             if corner_hovered {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeNwSe);
             }
-            if self.deselect_outside_click(ui, &surface, tool.deselects_outside())
+            let deselects = tool.deselects_outside()
+                && !(self.tool == Tool::Wand
+                    && self.tool_settings.selection_combine != super::selection::Combine::Replace);
+            if self.deselect_outside_click(ui, &surface, deselects)
                 || self.pan_canvas(ui, &surface, tool.pans())
                 || self.temporary_zoom(ui, &surface, &placement.layout)
             {
@@ -147,7 +173,6 @@ impl App {
             response: &surface.response,
             layout: &placement.layout,
             viewport: surface.viewport,
-            rect: surface.rect,
             zoom: surface.zoom,
             size: surface.size,
             painter: &surface.painter,

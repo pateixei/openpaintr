@@ -155,6 +155,19 @@ fn unpack(mut packed: &[u8]) -> Option<Vec<Block>> {
     Some(blocks)
 }
 
+fn filter_items(stored: &[u8], mut keep: impl FnMut(&Item) -> bool) -> Vec<u8> {
+    let mut others = Vec::new();
+    let mut end = 0;
+    for item in items(stored) {
+        end = item.whole.end;
+        if keep(&item) {
+            others.extend_from_slice(&stored[item.whole]);
+        }
+    }
+    others.extend_from_slice(&stored[end..]);
+    others
+}
+
 /// The items of a layer without the one naming its blend mode, and whether it
 /// named Merge.
 pub(crate) fn take_blend(stored: Vec<u8>) -> (Vec<u8>, bool) {
@@ -162,15 +175,7 @@ pub(crate) fn take_blend(stored: Vec<u8>) -> (Vec<u8>, bool) {
     if !items(&stored).any(|item| named(&item)) {
         return (stored, false);
     }
-    let mut others = Vec::new();
-    let mut end = 0;
-    for item in items(&stored) {
-        end = item.whole.end;
-        if !named(&item) {
-            others.extend_from_slice(&stored[item.whole]);
-        }
-    }
-    others.extend_from_slice(&stored[end..]);
+    let others = filter_items(&stored, |item| !named(item));
     (others, true)
 }
 
@@ -192,15 +197,7 @@ pub(crate) fn take_cut_edge(stored: Vec<u8>) -> (Vec<u8>, CutEdge) {
     let Some(found) = items(&stored).find_map(|item| said(&item)) else {
         return (stored, CutEdge::No);
     };
-    let mut others = Vec::new();
-    let mut end = 0;
-    for item in items(&stored) {
-        end = item.whole.end;
-        if said(&item).is_none() {
-            others.extend_from_slice(&stored[item.whole]);
-        }
-    }
-    others.extend_from_slice(&stored[end..]);
+    let others = filter_items(&stored, |item| said(item).is_none());
     (others, found)
 }
 
@@ -257,15 +254,18 @@ fn take_own(stored: Vec<u8>, metadata: Metadata) -> (Vec<u8>, Metadata, bool) {
     let mut others = Vec::new();
     let mut source = false;
     let mut end = 0;
+    let block_b64_limit = crate::MAX_METADATA_BLOCK.div_ceil(3) * 4;
+    let blocks_b64_limit = (crate::MAX_METADATA_BYTES + MAX_BLOCKS * 16).div_ceil(3) * 4;
     for item in items(&stored) {
         end = item.whole.end;
-        let decoded = || from_base64(item.value);
+        let decoded =
+            |limit: usize| (item.value.len() <= limit).then(|| from_base64(item.value))?;
         let read = match std::str::from_utf8(item.name) {
-            Ok(EXIF) => decoded().map(|value| found.exif = value),
-            Ok(XMP) => decoded().map(|value| found.xmp = value),
-            Ok(IPTC) => decoded().map(|value| found.iptc = value),
-            Ok(PHOTOSHOP) => decoded().map(|value| found.photoshop = value),
-            Ok(BLOCKS) => decoded()
+            Ok(EXIF) => decoded(block_b64_limit).map(|value| found.exif = value),
+            Ok(XMP) => decoded(block_b64_limit).map(|value| found.xmp = value),
+            Ok(IPTC) => decoded(block_b64_limit).map(|value| found.iptc = value),
+            Ok(PHOTOSHOP) => decoded(block_b64_limit).map(|value| found.photoshop = value),
+            Ok(BLOCKS) => decoded(blocks_b64_limit)
                 .and_then(|value| unpack(&value))
                 .map(|blocks| found.blocks = blocks),
             Ok(PICTURE) if item.value == SOURCE => {

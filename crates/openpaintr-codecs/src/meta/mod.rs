@@ -97,35 +97,25 @@ pub(crate) fn saved_exif(document: &Document, limit: usize) -> io::Result<Vec<u8
         return Ok(block);
     }
     // As large as the old one.
-    let side = jpeg::dimensions(&block[at..at + length])
+    let mut side = jpeg::dimensions(&block[at..at + length])
         .map_or(160, |(width, height)| width.max(height))
         .clamp(16, 512);
-    let scaled = Scaled::new(document, side)?;
-    // The best quality that fits where the old one was, or else one at the end.
-    let mut images = Vec::new();
-    for quality in [85, 70, 55, 40] {
-        let image = scaled.jpeg(quality)?;
-        let fits = image.len() <= length;
-        images.push(image);
-        if fits {
+    loop {
+        let scaled = Scaled::new(document, side)?;
+        for quality in [85, 70, 55, 40] {
+            let image = scaled.jpeg(quality)?;
+            if (image.len() <= length || image.len() <= limit)
+                && let Some(replaced) = exif::replace_thumbnail(&block, &image, scaled.size, limit)
+            {
+                return Ok(replaced);
+            }
+        }
+        if side <= 16 {
             break;
         }
+        side = (side / 2).max(16);
     }
-    let last = images.len() - 1;
-    let in_place = images[last].len() <= length;
-    let order: Vec<usize> = if in_place {
-        vec![last]
-    } else {
-        (0..=last).collect()
-    };
-    for index in order {
-        if let Some(replaced) =
-            exif::replace_thumbnail(&block, &images[index], scaled.size, limit.max(block.len()))
-        {
-            return Ok(replaced);
-        }
-    }
-    Ok(block)
+    Ok(exif::clear_thumbnail(&block))
 }
 
 /// The XMP packet to save, with the orientation it may state made normal.

@@ -1,7 +1,7 @@
 //! How documents are read from files, encoded, and written.
 
 use std::{
-    fs::File,
+    fs,
     io::{self, BufReader, BufWriter, Write},
     path::Path,
     sync::Arc,
@@ -10,7 +10,9 @@ use std::{
 use openpaintr_codecs::{
     CancelToken, Codec, Job, Loss, Options, Registry, invalid_option, unsupported_format,
 };
-use openpaintr_core::Document;
+use openpaintr_core::{Diagnostic, Document};
+
+use super::engine_messages::NOT_A_REGULAR_FILE;
 
 pub fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension()
@@ -36,7 +38,16 @@ pub fn read_document(registry: &Registry, path: &Path) -> io::Result<Opened> {
 
 /// [`read_document`] under the limits and cancellation of `job`.
 pub fn read_document_with(registry: &Registry, path: &Path, job: &Job) -> io::Result<Opened> {
-    let mut file = BufReader::new(File::open(path)?);
+    let file =
+        openpaintr_platform::open_without_blocking(fs::OpenOptions::new().read(true)).open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() && !metadata.is_dir() {
+        return Err(Diagnostic::io(
+            io::ErrorKind::InvalidInput,
+            NOT_A_REGULAR_FILE,
+        ));
+    }
+    let mut file = BufReader::new(file);
     let extension = path.extension().and_then(|extension| extension.to_str());
     let (codec, decoded) = registry.decode(&mut file, extension, job)?;
     Ok(Opened {
@@ -98,6 +109,24 @@ impl SaveFormat {
 /// all. Only its owner may read it.
 pub fn atomic_write_bytes(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
     write_through(tempfile::Builder::new(), path, bytes, replace)
+}
+
+/// Writes a user image or document file atomically, preserving existing
+/// permissions when replacing or applying the user's default file permissions.
+pub fn atomic_write_user_file(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
+    let mut builder = tempfile::Builder::new();
+    let permissions = match fs::symlink_metadata(path) {
+        Ok(meta) if replace => Some(meta.permissions()),
+        Ok(_) => return Err(io::Error::from(io::ErrorKind::AlreadyExists)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            openpaintr_platform::new_file_permissions()
+        }
+        Err(error) => return Err(error),
+    };
+    if let Some(permissions) = permissions {
+        builder.permissions(permissions);
+    }
+    write_through(builder, path, bytes, replace)
 }
 
 fn write_through(

@@ -134,8 +134,14 @@ pub(crate) fn build_gfx_path(
         let (wx, wy) = affine.forward(local);
         (wx as f32 * scale, wy as f32 * scale)
     };
-    let rx = (corner_radius / w).clamp(0.0, 0.48);
-    let ry = (corner_radius / h).clamp(0.0, 0.48);
+    let (rx, ry) = if !corner_radius.is_finite() || corner_radius <= 0.05 {
+        (0.0, 0.0)
+    } else {
+        (
+            (corner_radius / w).clamp(0.0, 0.48),
+            (corner_radius / h).clamp(0.0, 0.48),
+        )
+    };
     let mut sink = GfxPathSink(&mut path);
     trace_shape_geometry(kind, (rx, ry), &tx, &mut sink);
     path
@@ -261,7 +267,7 @@ fn trace_shape_geometry<S: PathSink>(
         ),
         ShapeKind::RoundedRect => {
             let (rx, ry) = rounded_radii;
-            if rx <= 0.005 || ry <= 0.005 {
+            if rx <= 0.0 || ry <= 0.0 {
                 poly(
                     &[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
                     true,

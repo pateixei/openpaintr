@@ -21,6 +21,7 @@ messages! {
     INVALID_MASK_SIZE = "invalid-mask-size" => "Invalid mask size";
     INVALID_PREVIEW_SIZE = "invalid-preview-size" => "Invalid preview size";
     MISSING_ACTIVE_LAYER = "missing-active-layer" => "No active layer";
+    NOT_A_REGULAR_FILE = "error.not-a-regular-file" => "The path is not a regular file.";
     RESERVED_OPERATION_ID = "operation-reserved-id" => "This identifier is reserved for OpenPaintR's own operations";
 }
 

@@ -9,6 +9,7 @@ pub mod levels;
 pub mod native;
 pub mod registry;
 pub mod schema;
+pub mod session;
 
 pub use host::{
     BorderMode, LastOperation, OperationContext, Prepared, RenderPlan, TILE, TileView, apply,
@@ -19,3 +20,4 @@ pub use registry::{
     OperationId, OperationKind, OperationProvider, Origin, Reduction, Registry,
 };
 pub use schema::{ControlKind, ControlSpec, ParamBag, ParamValue, Text, UiNode, UiSchema};
+pub use session::OperationSession;

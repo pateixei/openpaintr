@@ -353,3 +353,19 @@ fn animations_open_their_first_image_and_say_so() -> io::Result<()> {
     assert_eq!(read(&*gif, &fixture("gif/static.gif")?)?.losses, []);
     Ok(())
 }
+
+#[test]
+fn gif_reports_transparency_removed_when_threshold_is_zero() -> io::Result<()> {
+    let gif = codec("openpaintr.gif");
+    let document = sample()?;
+    assert_eq!(
+        losses(&*gif, &document, &[("threshold", "0")]),
+        [
+            Loss::LayersMerged,
+            Loss::TransparencyRemoved,
+            Loss::Resolution,
+            Loss::Colors,
+        ]
+    );
+    Ok(())
+}

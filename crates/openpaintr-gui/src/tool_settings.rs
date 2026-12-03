@@ -25,6 +25,7 @@ pub(super) struct ToolSettings {
     pub(super) bucket_composite: bool,
     pub(super) eyedropper_composite: bool,
     pub(super) eyedropper_stay: bool,
+    pub(super) recolor_target: Option<openpaintr_core::Pixel>,
     // Per-tool options. `stroke_blend`, `fill_pattern` and `shape_thickness`
     // are shared between tools and stay the source of truth for those fields:
     // read these through `*_params()` so the shared values are applied.
@@ -54,6 +55,7 @@ impl Default for ToolSettings {
             bucket_composite: false,
             eyedropper_composite: false,
             eyedropper_stay: true,
+            recolor_target: None,
             gradient: GradientParams::default(),
             line_curve: LineCurveParams::default(),
             shape: ShapeParams::default(),

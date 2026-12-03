@@ -1,6 +1,6 @@
 //! What is lost between a file and a document, in either direction.
 
-use openpaintr_core::{Document, Message, Metadata};
+use openpaintr_core::{Document, Message, Metadata, Resolution};
 
 use crate::{Alpha, Blocks, Format, MetadataKinds};
 
@@ -121,9 +121,6 @@ impl Loss {
     }
 }
 
-/// The resolution of a document that was given none.
-const DEFAULT_DPI: (f64, f64) = (96.0, 96.0);
-
 /// What the capabilities of `format` say a save of `document` would not keep.
 pub fn losses_of(format: &Format, document: &Document) -> Vec<Loss> {
     let capabilities = format.capabilities;
@@ -141,7 +138,7 @@ pub fn losses_of(format: &Format, document: &Document) -> Vec<Loss> {
         ),
         (capabilities.lossy, Loss::Lossy),
         (
-            !capabilities.metadata.resolution && document.resolution_dpi() != DEFAULT_DPI,
+            !capabilities.metadata.resolution && metadata.resolution != Resolution::default(),
             Loss::Resolution,
         ),
         (

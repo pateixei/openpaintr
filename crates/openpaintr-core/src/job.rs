@@ -102,18 +102,60 @@ impl ReadLimits {
 
     /// Checks the length of a seekable input, and leaves it where it was.
     pub(crate) fn check_length(&self, input: &mut impl io::Seek) -> io::Result<()> {
-        if self.max_bytes == u64::MAX {
-            return Ok(());
-        }
+        let limit = self.max_bytes.min(MAX_FILE_BYTES);
         let start = input.stream_position()?;
         let end = input.seek(io::SeekFrom::End(0))?;
         input.seek(io::SeekFrom::Start(start))?;
-        if end.saturating_sub(start) > self.max_bytes {
+        if end.saturating_sub(start) > limit {
             return Err(Diagnostic::io(
                 io::ErrorKind::InvalidData,
                 msg::FILE_TOO_LARGE,
             ));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct FakeSeek {
+        pos: u64,
+        len: u64,
+    }
+
+    impl io::Seek for FakeSeek {
+        fn seek(&mut self, style: io::SeekFrom) -> io::Result<u64> {
+            self.pos = match style {
+                io::SeekFrom::Start(n) => n,
+                io::SeekFrom::End(n) => self.len.saturating_add_signed(n),
+                io::SeekFrom::Current(n) => self.pos.saturating_add_signed(n),
+            };
+            Ok(self.pos)
+        }
+    }
+
+    #[test]
+    fn check_length_enforces_max_file_bytes_even_when_limit_is_u64_max() {
+        let limits = ReadLimits::default();
+        assert_eq!(limits.max_bytes, u64::MAX);
+        let mut ok_stream = FakeSeek {
+            pos: 0,
+            len: MAX_FILE_BYTES,
+        };
+        assert!(limits.check_length(&mut ok_stream).is_ok());
+
+        let mut oversize = FakeSeek {
+            pos: 0,
+            len: MAX_FILE_BYTES + 1,
+        };
+        let err = limits.check_length(&mut oversize).expect_err("oversize");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        let diag = err
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<Diagnostic>())
+            .expect("diagnostic");
+        assert_eq!(diag.key(), "error.file-too-large");
     }
 }

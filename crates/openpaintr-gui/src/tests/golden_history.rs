@@ -349,11 +349,12 @@ fn random_edit_sequences_undo_and_redo_exactly() -> io::Result<()> {
         }
         assert_eq!(editor.undo_len() + 1, states.len(), "seed {seed}");
     }
-    if trace.0 != 0xd023_ae98_a02d_0b9a {
+    // Updated for apply_u8 transparent pixel semantics, empty cut no-op skip, feather, transformed_mask AA, and Overwrite weight denominator.
+    if trace.0 != 0xd721_77dd_7c2d_b938 {
         println!("{}", steps.join("\n"));
     }
     assert_eq!(
-        trace.0, 0xd023_ae98_a02d_0b9a,
+        trace.0, 0xd721_77dd_7c2d_b938,
         "behavior changed; actual: {:#018x}",
         trace.0
     );
@@ -403,8 +404,9 @@ fn clone_stamp_results_are_identical() -> io::Result<()> {
             }
         }
     }
+    // Updated for soft_radial_coverage center symmetry and Overwrite weight denominator.
     assert_eq!(
-        hash.0, 0xdd77_77a2_4215_ff2d,
+        hash.0, 0x5ef2_efed_4c1f_3354,
         "behavior changed; actual: {:#018x}",
         hash.0
     );

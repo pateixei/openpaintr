@@ -23,7 +23,7 @@
     }
   },
   "$defs": {
-    "combinações": {
+    "bindings": {
       "type": "array",
       "items": {
         "type": "string",
@@ -46,623 +46,623 @@
           "type": "object",
           "properties": {
             "tool.brush": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.pencil": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.bucket": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.eraser": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.eyedropper": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.clone_stamp": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.recolor": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.gradient": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.line_curve": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.shape": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.text": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.rectangle_select": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.lasso": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.ellipse_select": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.magic_wand": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.pan": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.zoom": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.temporary_pan": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.brush_smaller": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.brush_larger": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.brush_smaller_fast": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "tool.brush_larger_fast": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "file.new": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "file.open": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "file.save": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "file.save_as": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "file.export_png": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "file.close": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "file.close_all": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "file.exit": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "view.next_document": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "view.prev_document": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "edit.undo": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "edit.redo": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "edit.cut": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "edit.copy": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "edit.copy_composite": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "edit.paste": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "edit.paste_layer": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "edit.paste_image": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.copy_mask": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.paste_mask": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.all": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.clear": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.invert": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.fill": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.erase": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.move_pixels": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.move_mask": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "view.zoom_in": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "view.zoom_out": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "view.fit": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "view.fit_selection": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "view.actual_size": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "view.pixel_grid": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "view.rulers": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "view.fullscreen": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "image.crop": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "image.resize": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "image.canvas_size": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "image.flip_horizontal": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "image.flip_vertical": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "image.rotate_clockwise": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "image.rotate_counterclockwise": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "image.rotate_half": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "image.flatten": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.add": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.delete": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_insert": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_delete": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_go_up": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_go_down": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_go_top": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_go_bottom": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_move_up": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_move_down": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_move_top": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_move_bottom": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_toggle_visibility": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_properties": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_rename": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_menu": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.panel_release": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.focus_panel": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "view.tools_panel": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "view.history_panel": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.rename": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.duplicate": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.merge_down": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.import_file": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.properties": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.move_top": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.move_up": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.move_down": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.move_bottom": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.go_top": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.go_up": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.go_down": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.go_bottom": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.toggle_visibility": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.flip_horizontal": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.flip_vertical": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.rotate_half": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.rotate_zoom": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "edit.free_transform": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "color.swap": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "color.reset": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "settings.preferences": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "settings.shortcuts": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "help.about": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "canvas.pan": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "canvas.scroll_vertical": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "canvas.scroll_horizontal": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "canvas.wheel_zoom": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "canvas.wheel_stroke_size": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "canvas.temp_zoom_in": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "canvas.temp_zoom_out": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "hand.pan": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "zoom.in": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "zoom.out": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "hand.double_fit": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "zoom.double_actual": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "brush.primary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "bucket.primary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "brush.secondary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "bucket.secondary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "brush.options": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "brush.sample_color": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "pencil.primary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "pencil.secondary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "bucket.global_primary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "bucket.global_secondary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "eraser.erase": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "eraser.options": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "eyedropper.primary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "eyedropper.secondary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "eyedropper.composite": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "clone.paint": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "clone.set_anchor": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "recolor.primary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "recolor.secondary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "recolor.sample": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "gradient.primary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "gradient.secondary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "line.primary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "line.secondary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "shape.primary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "shape.secondary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "text.place": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "zoom.marquee": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "zoom.scrubby": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.create": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.relocate": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.constrain": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.add": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.subtract": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.xor": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "selection.intersect": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "wand.sample": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "wand.add": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "wand.subtract": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "wand.xor": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "wand.intersect": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "wand.global": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "wand.global_add": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "wand.global_subtract": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "wand.global_xor": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "wand.global_intersect": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "colors.primary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "colors.secondary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "colors.hue_only": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "colors.saturation_only": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "colors.snap_hue": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "colors.snap_hue_only": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "colors.ribbon_primary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "colors.ribbon_secondary": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "transform.move": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "transform.move_copy": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "transform.scale": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "transform.scale_proportional": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "transform.scale_centered": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "transform.scale_centered_proportional": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "transform.rotate": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "transform.rotate_snap": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "transform.rotate_copy": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.mouse_properties": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.mouse_menu": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.mouse_rename": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.mouse_move_up": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.mouse_move_top": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.mouse_move_down": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "layer.mouse_move_bottom": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "canvas.corner_resize": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "effects.repeat": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "adjustments.auto_level": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "adjustments.black_and_white": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "adjustments.brightness_contrast": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "adjustments.exposure": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "adjustments.hue_saturation": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "adjustments.invert_alpha": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "adjustments.invert_colors": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "adjustments.levels": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "adjustments.posterize": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "adjustments.sepia": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             },
             "adjustments.temperature_tint": {
-              "$ref": "#/$defs/combinações"
+              "$ref": "#/$defs/bindings"
             }
           },
           "additionalProperties": {
-            "$ref": "#/$defs/combinações"
+            "$ref": "#/$defs/bindings"
           }
         }
       }

@@ -36,15 +36,18 @@ impl ToolController for Eyedropper {
         let response = event.response;
         let document_point = |position| event.document_point(position);
         if let Some(point) = response.interact_pointer_pos().and_then(document_point)
-            && let Some(action) = app
-                .shortcuts
-                .mouse
-                .click(response, Scope::Eyedropper, false)
+            && let Some((button, action)) =
+                app.shortcuts
+                    .mouse
+                    .click_with_button(response, Scope::Eyedropper, false)
         {
             let sample_comp = app.tool_settings.eyedropper_composite
                 || action == MouseAction::EyedropperComposite;
             let px = app.tab().editor.sample_pixel(point, sample_comp);
-            if action == MouseAction::EyedropperSecondary {
+            if action == MouseAction::EyedropperSecondary
+                || (action == MouseAction::EyedropperComposite
+                    && button == egui::PointerButton::Secondary)
+            {
                 app.palette.set_secondary(px);
             } else {
                 app.palette.set_primary(px);

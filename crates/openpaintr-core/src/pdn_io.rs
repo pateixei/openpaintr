@@ -9,15 +9,13 @@ use img_core::{ERR_LIMIT, ERR_NOMEM, ERR_UNSUPPORTED, ImgDec, Surface};
 use img_pdn::{DocRef, LayerRef};
 
 use crate::{
-    BlendMode, CancelToken, CutEdge, Document, Layer, LayerData, MAX_PIXELS, Metadata, Pixel,
-    ReadLimits, Resolution, ResolutionUnit, check_layer_pixel_limit, diagnostic::msg, pdn_metadata,
-    try_vec_with_capacity,
+    BlendMode, CancelToken, CutEdge, Document, Layer, LayerData, MAX_FILE_BYTES, MAX_PIXELS,
+    Metadata, Pixel, ReadLimits, Resolution, ResolutionUnit, check_layer_pixel_limit,
+    diagnostic::msg, is_valid_layer_name, pdn_metadata, try_vec_with_capacity,
 };
 
 // Satisfy JFLib's platform linker without using its application entry point.
 rt::test_main!();
-
-const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 impl Document {
     pub fn read_pdn(input: impl Read) -> io::Result<Self> {
@@ -36,7 +34,10 @@ impl Document {
         let pixels = limits.max_pixels.clamp(1, MAX_PIXELS);
         let options = ImgDec {
             maxpx: pixels,
-            maxmem: MAX_PIXELS * 4,
+            maxmem: pixels
+                .saturating_mul(8)
+                .saturating_add(128 * 1024)
+                .min(MAX_PIXELS * 4),
             cancel: Some(cancel.flag()),
             ..ImgDec::default()
         };
@@ -88,7 +89,7 @@ impl Document {
             msg::PDN_LAYER_LIMIT,
         )?;
         let row_bytes = document.width as usize * 4;
-        for layer in source.layers {
+        for (layer_index, layer) in source.layers.into_iter().enumerate() {
             let surface = layer.sf;
             let stride = usize::try_from(surface.stride).unwrap_or_default();
             if surface.w as u32 != document.width
@@ -101,7 +102,13 @@ impl Document {
                     msg::PDN_LAYER_SIZE,
                 ));
             }
-            let name = layer.name.strip_suffix(&[0]).unwrap_or(&layer.name);
+            let raw = String::from_utf8_lossy(&layer.name);
+            let sanitized: String = raw.chars().filter(|&ch| ch != '\0').collect();
+            let name = if is_valid_layer_name(&sanitized) {
+                sanitized
+            } else {
+                format!("Layer {}", layer_index + 1)
+            };
             let mut pixels = try_vec_with_capacity(pixel_count as usize)?;
             for row in surface
                 .px
@@ -116,7 +123,7 @@ impl Document {
             let (layer_items, cut_edge) = pdn_metadata::take_cut_edge(layer_items);
             let stored = BlendMode::from_pdn_id(layer.blend).unwrap_or_default();
             document.layers.push(Layer::new(LayerData {
-                name: String::from_utf8_lossy(name).into_owned(),
+                name,
                 visible: layer.visible != 0,
                 opacity: layer.opacity,
                 // The decoder reads modes it does not know as Normal.

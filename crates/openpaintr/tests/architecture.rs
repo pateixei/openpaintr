@@ -99,7 +99,7 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "openpaintr",
-        internal: &["openpaintr-cli", "openpaintr-core", "openpaintr-gui"],
+        internal: &["openpaintr-cli", "openpaintr-gui"],
         external: Some(&[]),
         headless: false,
     },
@@ -285,6 +285,75 @@ fn rust_files(directory: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
+fn strip_test_modules(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut kept = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let trimmed = lines[i].trim();
+        if trimmed == "#[cfg(test)]" {
+            let mut j = i + 1;
+            while j < lines.len() {
+                let next = lines[j].trim();
+                if next.is_empty() || next.starts_with("//") || next.starts_with("#[") {
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            if j < lines.len() && is_mod_declaration(lines[j].trim()) {
+                if lines[j].trim().ends_with(';') {
+                    i = j + 1;
+                    continue;
+                }
+                // Skip inline test module block to its matching brace.
+                let mut depth = 0_i32;
+                let mut opened = false;
+                let mut k = j;
+                while k < lines.len() {
+                    for ch in lines[k].chars() {
+                        match ch {
+                            '{' => {
+                                depth += 1;
+                                opened = true;
+                            }
+                            '}' => depth -= 1,
+                            _ => {}
+                        }
+                    }
+                    k += 1;
+                    if opened && depth <= 0 {
+                        break;
+                    }
+                }
+                i = k;
+                continue;
+            }
+        }
+        kept.push(lines[i]);
+        i += 1;
+    }
+    kept.join("\n")
+}
+
+fn is_mod_declaration(line: &str) -> bool {
+    if line.starts_with("mod ") {
+        return true;
+    }
+    if let Some(after_pub) = line.strip_prefix("pub") {
+        let rest = after_pub.trim_start();
+        if rest.starts_with("mod ") {
+            return true;
+        }
+        if let Some(inner) = rest.strip_prefix('(')
+            && let Some((_, after_paren)) = inner.split_once(')')
+        {
+            return after_paren.trim_start().starts_with("mod ");
+        }
+    }
+    false
+}
+
 /// The shipped code of every crate: each source file, named from `crates/`,
 /// without its test module.
 fn sources() -> io::Result<Vec<(String, String)>> {
@@ -296,14 +365,10 @@ fn sources() -> io::Result<Vec<(String, String)>> {
     files
         .into_iter()
         .map(|path| {
-            let text = fs::read_to_string(&path)?;
-            let shipped = text
-                .split("#[cfg(test)]\nmod ")
-                .next()
-                .unwrap_or_default()
-                .to_owned();
+            let text = fs::read_to_string(&path)?.replace("\r\n", "\n");
+            let shipped = strip_test_modules(&text);
             let name = path.strip_prefix(&crates).unwrap_or(&path);
-            Ok((name.to_string_lossy().into_owned(), shipped))
+            Ok((name.to_string_lossy().replace('\\', "/"), shipped))
         })
         .collect()
 }
@@ -324,7 +389,10 @@ fn files_are_written_in_one_place_per_crate() -> io::Result<()> {
     let found = offenders(
         &[
             "File::create",
+            "File::options",
             "fs::write(",
+            "fs::copy(",
+            "fs::hard_link(",
             "OpenOptions",
             "NamedTempFile",
             "tempfile::",
@@ -361,11 +429,20 @@ fn pixel_math_is_the_same_on_every_system() -> io::Result<()> {
         })
         .collect();
     // `emath`'s vectors call the same functions inside.
-    calls.extend([".length()", ".normalized()", "::angled(", ".angle()"].map(String::from));
+    calls.extend(
+        [
+            ".length()",
+            ".normalized()",
+            ".distance(",
+            "::angled(",
+            "::from_angle(",
+            ".angle()",
+        ]
+        .map(String::from),
+    );
     let calls: Vec<&str> = calls.iter().map(String::as_str).collect();
     let found: Vec<String> = offenders(&calls, &[])?
         .into_iter()
-        .map(|name| name.replace('\\', "/"))
         .filter(|name| {
             name != "openpaintr-core/src/math.rs"
                 && [
@@ -405,16 +482,37 @@ fn unsafe_code_stays_out() -> io::Result<()> {
             "{} must use the workspace lints",
             rule.name
         );
-        let library = directory.join("src/lib.rs");
-        let main = directory.join("src/main.rs");
-        let crate_root = fs::read_to_string(if library.exists() { library } else { main })?;
-        // Only the interface needs an exception, for the Wayland clipboard.
         let level = if rule.name == "openpaintr-gui" {
             "#![deny(unsafe_code)]"
         } else {
             "#![forbid(unsafe_code)]"
         };
-        assert!(crate_root.contains(level), "{} needs {level}", rule.name);
+        let mut roots = Vec::new();
+        for rel in ["src/lib.rs", "src/main.rs"] {
+            let path = directory.join(rel);
+            if path.exists() {
+                roots.push(path);
+            }
+        }
+        let bin_dir = directory.join("src/bin");
+        if bin_dir.is_dir() {
+            for entry in fs::read_dir(bin_dir)? {
+                let path = entry?.path();
+                if path.extension().is_some_and(|ext| ext == "rs") {
+                    roots.push(path);
+                }
+            }
+        }
+        assert!(!roots.is_empty(), "{} has no crate root", rule.name);
+        for root_path in roots {
+            let text = fs::read_to_string(&root_path)?;
+            assert!(
+                text.contains(level),
+                "{} ({}) needs {level}",
+                rule.name,
+                root_path.display()
+            );
+        }
     }
     // The attribute that permits a block of unsafe code.
     let found = offenders(
@@ -461,6 +559,9 @@ fn system_specific(line: &str) -> Option<&'static str> {
         "\"/dev/",
         "\"/etc/",
         "\"/usr/",
+        "\"LC_ALL\"",
+        "\"LC_MESSAGES\"",
+        "\"LANG\"",
         "XDG_",
         "APPDATA",
         "USERPROFILE",

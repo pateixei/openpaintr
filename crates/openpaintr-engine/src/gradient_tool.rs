@@ -1,16 +1,24 @@
+use std::io;
+
 use emath::{Vec2, vec2};
 use gfx::gradient::{
-    GF_ALPHA_MODE, GF_DITHER, GR_NONE, GR_REFLECT, GR_WRAP, GT_CONICAL, GT_DIAMOND, GT_LINEAR,
-    GT_LINEAR_REFLECTED, GT_RADIAL, GT_SPIRAL_CCW, GT_SPIRAL_CW, Grad, grad_alpha_span, grad_span,
+    GR_NONE, GR_REFLECT, GR_WRAP, GT_CONICAL, GT_DIAMOND, GT_LINEAR, GT_LINEAR_REFLECTED,
+    GT_RADIAL, GT_SPIRAL_CCW, GT_SPIRAL_CW, Grad, grad_t_span,
 };
-use openpaintr_core::math;
-use openpaintr_core::{Pixel, for_each_row_with};
+use openpaintr_core::{Pixel, for_each_row_with, math};
 
 use super::{
     drag::HandleDrag,
-    selection::{Point, Selection},
+    paint,
+    selection::{Bounds, Point, Selection},
     tolerance::{self, StrokeBlend},
 };
+
+/// 14-bit Bayer threshold matrix matching `jflib-gfx`, indexed by canvas `(x & 3, y & 3)`.
+const BAYER: [u32; 16] = [
+    512, 8704, 2560, 10752, 12800, 4608, 14848, 6656, 3584, 11776, 1536, 9728, 15872, 7680, 13824,
+    5632,
+];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GradientShape {
@@ -177,20 +185,40 @@ impl GradientSession {
         size: Point,
         selection: Option<&Selection>,
     ) -> Vec<Pixel> {
-        let w = size.0 as usize;
-        let mut out = base_layer.to_vec();
-        let ((x0, y0), (x1, y1)) = match selection {
+        if size.0 == 0 || size.1 == 0 {
+            return base_layer.to_vec();
+        }
+        self.render_region(base_layer, size, selection, paint::whole(size))
+            .unwrap_or_else(|_| base_layer.to_vec())
+    }
+
+    pub fn render_region(
+        &self,
+        base_layer: &[Pixel],
+        size: Point,
+        selection: Option<&Selection>,
+        region: Bounds,
+    ) -> io::Result<Vec<Pixel>> {
+        let mut out = paint::crop(base_layer, size, region)?;
+        if size.0 == 0 || size.1 == 0 {
+            return Ok(out);
+        }
+        let active = match selection {
             Some(sel) => match sel.bounds(size) {
-                Some(bounds) => bounds,
-                None => return out,
+                Some(bounds) => (
+                    (bounds.0.0.max(region.0.0), bounds.0.1.max(region.0.1)),
+                    (bounds.1.0.min(region.1.0), bounds.1.1.min(region.1.1)),
+                ),
+                None => return Ok(out),
             },
-            None => {
-                if size.0 == 0 || size.1 == 0 {
-                    return out;
-                }
-                ((0, 0), (size.0 - 1, size.1 - 1))
-            }
+            None => region,
         };
+        if active.0.0 > active.1.0 || active.0.1 > active.1.1 {
+            return Ok(out);
+        }
+        let w = size.0 as usize;
+        let reg_w = (region.1.0 - region.0.0 + 1) as usize;
+        let ((x0, y0), (x1, y1)) = active;
         let (x0, x1) = (x0 as usize, x1 as usize);
         let (y0, y1) = (y0 as usize, y1 as usize);
         let span_w = x1 - x0 + 1;
@@ -199,15 +227,11 @@ impl GradientSession {
         } else {
             (self.primary, self.secondary)
         };
-        let mut flags = if self.params.dither { GF_DITHER } else { 0 };
-        if self.params.channel_mode == GradientChannelMode::Transparency {
-            flags |= GF_ALPHA_MODE;
-        }
-        // Evaluate at 4x4 SSAA coordinates so rotated/conical/spiral ramps stay anti-aliased.
+        // Evaluate `t` at 4x4 SSAA coordinates and apply Bayer dithering afterwards in canvas space.
         let grad = Grad {
             typ: self.params.shape.code(),
             repeat: self.params.repeat.code(),
-            flags,
+            flags: 0,
             col_a: col_a.to_argb_u32(),
             col_b: col_b.to_argb_u32(),
             sx: f64::from(self.start.x) * 4.0,
@@ -215,96 +239,94 @@ impl GradientSession {
             ex: f64::from(self.end.x) * 4.0,
             ey: f64::from(self.end.y) * 4.0,
         };
-        // Each row is computed on its own, with scratch buffers sized to the active span.
+        let [ra, ga, ba, aa] = col_a.0.map(u64::from);
+        let [rb, gb, bb, ab] = col_b.0.map(u64::from);
         let is_colors = self.params.channel_mode == GradientChannelMode::Colors;
         let scratch = || {
             (
-                if is_colors {
-                    vec![0u8; span_w * 4 * 4]
-                } else {
-                    Vec::new()
-                },
-                if is_colors {
-                    Vec::new()
-                } else {
-                    vec![0u8; span_w * 4]
-                },
-                vec![[0u32; 4]; span_w],
+                vec![0i32; span_w * 4],
+                vec![[0u64; 4]; span_w],
+                vec![0u64; span_w],
             )
         };
         let start_gx = (x0 as i32) * 4;
         for_each_row_with(
             &mut out,
-            w,
+            reg_w,
             scratch,
-            |(sub_row, alpha_row, acc_rgba), y, row| {
+            |(t_row, acc_rgba, acc_t), ry, row| {
+                let y = region.0.1 as usize + ry;
                 if y < y0 || y > y1 {
                     return;
                 }
-                acc_rgba.fill([0; 4]);
+                if is_colors {
+                    acc_rgba.fill([0; 4]);
+                } else {
+                    acc_t.fill(0);
+                }
                 for sy in 0..4 {
                     let gy = (y as i32) * 4 + sy;
-                    match self.params.channel_mode {
-                        GradientChannelMode::Colors => {
-                            grad_span(sub_row, start_gx, gy, &grad);
-                            for (i, acc) in acc_rgba.iter_mut().enumerate() {
-                                for sx in 0..4 {
-                                    let off = (i * 4 + sx) * 4;
-                                    // gfx uses BGRA in little-endian memory (FMT_ARGB)
-                                    let Pixel([r, g, b, a]) = Pixel::from_bgra(
-                                        sub_row[off..off + 4].try_into().expect("4 bytes"),
-                                    );
-                                    let a32 = u32::from(a);
-                                    acc[0] += u32::from(r) * a32;
-                                    acc[1] += u32::from(g) * a32;
-                                    acc[2] += u32::from(b) * a32;
-                                    acc[3] += a32;
-                                }
+                    grad_t_span(t_row, start_gx, gy, &grad);
+                    if is_colors {
+                        for (i, acc) in acc_rgba.iter_mut().enumerate() {
+                            for sx in 0..4 {
+                                let t =
+                                    u64::try_from(t_row[i * 4 + sx].clamp(0, 16_384)).unwrap_or(0);
+                                let it = 16_384 - t;
+                                let a14 = it * aa + t * ab;
+                                acc[0] += (it * ra + t * rb) * a14;
+                                acc[1] += (it * ga + t * gb) * a14;
+                                acc[2] += (it * ba + t * bb) * a14;
+                                acc[3] += a14;
                             }
                         }
-                        GradientChannelMode::Transparency => {
-                            grad_alpha_span(alpha_row, start_gx, gy, &grad);
-                            for (i, acc) in acc_rgba.iter_mut().enumerate() {
-                                for sx in 0..4 {
-                                    acc[3] += u32::from(alpha_row[i * 4 + sx]);
-                                }
+                    } else {
+                        for (i, acc) in acc_t.iter_mut().enumerate() {
+                            for sx in 0..4 {
+                                *acc +=
+                                    u64::try_from(t_row[i * 4 + sx].clamp(0, 16_384)).unwrap_or(0);
                             }
                         }
                     }
                 }
+                let rx_offset = x0 - region.0.0 as usize;
                 for (i, x) in (x0..=x1).enumerate() {
                     let cov = selection.map_or(255, |sel| sel.coverage_u8((x as u32, y as u32)));
                     if cov == 0 {
                         continue;
                     }
                     let base = base_layer[y * w + x];
-                    match self.params.channel_mode {
-                        GradientChannelMode::Colors => {
-                            let sum_a = acc_rgba[i][3];
-                            let fg = if sum_a == 0 {
-                                Pixel::default()
-                            } else {
-                                let avg_a = super::stroke_raster::avg16_u8(sum_a);
-                                Pixel([
-                                    ((acc_rgba[i][0] + sum_a / 2) / sum_a).min(255) as u8,
-                                    ((acc_rgba[i][1] + sum_a / 2) / sum_a).min(255) as u8,
-                                    ((acc_rgba[i][2] + sum_a / 2) / sum_a).min(255) as u8,
-                                    avg_a,
-                                ])
+                    let bias_14 = u64::from(if self.params.dither {
+                        BAYER[(y & 3) * 4 + (x & 3)]
+                    } else {
+                        8192
+                    });
+                    if is_colors {
+                        let sum_a = acc_rgba[i][3];
+                        let fg = if sum_a == 0 {
+                            Pixel::default()
+                        } else {
+                            let avg_a = ((sum_a + (bias_14 << 4)) >> 18).min(255) as u8;
+                            let ch = |c: usize| {
+                                let c14 = (acc_rgba[i][c] + sum_a / 2) / sum_a;
+                                ((c14 + bias_14) >> 14).min(255) as u8
                             };
-                            row[x] = tolerance::blend_covered(fg, base, cov, self.params.blend);
-                        }
-                        GradientChannelMode::Transparency => {
-                            let ramp = super::stroke_raster::avg16_u8(acc_rgba[i][3]);
-                            let fg = base.scale_alpha(ramp);
-                            row[x] =
-                                tolerance::blend_covered(fg, base, cov, StrokeBlend::Overwrite);
-                        }
+                            Pixel([ch(0), ch(1), ch(2), avg_a])
+                        };
+                        row[rx_offset + i] =
+                            tolerance::blend_covered(fg, base, cov, self.params.blend);
+                    } else {
+                        let sum_t = acc_t[i];
+                        let sum_a = (262_144 - sum_t) * aa + sum_t * ab;
+                        let ramp = ((sum_a + (bias_14 << 4)) >> 18).min(255) as u8;
+                        let fg = base.scale_alpha(ramp);
+                        row[rx_offset + i] =
+                            tolerance::blend_covered(fg, base, cov, StrokeBlend::Overwrite);
                     }
                 }
             },
         );
-        out
+        Ok(out)
     }
 }
 
@@ -322,4 +344,67 @@ pub fn snap_if(anchor: Vec2, end: Vec2, constrain: bool) -> Vec2 {
     let snapped = (angle / step).round() * step;
     let (sin, cos) = math::sin_cos_f32(snapped);
     anchor + Vec2::new(cos, sin) * len
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dither_produces_bayer_variation_across_canvas_and_render_region_matches_crop()
+    -> io::Result<()> {
+        let size = (32, 8);
+        let base = vec![Pixel([255, 255, 255, 255]); size.0 as usize * size.1 as usize];
+        for channel_mode in GradientChannelMode::ALL {
+            let params_dither = GradientParams {
+                channel_mode,
+                dither: true,
+                ..GradientParams::default()
+            };
+            let params_flat = GradientParams {
+                channel_mode,
+                dither: false,
+                ..GradientParams::default()
+            };
+            let (a, b) = match channel_mode {
+                GradientChannelMode::Colors => {
+                    (Pixel([100, 100, 100, 255]), Pixel([101, 101, 101, 255]))
+                }
+                GradientChannelMode::Transparency => (Pixel([0, 0, 0, 100]), Pixel([0, 0, 0, 101])),
+            };
+            let dithered =
+                GradientSession::new(vec2(0.0, 0.0), vec2(32.0, 0.0), a, b, false, params_dither)
+                    .render_preview(&base, size, None);
+            let flat =
+                GradientSession::new(vec2(0.0, 0.0), vec2(32.0, 0.0), a, b, false, params_flat)
+                    .render_preview(&base, size, None);
+            assert_ne!(dithered, flat);
+            // Midpoint columns sit at constant `x` across rows, so vertical rows vary with Bayer y.
+            let col16: Vec<Pixel> = (0..8).map(|y| dithered[y * 32 + 16]).collect();
+            assert!(
+                col16.windows(2).any(|w| w[0] != w[1]),
+                "expected vertical Bayer dither variation in {channel_mode:?}: {col16:?}"
+            );
+        }
+
+        let session = GradientSession::new(
+            vec2(2.0, 1.0),
+            vec2(28.0, 6.0),
+            Pixel([220, 40, 20, 200]),
+            Pixel([20, 80, 240, 80]),
+            false,
+            GradientParams {
+                dither: true,
+                ..GradientParams::default()
+            },
+        );
+        let sel = Selection::new(crate::selection::Shape::Ellipse, (4, 1), (26, 6));
+        let full = session.render_preview(&base, size, Some(&sel));
+        let region = ((3, 1), (27, 6));
+        assert_eq!(
+            session.render_region(&base, size, Some(&sel), region)?,
+            paint::crop(&full, size, region)?
+        );
+        Ok(())
+    }
 }

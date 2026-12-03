@@ -266,13 +266,17 @@ pub(crate) fn read(bytes: &[u8], losses: &mut Vec<Loss>) -> Metadata {
                 let place = |end: usize| {
                     let base = payload.as_ptr() as usize - bytes.as_ptr() as usize + MPF.len();
                     let pictures = Pictures::find(payload)?;
+                    if pictures.count > 1 && !keeps_trailer {
+                        return None;
+                    }
                     pictures.offsets(&mut data, |offset| {
                         let relative = (base + offset as usize).checked_sub(end)?;
                         (relative < trailer.len()).then_some(relative as u32)
                     })
                 };
                 if end.and_then(place).is_none() {
-                    losses.push(Loss::MetadataDiscarded);
+                    budget.give_back(payload.len());
+                    left_out = true;
                     continue;
                 }
             }
@@ -346,6 +350,9 @@ fn resource(mut resources: &[u8], wanted: u16) -> Option<Option<&[u8]>> {
             found = found.or(Some(data));
         }
         // The last may lack its padding, which then cannot be followed.
+        if rest.len() == length {
+            break;
+        }
         resources = rest.get(length.checked_add(length % 2)?..)?;
     }
     Some(found)
@@ -369,6 +376,9 @@ fn saved_resources(metadata: &Metadata) -> (Cow<'_, [u8]>, bool) {
     match resource(photoshop, IPTC_RESOURCE) {
         Some(None) => {
             let mut all = photoshop.clone();
+            if !all.len().is_multiple_of(2) {
+                all.push(0);
+            }
             all.extend_from_slice(&resources(iptc));
             (all.into(), false)
         }
@@ -462,4 +472,32 @@ pub(crate) fn write(encoded: Vec<u8>, document: &Document) -> std::io::Result<Ve
 pub(crate) fn exif_tree(block: &[u8]) -> Option<Tree> {
     let tiff = Tiff::new(block)?;
     Tree::read(tiff, tiff.first()?, &|_| false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resource_accepts_unpadded_odd_length_final_8bim_resource() {
+        // 8BIM resource id 0x0425, empty name (\0\0), length 3, 3 bytes data (no trailing pad).
+        let mut photoshop = b"8BIM\x04\x25\x00\x00\x00\x00\x00\x03abc".to_vec();
+        assert_eq!(resource(&photoshop, 0x0425), Some(Some(b"abc".as_slice())));
+        assert_eq!(resource(&photoshop, IPTC_RESOURCE), Some(None));
+
+        let meta = Metadata {
+            photoshop: photoshop.clone(),
+            iptc: vec![0x1c, 0x02, 0x00, 0x00, 0x02, b'h', b'i'],
+            ..Metadata::default()
+        };
+        let (saved, overflow) = saved_resources(&meta);
+        assert!(!overflow);
+        // Must have inserted the missing 1-byte pad so the appended IPTC block starts even.
+        photoshop.push(0);
+        assert_eq!(&saved[..photoshop.len()], photoshop.as_slice());
+        assert_eq!(
+            resource(&saved, IPTC_RESOURCE),
+            Some(Some(meta.iptc.as_slice()))
+        );
+    }
 }

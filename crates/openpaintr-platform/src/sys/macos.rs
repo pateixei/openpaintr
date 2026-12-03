@@ -23,6 +23,12 @@ pub(crate) fn open_without_blocking(options: &mut OpenOptions) -> &mut OpenOptio
     options.custom_flags(0x0004)
 }
 
+pub(crate) fn system_locale() -> Option<String> {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|variable| std::env::var(variable).ok().filter(|name| !name.is_empty()))
+}
+
 #[cfg(any(test, feature = "testing"))]
 pub(crate) mod testing {
     use std::{fs, io, os::unix::fs::PermissionsExt as _, path::Path};

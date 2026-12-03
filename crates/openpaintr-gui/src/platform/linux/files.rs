@@ -1,5 +1,5 @@
 use std::{
-    io::{self, BufReader},
+    io::{self, BufRead, BufReader},
     path::Path,
 };
 
@@ -45,8 +45,15 @@ pub(super) fn read_image(path: &Path) -> io::Result<Option<(Point, Vec<Pixel>)>>
         return Err(io::Error::other(tr("clipboard-image-too-large")));
     }
     // Formats that keep documents are opened, not pasted.
-    let formats = Registry::builtin();
     let extension = path.extension().and_then(|extension| extension.to_str());
+    if extension.is_some_and(|ext| ext.eq_ignore_ascii_case("pdn")) {
+        return Ok(None);
+    }
+    let mut reader = BufReader::new(file);
+    if reader.fill_buf()?.starts_with(b"PDN3") {
+        return Ok(None);
+    }
+    let formats = Registry::builtin();
     let cancel = CancelToken::new();
     let job = Job {
         limits: ReadLimits {
@@ -55,7 +62,6 @@ pub(super) fn read_image(path: &Path) -> io::Result<Option<(Point, Vec<Pixel>)>>
         },
         ..Job::new(&cancel)
     };
-    let mut reader = BufReader::new(file);
     let decoded = match formats.decode(&mut reader, extension, &job) {
         Ok((codec, _)) if codec.format().keeps_document() => return Ok(None),
         Ok((_, decoded)) => decoded,
@@ -155,6 +161,24 @@ mod tests {
         if openpaintr_platform::testing::make_fifo(&path)? {
             assert!(read_image(&path)?.is_none());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn read_image_skips_pdn_by_extension_and_magic_bytes() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut doc = openpaintr_core::Document::new(2, 2)?;
+        doc.fill_layer(0, Pixel([10, 20, 30, 255]))?;
+        let mut pdn_bytes = Vec::new();
+        doc.write_pdn(&mut pdn_bytes)?;
+
+        let pdn_path = directory.path().join("project.pdn");
+        std::fs::write(&pdn_path, &pdn_bytes)?;
+        assert!(read_image(&pdn_path)?.is_none());
+
+        let disguised_path = directory.path().join("project.png");
+        std::fs::write(&disguised_path, &pdn_bytes)?;
+        assert!(read_image(&disguised_path)?.is_none());
         Ok(())
     }
 }

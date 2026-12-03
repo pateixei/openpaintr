@@ -3,14 +3,7 @@
 //! adjusted, with its parameter dialog and a preview rendered off the
 //! interface thread.
 
-use std::{
-    io,
-    sync::{
-        Arc,
-        mpsc::{self, Receiver, TryRecvError},
-    },
-    thread,
-};
+use std::{io, sync::Arc};
 
 use eframe::egui;
 use openpaintr_core::{CancelToken, Pixel};
@@ -23,40 +16,23 @@ use super::{
     levels_dialog::LevelsState,
     operations::{
         ControlKind, ControlSpec, DialogKind, LastOperation, NativeDialog, Operation,
-        OperationContext, OperationId, OperationKind, ParamBag, ParamValue, UiNode, UiSchema,
-        apply, apply_to_editor, levels,
+        OperationContext, OperationId, OperationKind, OperationSession as EngineOperationSession,
+        ParamBag, ParamValue, UiNode, UiSchema, apply_to_editor, levels,
     },
-    preview::crop,
     selection::{Bounds, Point, Selection},
     session::ActiveSession,
 };
 
-/// A render on a worker thread: its generation, how to cancel it, and where
-/// its result arrives.
-type Render = (u64, Arc<CancelToken>, Receiver<io::Result<Vec<Pixel>>>);
+fn repaint_notifier(ctx: &egui::Context) -> Arc<dyn Fn() + Send + Sync> {
+    let repaint = ctx.clone();
+    Arc::new(move || repaint.request_repaint())
+}
 
-/// An entry whose parameters are being adjusted, previewed on the canvas.
+/// Interface wrapper around the engine's [`EngineOperationSession`], adding
+/// the native Levels UI state when opened for Levels.
 pub struct OperationSession {
-    pub operation: Arc<dyn Operation>,
-    pub params: ParamBag,
-    ctx: OperationContext,
-    /// The active layer when the session started.
-    source: Arc<[Pixel]>,
-    selection: Option<Arc<Selection>>,
-    /// The whole layer rendered, with the generation of its parameters.
-    rendered: Option<(u64, Vec<Pixel>)>,
-    /// Counts parameter changes, to recognize outdated renders.
-    generation: u64,
-    /// The one render in progress; a change while it runs cancels it and
-    /// waits for it to stop, so that threads never pile up.
-    running: Option<Render>,
-    pending: bool,
-    pub error: Option<String>,
-    /// The state of the Levels dialog, where the entry opens it.
+    pub inner: EngineOperationSession,
     levels: Option<LevelsState>,
-    /// Whether the picture shows the result; otherwise it shows the layer as
-    /// it was, for comparison.
-    pub preview: bool,
 }
 
 impl OperationSession {
@@ -66,148 +42,61 @@ impl OperationSession {
         source: &[Pixel],
         selection: Option<&Selection>,
     ) -> Self {
-        let params = operation.schema().defaults();
         let levels = (operation.descriptor().dialog == DialogKind::Native(NativeDialog::Levels))
             .then(|| LevelsState::new(levels::histogram(&ctx, source, selection)));
         Self {
+            inner: EngineOperationSession::new(operation, ctx, source, selection),
             levels,
-            operation,
-            params,
-            ctx,
-            source: Arc::from(source),
-            selection: selection.cloned().map(Arc::new),
-            rendered: None,
-            generation: 0,
-            running: None,
-            pending: false,
-            error: None,
-            preview: true,
         }
     }
 
     pub fn label_key(&self) -> &'static str {
-        self.operation.descriptor().label_key
+        self.inner.label_key()
     }
 
     /// What the preview may change.
     pub fn area(&self) -> Option<Bounds> {
-        self.ctx.area()
+        self.inner.area()
     }
 
     /// `region` of the layer as the latest render leaves it, or as it was until
     /// the first render arrives.
     pub fn region(&self, size: Point, region: Bounds) -> io::Result<Vec<Pixel>> {
-        let layer = match &self.rendered {
-            Some((_, pixels)) if self.preview => pixels.as_slice(),
-            _ => &self.source,
-        };
-        crop(layer, size, region)
+        self.inner.region(size, region)
     }
 
-    /// Renders the current parameters: at once when nothing is rendering,
-    /// otherwise once the render of earlier ones has stopped.
     pub fn start_render(&mut self, repaint: &egui::Context) {
-        self.generation += 1;
-        match &self.running {
-            Some((_, cancel, _)) => {
-                cancel.cancel();
-                self.pending = true;
-            }
-            None => self.spawn(repaint),
-        }
+        self.inner.start_render(repaint_notifier(repaint));
     }
 
-    fn spawn(&mut self, repaint: &egui::Context) {
-        let (sender, receiver) = mpsc::channel();
-        let cancel = Arc::new(CancelToken::default());
-        let job = (
-            self.operation.clone(),
-            self.ctx.clone(),
-            self.params.clone(),
-            self.source.clone(),
-            self.selection.clone(),
-            cancel.clone(),
-            repaint.clone(),
-        );
-        let spawned = thread::Builder::new()
-            .name("operation-preview".into())
-            .spawn(move || {
-                let (operation, ctx, params, source, selection, cancel, repaint) = job;
-                let result = apply(
-                    operation.as_ref(),
-                    ctx,
-                    &params,
-                    &source,
-                    selection.as_deref(),
-                    &cancel,
-                );
-                // A cancelled render only says that it stopped.
-                if !cancel.is_cancelled() {
-                    let _ = sender.send(result);
-                }
-                drop(sender);
-                repaint.request_repaint();
-            });
-        match spawned {
-            Ok(_) => self.running = Some((self.generation, cancel, receiver)),
-            Err(error) => self.error = Some(i18n::error_message(&error)),
-        }
-    }
-
-    /// Collects a finished render and starts a waiting one; `true` when the
-    /// preview changed.
     pub fn poll(&mut self, repaint: &egui::Context) -> bool {
-        let mut changed = false;
-        if let Some((generation, _, receiver)) = &self.running {
-            let generation = *generation;
-            match receiver.try_recv() {
-                Err(TryRecvError::Empty) => return false,
-                Err(TryRecvError::Disconnected) => self.running = None,
-                Ok(result) => {
-                    self.running = None;
-                    if generation == self.generation {
-                        match result {
-                            Ok(pixels) => {
-                                self.rendered = Some((generation, pixels));
-                                self.error = None;
-                                changed = true;
-                            }
-                            Err(error) => self.error = Some(i18n::error_message(&error)),
-                        }
-                    }
-                }
-            }
-        }
-        if self.running.is_none() && self.pending {
-            self.pending = false;
-            self.spawn(repaint);
-        }
-        changed
+        self.inner.poll(repaint_notifier(repaint))
     }
 
     pub fn rendering(&self) -> bool {
-        self.running.is_some() || self.pending
+        self.inner.rendering()
     }
 
-    /// The whole layer rendered with the current parameters, once finished.
-    fn take_finished(&mut self) -> Option<Vec<Pixel>> {
-        match self.rendered.take() {
-            Some((generation, pixels)) if generation == self.generation && !self.rendering() => {
-                Some(pixels)
-            }
-            other => {
-                self.rendered = other;
-                None
-            }
-        }
+    pub fn error_message(&self) -> Option<String> {
+        self.inner.error().map(i18n::error_message)
+    }
+
+    fn take_finished(&mut self) -> Option<(Vec<Pixel>, ParamBag)> {
+        self.inner.take_finished()
     }
 }
 
-impl Drop for OperationSession {
-    fn drop(&mut self) {
-        if let Some((_, cancel, _)) = &self.running {
-            cancel.cancel();
-        }
+impl std::ops::Deref for OperationSession {
+    type Target = EngineOperationSession;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+impl std::ops::DerefMut for OperationSession {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.inner
     }
 }
 
@@ -322,7 +211,7 @@ impl App {
         let operation = session.operation.clone();
         let finished = session.take_finished();
         drop(session);
-        let Some(after) = finished else {
+        let Some((after, validated)) = finished else {
             self.apply_operation(operation.as_ref(), &params);
             return;
         };
@@ -330,7 +219,7 @@ impl App {
         let label = operation.descriptor().label_key;
         let result = self.tab_mut().editor.commit_layer_preview(after, label);
         if result.is_ok() {
-            self.remember(operation.as_ref(), &params);
+            self.remember(operation.as_ref(), &validated);
         }
         self.finish_change(result);
         self.tab_mut().editor.mark_full_refresh();
@@ -354,7 +243,7 @@ impl App {
                 let operation = self.operations.get(last.id.as_str())?;
                 Some(i18n::format(
                     "repeat-operation-named",
-                    &[&tr(operation.descriptor().label_key)],
+                    &[&i18n::logical_text(operation.descriptor().label_key)],
                 ))
             });
             let enabled = label.is_some();
@@ -461,15 +350,17 @@ impl App {
 }
 
 fn operation_dialog(ctx: &egui::Context, session: &mut OperationSession) -> DialogResponse {
-    let schema = session.operation.schema().clone();
+    let schema = session.inner.operation.schema().clone();
+    let label_key = session.label_key();
+    let error = session.error_message();
     let response = modal_over_preview(ctx, "operation_dialog").show(ctx, |ui| {
-        let chrome = Chrome::new(ui, "operation_dialog", 340.0);
-        let close = chrome.header(ui, tr(session.label_key()));
+        let chrome = Chrome::with_width_salt(ui, "operation_dialog", label_key, 340.0);
+        let close = chrome.header(ui, tr(label_key));
         let mut changed = match &mut session.levels {
-            Some(levels) => levels.ui(ui, &mut session.params),
-            None => schema_ui(ui, &schema, &mut session.params),
+            Some(levels) => levels.ui(ui, &mut session.inner.params),
+            None => schema_ui(ui, &schema, &mut session.inner.params),
         };
-        if let Some(error) = &session.error {
+        if let Some(error) = &error {
             ui.colored_label(ui.visuals().error_fg_color, error.as_str());
         }
         let rendering = session.rendering();
@@ -477,11 +368,13 @@ fn operation_dialog(ctx: &egui::Context, session: &mut OperationSession) -> Dial
         let clicked = chrome.footer(
             ui,
             |ui| {
-                redraw = ui.checkbox(&mut session.preview, tr("preview")).changed();
+                redraw = ui
+                    .checkbox(&mut session.inner.preview, tr("preview"))
+                    .changed();
                 if let Some(levels) = &session.levels
                     && ui.button(tr("levels-auto")).clicked()
                 {
-                    levels.auto(&mut session.params);
+                    levels.auto(&mut session.inner.params);
                     changed = true;
                 }
                 if rendering {
@@ -491,13 +384,13 @@ fn operation_dialog(ctx: &egui::Context, session: &mut OperationSession) -> Dial
             &[
                 Button::new(tr("reset")),
                 Button::new(tr("cancel")),
-                Button::primary(tr("ok")),
+                Button::primary(tr("ok")).enabled(error.is_none()),
             ],
         );
         chrome.end(ui);
         let reset = clicked == Some(0);
         if reset {
-            session.params = schema.defaults();
+            session.inner.params = schema.defaults();
         }
         (
             changed || reset,
@@ -534,7 +427,9 @@ fn nodes_ui(ui: &mut egui::Ui, nodes: &[UiNode], params: &mut ParamBag, changed:
                 title_key,
                 children,
             } => {
-                ui.collapsing(tr(title_key), |ui| nodes_ui(ui, children, params, changed));
+                egui::CollapsingHeader::new(tr(title_key))
+                    .id_salt(title_key.as_ref())
+                    .show(ui, |ui| nodes_ui(ui, children, params, changed));
             }
             UiNode::Row(children) => {
                 ui.horizontal(|ui| nodes_ui(ui, children, params, changed));
@@ -618,53 +513,56 @@ fn number_row(
         );
     };
     let slider_width = |ui: &mut egui::Ui| ui.spacing_mut().slider_width = NUMBER_ROW_WIDTH;
-    match (&control.kind, &mut *value) {
-        (
-            ControlKind::Float {
-                min, max, decimals, ..
-            },
-            ParamValue::Float(number),
-        ) => {
-            let decimals = usize::from(*decimals);
-            let default = match default {
-                ParamValue::Float(default) => default,
-                _ => *number,
-            };
-            row(ui, &mut |ui| {
-                reset_button(ui, number, default);
+    ui.push_id(control.key.as_ref(), |ui| {
+        match (&control.kind, &mut *value) {
+            (
+                ControlKind::Float {
+                    min, max, decimals, ..
+                },
+                ParamValue::Float(number),
+            ) => {
+                let decimals = usize::from(*decimals);
+                let default = match default {
+                    ParamValue::Float(default) => default,
+                    _ => *number,
+                };
+                row(ui, &mut |ui| {
+                    reset_button(ui, number, default);
+                    ui.add(
+                        egui::DragValue::new(number)
+                            .range(*min..=*max)
+                            .fixed_decimals(decimals)
+                            .speed((f64::from(*max) - f64::from(*min)) / 300.0),
+                    );
+                });
+                slider_width(ui);
                 ui.add(
-                    egui::DragValue::new(number)
-                        .range(*min..=*max)
-                        .fixed_decimals(decimals)
-                        .speed(f64::from(*max - *min) / 300.0),
+                    egui::Slider::new(number, *min..=*max)
+                        .show_value(false)
+                        .clamping(egui::SliderClamping::Always),
                 );
-            });
-            slider_width(ui);
-            ui.add(
-                egui::Slider::new(number, *min..=*max)
-                    .show_value(false)
-                    .clamping(egui::SliderClamping::Always),
-            );
+            }
+            (ControlKind::Int { min, max, .. }, ParamValue::Int(number)) => {
+                let default = match default {
+                    ParamValue::Int(default) => default,
+                    _ => *number,
+                };
+                row(ui, &mut |ui| {
+                    reset_button(ui, number, default);
+                    ui.add(egui::DragValue::new(number).range(*min..=*max));
+                });
+                slider_width(ui);
+                ui.add(
+                    egui::Slider::new(number, *min..=*max)
+                        .show_value(false)
+                        .clamping(egui::SliderClamping::Always),
+                );
+            }
+            _ => return None,
         }
-        (ControlKind::Int { min, max, .. }, ParamValue::Int(number)) => {
-            let default = match default {
-                ParamValue::Int(default) => default,
-                _ => *number,
-            };
-            row(ui, &mut |ui| {
-                reset_button(ui, number, default);
-                ui.add(egui::DragValue::new(number).range(*min..=*max));
-            });
-            slider_width(ui);
-            ui.add(
-                egui::Slider::new(number, *min..=*max)
-                    .show_value(false)
-                    .clamping(egui::SliderClamping::Always),
-            );
-        }
-        _ => return None,
-    }
-    Some(before != *value)
+        Some(before != *value)
+    })
+    .inner
 }
 
 /// A button that restores `number` to `default`.
@@ -693,48 +591,45 @@ fn control_ui(ui: &mut egui::Ui, control: &ControlSpec, params: &mut ParamBag) -
     if !control.label_key.is_empty() && !matches!(control.kind, ControlKind::Checkbox { .. }) {
         ui.label(tr(&control.label_key));
     }
-    ui.horizontal(|ui| {
-        match (&control.kind, &mut value) {
-            (ControlKind::Checkbox { .. }, ParamValue::Bool(checked)) => {
-                ui.checkbox(checked, tr(&control.label_key));
-            }
-            (ControlKind::Choice { option_keys, .. }, ParamValue::Choice(index)) => {
-                let selected = option_keys.get(*index as usize).map_or("", |key| tr(key));
-                egui::ComboBox::from_id_salt(control.key.as_ref())
-                    .selected_text(selected)
-                    .show_ui(ui, |ui| {
-                        for (option, key) in option_keys.iter().enumerate() {
-                            ui.selectable_value(index, option as u32, tr(key));
-                        }
-                    });
-            }
-            (ControlKind::Color { alpha, .. }, ParamValue::Rgba(rgba)) => {
-                let mut color =
-                    egui::Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
-                let alpha = if *alpha {
-                    egui::color_picker::Alpha::OnlyBlend
-                } else {
-                    egui::color_picker::Alpha::Opaque
-                };
-                if egui::color_picker::color_edit_button_srgba(ui, &mut color, alpha).changed() {
-                    *rgba = color.to_srgba_unmultiplied();
+    ui.push_id(control.key.as_ref(), |ui| {
+        ui.horizontal(|ui| {
+            match (&control.kind, &mut value) {
+                (ControlKind::Checkbox { .. }, ParamValue::Bool(checked)) => {
+                    ui.checkbox(checked, tr(&control.label_key));
                 }
-            }
-            (ControlKind::Seed { .. }, ParamValue::Seed(seed)) => {
-                ui.add(egui::DragValue::new(seed));
-                if ui.button(tr("reseed")).clicked() {
-                    *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                (ControlKind::Choice { option_keys, .. }, ParamValue::Choice(index)) => {
+                    let selected = option_keys.get(*index as usize).map_or("", |key| tr(key));
+                    egui::ComboBox::from_id_salt(control.key.as_ref())
+                        .selected_text(selected)
+                        .show_ui(ui, |ui| {
+                            for (option, key) in option_keys.iter().enumerate() {
+                                ui.selectable_value(index, option as u32, tr(key));
+                            }
+                        });
                 }
+                (ControlKind::Color { alpha, .. }, ParamValue::Rgba(rgba)) => {
+                    let mut color =
+                        egui::Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
+                    let alpha = if *alpha {
+                        egui::color_picker::Alpha::OnlyBlend
+                    } else {
+                        egui::color_picker::Alpha::Opaque
+                    };
+                    if egui::color_picker::color_edit_button_srgba(ui, &mut color, alpha).changed()
+                    {
+                        *rgba = color.to_srgba_unmultiplied();
+                    }
+                }
+                (ControlKind::Seed { .. }, ParamValue::Seed(seed)) => {
+                    ui.add(egui::DragValue::new(seed));
+                    if ui.button(tr("reseed")).clicked() {
+                        *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                    }
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        if ui
-            .add_enabled(value != default, egui::Button::new(tr("reset-glyph")))
-            .on_hover_text(tr("reset-to-default"))
-            .clicked()
-        {
-            value = default;
-        }
+            reset_button(ui, &mut value, default);
+        });
     });
     if value == before {
         return false;

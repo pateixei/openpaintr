@@ -63,19 +63,8 @@ impl ParamBag {
         }
     }
 
-    pub fn choice(&self, key: &str) -> Option<u32> {
-        match self.get(key)? {
-            ParamValue::Choice(value) => Some(value),
-            _ => None,
-        }
-    }
-
     pub fn iter(&self) -> impl Iterator<Item = (&str, ParamValue)> {
         self.0.iter().map(|(key, value)| (key.as_ref(), *value))
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
     }
 }
 
@@ -195,6 +184,9 @@ impl ControlKind {
                     8 if *alpha => 4,
                     _ => return None,
                 };
+                if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return None;
+                }
                 let mut rgba = [0, 0, 0, 255];
                 for (index, channel) in rgba.iter_mut().take(channels).enumerate() {
                     *channel = u8::from_str_radix(hex.get(index * 2..index * 2 + 2)?, 16).ok()?;
@@ -259,14 +251,18 @@ impl UiSchema {
     }
 
     /// Checks the schema itself, which a package may describe wrongly: keys are
-    /// unique, ranges are ordered and finite, and defaults lie within them.
+    /// unique and non-empty, ranges are ordered and finite, defaults lie within
+    /// them, choices have unique non-empty option keys, enabled_if targets exist
+    /// with compatible values, and nesting is bounded.
     pub fn check(&self) -> io::Result<()> {
-        if !linked_groups_sound(&self.nodes) {
+        const MAX_DEPTH: usize = 32;
+        if !linked_groups_sound(&self.nodes, 0, MAX_DEPTH) {
             return Err(invalid_input(INVALID_OPERATION));
         }
-        let mut keys = std::collections::BTreeSet::new();
+        let mut by_key = BTreeMap::new();
         for control in self.controls() {
-            let sound = keys.insert(control.key.clone())
+            let valid_kind = !control.key.is_empty()
+                && by_key.insert(control.key.as_ref(), control).is_none()
                 && match &control.kind {
                     ControlKind::Float {
                         min,
@@ -277,22 +273,39 @@ impl UiSchema {
                         min.is_finite()
                             && max.is_finite()
                             && min <= max
-                            && (min..=max).contains(&default)
+                            && (*min..=*max).contains(default)
                             && *decimals <= 6
                     }
                     ControlKind::Int { min, max, default } => {
-                        min <= max && (min..=max).contains(&default)
+                        min <= max && (*min..=*max).contains(default)
                     }
                     ControlKind::Choice {
                         default,
                         option_keys,
-                    } => (*default as usize) < option_keys.len(),
+                    } => {
+                        let mut opts = std::collections::BTreeSet::new();
+                        (*default as usize) < option_keys.len()
+                            && option_keys
+                                .iter()
+                                .all(|key| !key.is_empty() && opts.insert(key.as_ref()))
+                    }
                     ControlKind::Checkbox { .. }
                     | ControlKind::Color { .. }
                     | ControlKind::Seed { .. } => true,
                 };
-            if !sound {
+            if !valid_kind {
                 return Err(invalid_input(INVALID_OPERATION));
+            }
+        }
+        for control in by_key.values() {
+            if let Some((target_key, expected)) = &control.enabled_if {
+                let valid = target_key.as_ref() != control.key.as_ref()
+                    && by_key
+                        .get(target_key.as_ref())
+                        .is_some_and(|target| target.kind.accept(*expected) == Some(*expected));
+                if !valid {
+                    return Err(invalid_input(INVALID_OPERATION));
+                }
             }
         }
         Ok(())
@@ -327,28 +340,52 @@ impl UiSchema {
     }
 }
 
-/// Every linked group has a checkbox toggle, and its number controls are all
-/// whole numbers or all decimals, so that one value fits them all.
-fn linked_groups_sound(nodes: &[UiNode]) -> bool {
+/// Every linked group has a checkbox toggle, its number controls are all whole
+/// numbers or all decimals so that one value fits them all, and node nesting
+/// stays within `max_depth`.
+fn linked_groups_sound(nodes: &[UiNode], depth: usize, max_depth: usize) -> bool {
+    if depth > max_depth {
+        return false;
+    }
     nodes.iter().all(|node| match node {
         UiNode::Linked { toggle, children } => {
-            let numbers: Vec<bool> = UiSchema {
-                nodes: children.clone(),
-            }
-            .controls()
-            .filter_map(|control| match control.kind {
-                ControlKind::Int { .. } => Some(true),
-                ControlKind::Float { .. } => Some(false),
-                _ => None,
-            })
-            .collect();
             matches!(toggle.kind, ControlKind::Checkbox { .. })
-                && numbers.windows(2).all(|pair| pair[0] == pair[1])
-                && linked_groups_sound(children)
+                && linked_numbers_match(children, &mut None)
+                && linked_groups_sound(children, depth + 1, max_depth)
         }
-        UiNode::Section { children, .. } | UiNode::Row(children) => linked_groups_sound(children),
+        UiNode::Section { children, .. } | UiNode::Row(children) => {
+            linked_groups_sound(children, depth + 1, max_depth)
+        }
         UiNode::Control(_) | UiNode::Separator | UiNode::Info { .. } => true,
     })
+}
+
+fn linked_numbers_match(nodes: &[UiNode], number_is_int: &mut Option<bool>) -> bool {
+    for node in nodes {
+        let ok = match node {
+            UiNode::Control(control) => match control.kind {
+                ControlKind::Int { .. } => *number_is_int.get_or_insert(true),
+                ControlKind::Float { .. } => !*number_is_int.get_or_insert(false),
+                _ => true,
+            },
+            UiNode::Section { children, .. } | UiNode::Row(children) => {
+                linked_numbers_match(children, number_is_int)
+            }
+            UiNode::Linked { toggle, children } => {
+                let toggle_ok = match toggle.kind {
+                    ControlKind::Int { .. } => *number_is_int.get_or_insert(true),
+                    ControlKind::Float { .. } => !*number_is_int.get_or_insert(false),
+                    _ => true,
+                };
+                toggle_ok && linked_numbers_match(children, number_is_int)
+            }
+            UiNode::Separator | UiNode::Info { .. } => true,
+        };
+        if !ok {
+            return false;
+        }
+    }
+    true
 }
 
 #[cfg(test)]
@@ -574,5 +611,58 @@ mod tests {
             let error = schema.validate(&params).expect_err("refused");
             assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         }
+    }
+
+    #[test]
+    fn check_rejects_bad_enabled_if_duplicate_options_and_deep_nesting() {
+        let missing_target = UiSchema {
+            nodes: vec![UiNode::Control(ControlSpec {
+                key: "x".into(),
+                label_key: "x".into(),
+                enabled_if: Some(("missing".into(), ParamValue::Bool(true))),
+                kind: ControlKind::Checkbox { default: false },
+            })],
+        };
+        assert!(missing_target.check().is_err());
+
+        let wrong_type_target = UiSchema {
+            nodes: vec![
+                UiNode::Control(ControlSpec {
+                    key: "flag".into(),
+                    label_key: "flag".into(),
+                    enabled_if: None,
+                    kind: ControlKind::Checkbox { default: false },
+                }),
+                UiNode::Control(ControlSpec {
+                    key: "x".into(),
+                    label_key: "x".into(),
+                    enabled_if: Some(("flag".into(), ParamValue::Int(1))),
+                    kind: ControlKind::Checkbox { default: false },
+                }),
+            ],
+        };
+        assert!(wrong_type_target.check().is_err());
+
+        let dup_option = UiSchema {
+            nodes: vec![UiNode::Control(ControlSpec {
+                key: "mode".into(),
+                label_key: "mode".into(),
+                enabled_if: None,
+                kind: ControlKind::Choice {
+                    default: 0,
+                    option_keys: vec!["same".into(), "same".into()],
+                },
+            })],
+        };
+        assert!(dup_option.check().is_err());
+
+        let mut deep = vec![UiNode::Separator];
+        for _ in 0..33 {
+            deep = vec![UiNode::Section {
+                title_key: "s".into(),
+                children: deep,
+            }];
+        }
+        assert!(UiSchema { nodes: deep }.check().is_err());
     }
 }
