@@ -685,6 +685,12 @@ impl Document {
 
     /// Whether `count` more layers stay within the total pixel limit.
     pub fn has_room_for_layers(&self, count: usize) -> bool {
+        self.check_room_for_layers(count).is_ok()
+    }
+
+    /// Fails, with the localized total-layer-limit error, unless `count` more
+    /// layers stay within the total pixel limit.
+    pub fn check_room_for_layers(&self, count: usize) -> io::Result<()> {
         check_layer_pixel_limit(
             self.width,
             self.height,
@@ -692,7 +698,7 @@ impl Document {
             io::ErrorKind::InvalidInput,
             msg::TOTAL_LAYER_LIMIT,
         )
-        .is_ok()
+        .map(|_| ())
     }
 
     /// Whether the layer keeps the edges of soft cuts and can take more: it is

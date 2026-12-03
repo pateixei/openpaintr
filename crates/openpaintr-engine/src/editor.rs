@@ -471,9 +471,7 @@ impl Edit {
                 ..
             } => {
                 if redo {
-                    if !document.has_room_for_layers(1) {
-                        return Err(io::Error::other("layer limit reached"));
-                    }
+                    document.check_room_for_layers(1)?;
                     let layer_data = data.take().expect("inserted layer data");
                     document.insert_layer_data(*index, layer_data)?;
                     editor.selected = *index;
@@ -494,9 +492,7 @@ impl Edit {
                     *data = Some(document.remove_layer(*index)?);
                     editor.selected = (*index).min(document.layer_count() - 1);
                 } else {
-                    if !document.has_room_for_layers(1) {
-                        return Err(io::Error::other("layer limit reached"));
-                    }
+                    document.check_room_for_layers(1)?;
                     let layer_data = data.take().expect("removed layer data");
                     document.insert_layer_data(*index, layer_data)?;
                     editor.selected = *prev_selected;
@@ -530,9 +526,7 @@ impl Edit {
                     *bottom_before = Some(prev_bottom);
                     editor.selected = *top_index - 1;
                 } else {
-                    if !document.has_room_for_layers(1) {
-                        return Err(io::Error::other("layer limit reached"));
-                    }
+                    document.check_room_for_layers(1)?;
                     let prev_bottom = bottom_before.take().expect("previous bottom layer");
                     let removed_top = top.take().expect("merged top layer");
                     document.replace_layer_data(*top_index - 1, prev_bottom)?;
