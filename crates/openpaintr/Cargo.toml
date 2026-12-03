@@ -47,7 +47,7 @@ assets = [
 
 [package.metadata.generate-rpm]
 name = "openpaintr"
-version = "0.2.0"
+version = "0.3.0"
 release = "0.alpha"
 summary = "Layered raster image editor with Paint.NET file support"
 group = "Applications/Multimedia"

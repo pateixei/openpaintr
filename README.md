@@ -2,7 +2,7 @@
 
 A layered raster image editor written in Rust for Linux, with an interface and workflows inspired by [Paint.NET](https://www.getpaint.net). It opens and saves Paint.NET documents (`.pdn`) with their layers, and the graphical editor and the command line share one document and layer engine.
 
-> **Status: alpha (0.2.0-alpha).** The editor is usable but incomplete; formats, effects, and the plugin system are still being built. Expect rough edges.
+> **Status: alpha (0.3.0-alpha).** The editor is usable but incomplete; formats, effects, and the plugin system are still being built. Expect rough edges.
 
 ## What it does today
 
@@ -22,8 +22,8 @@ The full description of every feature is in the [detailed reference](docs/readme
 Download the `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) package from the [releases page](https://github.com/pateixei/openpaintr/releases), then:
 
 ```sh
-sudo apt install ./openpaintr_0.2.0.alpha-1_amd64.deb      # Debian, Ubuntu
-sudo dnf install ./openpaintr-0.2.0-0.alpha.x86_64.rpm     # Fedora
+sudo apt install ./openpaintr_0.3.0.alpha-1_amd64.deb      # Debian, Ubuntu
+sudo dnf install ./openpaintr-0.3.0-0.alpha.x86_64.rpm     # Fedora
 ```
 
 Run `openpaintr` for the editor, or `openpaintr --help` for the command line. A Wayland or X11 session with Vulkan or OpenGL is required.
