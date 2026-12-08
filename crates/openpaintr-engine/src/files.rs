@@ -2,7 +2,7 @@
 
 use std::{
     fs,
-    io::{self, BufReader, BufWriter, Write},
+    io::{self, BufReader, BufWriter, Read, Write},
     path::Path,
     sync::Arc,
 };
@@ -10,9 +10,38 @@ use std::{
 use openpaintr_codecs::{
     CancelToken, Codec, Job, Loss, Options, Registry, invalid_option, unsupported_format,
 };
-use openpaintr_core::{Diagnostic, Document};
+use openpaintr_core::{Diagnostic, Document, Message};
 
 use super::engine_messages::NOT_A_REGULAR_FILE;
+
+const FILE_TOO_LARGE: Message = Message {
+    key: "error.file-too-large",
+    text: "The file is too large.",
+};
+
+/// Opens a file for reading without blocking, even when the path is a FIFO.
+/// Callers check the open file's type before reading it.
+pub fn open_nonblocking(path: &Path) -> io::Result<fs::File> {
+    openpaintr_platform::open_without_blocking(fs::OpenOptions::new().read(true)).open(path)
+}
+
+/// Reads a regular file of at most `max` bytes.
+pub fn read_capped(path: &Path, max: u64) -> io::Result<Vec<u8>> {
+    let file = open_nonblocking(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(Diagnostic::io(
+            io::ErrorKind::InvalidInput,
+            NOT_A_REGULAR_FILE,
+        ));
+    }
+    let mut bytes = Vec::new();
+    // Read one byte past the cap: the file can grow after it is opened.
+    file.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max {
+        return Err(Diagnostic::io(io::ErrorKind::FileTooLarge, FILE_TOO_LARGE));
+    }
+    Ok(bytes)
+}
 
 pub fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension()
@@ -38,8 +67,7 @@ pub fn read_document(registry: &Registry, path: &Path) -> io::Result<Opened> {
 
 /// [`read_document`] under the limits and cancellation of `job`.
 pub fn read_document_with(registry: &Registry, path: &Path, job: &Job) -> io::Result<Opened> {
-    let file =
-        openpaintr_platform::open_without_blocking(fs::OpenOptions::new().read(true)).open(path)?;
+    let file = open_nonblocking(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() && !metadata.is_dir() {
         return Err(Diagnostic::io(
@@ -164,4 +192,94 @@ pub fn create_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
         builder.permissions(permissions);
     }
     write_through(builder, path, bytes, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_are_capped_and_limited_to_regular_files() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("data");
+        fs::write(&path, [b'a'; 8])?;
+        assert_eq!(read_capped(&path, 8)?, [b'a'; 8]);
+        let error = read_capped(&path, 7).expect_err("oversized");
+        assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
+        assert_eq!(error.to_string(), "The file is too large.");
+
+        let pipe = temp.path().join("pipe");
+        let mut unreadable = vec![temp.path()];
+        if openpaintr_platform::testing::make_fifo(&pipe)? {
+            unreadable.push(&pipe);
+        }
+        // A device that never ends must not be read either.
+        unreadable.extend(openpaintr_platform::testing::endless_file());
+        for path in unreadable {
+            let error = read_capped(path, 8).expect_err("not a regular file");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{path:?}");
+            assert_eq!(error.to_string(), "The path is not a regular file.");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn read_capped_reads_file_at_exact_limit() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let empty = temp.path().join("empty");
+        fs::write(&empty, b"")?;
+        assert_eq!(read_capped(&empty, 0)?, b"");
+
+        let exact = temp.path().join("exact");
+        let content = [b'x'; 16];
+        fs::write(&exact, content)?;
+        assert_eq!(read_capped(&exact, 16)?, content);
+        Ok(())
+    }
+
+    #[test]
+    fn read_capped_refuses_file_over_limit_with_diagnostic() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("over");
+        fs::write(&path, [b'z'; 9])?;
+        let error = read_capped(&path, 8).expect_err("oversized");
+        assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
+        assert_eq!(error.to_string(), "The file is too large.");
+        let diagnostic = error
+            .get_ref()
+            .and_then(|source| source.downcast_ref::<Diagnostic>())
+            .expect("Diagnostic inside io::Error");
+        assert_eq!(diagnostic.key(), "error.file-too-large");
+        Ok(())
+    }
+
+    #[test]
+    fn read_capped_refuses_fifo_without_blocking() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let pipe = temp.path().join("pipe");
+        if !openpaintr_platform::testing::make_fifo(&pipe)? {
+            return Ok(());
+        }
+        let _file = open_nonblocking(&pipe)?;
+        let error = read_capped(&pipe, 8).expect_err("fifo");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), "The path is not a regular file.");
+        let diagnostic = error
+            .get_ref()
+            .and_then(|source| source.downcast_ref::<Diagnostic>())
+            .expect("Diagnostic inside io::Error");
+        assert_eq!(diagnostic.key(), "error.not-a-regular-file");
+        Ok(())
+    }
+
+    #[test]
+    fn file_too_large_message_matches_english_catalog() {
+        let catalog: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(include_str!("../../../translations/en-us.json"))
+                .expect("valid catalog");
+        assert_eq!(
+            catalog.get(FILE_TOO_LARGE.key).map(String::as_str),
+            Some(FILE_TOO_LARGE.text),
+        );
+    }
 }

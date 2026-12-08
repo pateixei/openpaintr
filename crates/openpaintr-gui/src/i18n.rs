@@ -94,7 +94,7 @@ impl Catalogs {
             else {
                 continue;
             };
-            let Ok(data) = super::storage::read_capped(&path, CATALOG_LIMIT) else {
+            let Ok(data) = openpaintr_engine::files::read_capped(&path, CATALOG_LIMIT) else {
                 continue;
             };
             let Ok(mut catalog) = serde_json::from_slice::<Catalog>(&data) else {

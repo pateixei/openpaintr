@@ -178,7 +178,7 @@ pub struct ColorPalette {
 const PALETTE_LIMIT: u64 = 64 * 1024;
 
 fn read_palette_text(path: &Path) -> io::Result<String> {
-    let bytes = storage::read_capped(path, PALETTE_LIMIT)?;
+    let bytes = openpaintr_engine::files::read_capped(path, PALETTE_LIMIT)?;
     String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
