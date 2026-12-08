@@ -3,7 +3,16 @@
 //! adjusted, with its parameter dialog and a preview rendered off the
 //! interface thread.
 
-use std::{io, sync::Arc};
+use std::{
+    collections::hash_map::RandomState,
+    hash::{BuildHasher as _, Hash as _, Hasher as _},
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use eframe::egui;
 use openpaintr_core::{CancelToken, Pixel};
@@ -110,14 +119,48 @@ enum DialogResponse {
     Cancel,
 }
 
+/// Draws a random seed using only `std`. Masked to 32 bits so `egui::DragValue`
+/// (which stores values as `f64`, with 53-bit significand) displays and round-trips
+/// the seed without precision loss and keeps it compact in the dialog.
+pub(super) fn draw_seed() -> u64 {
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut hasher = RandomState::new().build_hasher();
+    count.hash(&mut hasher);
+    if let Ok(elapsed) = SystemTime::now().duration_since(UNIX_EPOCH) {
+        elapsed.as_nanos().hash(&mut hasher);
+    }
+    let mixed = hasher.finish();
+    (mixed ^ (mixed >> 32)) & u64::from(u32::MAX)
+}
+
+fn reseed(current: u64) -> u64 {
+    let mut next = draw_seed();
+    while next == current {
+        next = draw_seed();
+    }
+    next
+}
+
+fn has_seed_control(schema: &UiSchema) -> bool {
+    schema
+        .controls()
+        .any(|control| matches!(control.kind, ControlKind::Seed { .. }))
+}
+
 impl App {
-    fn operation_context(&self) -> OperationContext {
+    fn operation_context(&self, seed: u64) -> OperationContext {
         let editor = &self.tab().editor;
-        OperationContext::for_editor(editor, self.palette.primary(), self.palette.secondary(), 0)
+        OperationContext::for_editor(
+            editor,
+            self.palette.primary(),
+            self.palette.secondary(),
+            seed,
+        )
     }
 
-    fn colors_and_seed(&self) -> (Pixel, Pixel, u64) {
-        (self.palette.primary(), self.palette.secondary(), 0)
+    fn colors_and_seed(&self, seed: u64) -> (Pixel, Pixel, u64) {
+        (self.palette.primary(), self.palette.secondary(), seed)
     }
 
     /// Runs the entry `id`: at once when it has no dialog, otherwise by
@@ -130,12 +173,17 @@ impl App {
         match operation.descriptor().dialog {
             DialogKind::None => {
                 let params = ParamBag::new();
-                self.apply_operation(operation.as_ref(), &params);
+                self.apply_operation_with_seed(operation.as_ref(), &params, 0);
             }
             // Levels draws its own dialog, and Curves will; until then every
             // other dialog comes from the schema.
             DialogKind::Schema | DialogKind::Native(_) => {
-                let context = self.operation_context();
+                let seed = if has_seed_control(operation.schema()) {
+                    draw_seed()
+                } else {
+                    0
+                };
+                let context = self.operation_context(seed);
                 let tab = self.tab();
                 let source = match tab.editor.active_pixels() {
                     Ok(source) => source,
@@ -156,11 +204,16 @@ impl App {
         }
     }
 
-    /// Applies `operation` with `params` as one history entry and remembers it
-    /// for Repeat.
-    fn apply_operation(&mut self, operation: &dyn Operation, params: &ParamBag) {
+    /// Applies `operation` with `params` and `seed` as one history entry and
+    /// remembers it for Repeat.
+    fn apply_operation_with_seed(
+        &mut self,
+        operation: &dyn Operation,
+        params: &ParamBag,
+        seed: u64,
+    ) {
         self.finish_opacity();
-        let colors = self.colors_and_seed();
+        let colors = self.colors_and_seed(seed);
         let result = apply_to_editor(
             &mut self.tab_mut().editor,
             operation,
@@ -170,7 +223,8 @@ impl App {
         );
         match result {
             Ok(changed) => {
-                self.remember(operation, params);
+                let remembered = changed.as_ref().map_or(params, |last| &last.params);
+                self.remember(operation, remembered, seed);
                 if changed.is_some() {
                     self.finish_change(Ok(true));
                 }
@@ -181,17 +235,19 @@ impl App {
     }
 
     /// Makes `operation` the target of Repeat, if it allows it.
-    fn remember(&mut self, operation: &dyn Operation, params: &ParamBag) {
+    fn remember(&mut self, operation: &dyn Operation, params: &ParamBag, seed: u64) {
         let descriptor = operation.descriptor();
         if descriptor.supports_repeat {
             self.last_operation = Some(LastOperation {
                 id: descriptor.id.clone(),
                 params: params.clone(),
+                seed,
             });
         }
     }
 
-    /// Applies the last entry again with the same parameters, without a dialog.
+    /// Applies the last entry again with the same parameters and seed, without
+    /// a dialog.
     pub(super) fn repeat_operation(&mut self) {
         let Some(last) = self.last_operation.clone() else {
             return;
@@ -200,7 +256,7 @@ impl App {
             return;
         };
         self.commit_active_session();
-        self.apply_operation(operation.as_ref(), &last.params);
+        self.apply_operation_with_seed(operation.as_ref(), &last.params, last.seed);
     }
 
     /// Commits the operation session as one history entry: its finished
@@ -208,11 +264,12 @@ impl App {
     /// made now.
     pub(super) fn commit_operation(&mut self, mut session: Box<OperationSession>) {
         let params = session.params.clone();
+        let seed = session.seed();
         let operation = session.operation.clone();
         let finished = session.take_finished();
         drop(session);
         let Some((after, validated)) = finished else {
-            self.apply_operation(operation.as_ref(), &params);
+            self.apply_operation_with_seed(operation.as_ref(), &params, seed);
             return;
         };
         self.finish_opacity();
@@ -220,7 +277,7 @@ impl App {
         let label = super::editor::HistoryLabel::operation(descriptor.label_key, descriptor.kind);
         let result = self.tab_mut().editor.commit_layer_preview(after, label);
         if result.is_ok() {
-            self.remember(operation.as_ref(), &validated);
+            self.remember(operation.as_ref(), &validated, seed);
         }
         self.finish_change(result);
         self.tab_mut().editor.mark_full_refresh();
@@ -635,7 +692,7 @@ fn control_ui(ui: &mut egui::Ui, control: &ControlSpec, params: &mut ParamBag) -
                 (ControlKind::Seed { .. }, ParamValue::Seed(seed)) => {
                     ui.add(egui::DragValue::new(seed));
                     if ui.button(tr("reseed")).clicked() {
-                        *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                        *seed = reseed(*seed);
                     }
                 }
                 (ControlKind::CenterOffset { min, max, .. }, ParamValue::Pair(x, y)) => {

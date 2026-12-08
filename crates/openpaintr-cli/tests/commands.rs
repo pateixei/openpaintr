@@ -1088,3 +1088,151 @@ fn operations_and_apply_handle_center_offset_parameters() -> io::Result<()> {
     }
     Ok(())
 }
+
+struct SeedTint(operations::OperationDescriptor, operations::UiSchema);
+
+impl SeedTint {
+    fn new() -> Self {
+        Self(
+            operations::OperationDescriptor {
+                id: operations::OperationId::new("org.example.seed_tint"),
+                label_key: "seed_tint",
+                kind: operations::OperationKind::Effect,
+                category_key: Some("test".into()),
+                shortcut_action: None,
+                shortcuts: operations::DefaultShortcuts::default(),
+                dialog: operations::DialogKind::Schema,
+                supports_repeat: true,
+                order: u32::MAX,
+            },
+            operations::UiSchema::default(),
+        )
+    }
+}
+
+impl operations::Operation for SeedTint {
+    fn descriptor(&self) -> &operations::OperationDescriptor {
+        &self.0
+    }
+
+    fn schema(&self) -> &operations::UiSchema {
+        &self.1
+    }
+
+    fn render_tile(
+        &self,
+        ctx: &operations::OperationContext,
+        _: &operations::ParamBag,
+        _: Option<&[u8]>,
+        src: &operations::TileView<'_>,
+        out: &mut [Pixel],
+        _: &openpaintr_core::CancelToken,
+    ) -> io::Result<()> {
+        let red = (ctx.seed & 0xff) as u8;
+        let green = ((ctx.seed >> 8) & 0xff) as u8;
+        for (out, pixel) in out.iter_mut().zip(src.pixels) {
+            *out = Pixel([red, green, pixel.0[2], pixel.0[3]]);
+        }
+        Ok(())
+    }
+}
+
+impl operations::OperationProvider for SeedTint {
+    fn entries(&self) -> Vec<std::sync::Arc<dyn operations::Operation>> {
+        vec![std::sync::Arc::new(SeedTint::new())]
+    }
+}
+
+#[test]
+fn apply_passes_seed_flag_and_defaults_to_zero() -> io::Result<()> {
+    let mut entries = operations::Registry::builtin();
+    assert!(
+        entries
+            .add(&SeedTint::new(), operations::Origin::External)
+            .is_empty()
+    );
+
+    let scratch = Scratch::new("apply-seed")?;
+    let input = scratch.path("sample.pdn");
+    let bytes = pdn(&sample()?)?;
+    fs::write(&input, &bytes)?;
+
+    let out_seven = scratch.path("out_7.pdn");
+    let args_seven = [
+        OsString::from("openpaintr"),
+        "apply".into(),
+        "org.example.seed_tint".into(),
+        "--seed".into(),
+        "7".into(),
+        "--layer".into(),
+        "1".into(),
+        input.clone().into(),
+        out_seven.clone().into(),
+    ];
+    let cli = <Cli as clap::Parser>::try_parse_from(args_seven).map_err(io::Error::other)?;
+    execute_with_operations(&Registry::builtin(), &entries, cli.command)
+        .map_err(|errors| io::Error::other(errors.join("\n")))?;
+
+    let entry = entries.get("org.example.seed_tint").expect("registered");
+    let mut editor_seven = Editor::new(opened(&bytes)?);
+    editor_seven.selected = 1;
+    let colors_seven = (Pixel([0, 0, 0, 255]), Pixel([255, 255, 255, 255]), 7);
+    apply_to_editor(
+        &mut editor_seven,
+        entry.as_ref(),
+        colors_seven,
+        &operations::ParamBag::new(),
+        &openpaintr_core::CancelToken::default(),
+    )?;
+    let bytes_seven = fs::read(&out_seven)?;
+    assert!(bytes_seven == pdn(&editor_seven.document)?);
+    assert_eq!(opened(&bytes_seven)?.layer_pixels(1).unwrap()[100].0[0], 7);
+
+    let out_default = scratch.path("out_default.pdn");
+    let args_default = [
+        OsString::from("openpaintr"),
+        "apply".into(),
+        "org.example.seed_tint".into(),
+        "--layer".into(),
+        "1".into(),
+        input.clone().into(),
+        out_default.clone().into(),
+    ];
+    let cli = <Cli as clap::Parser>::try_parse_from(args_default).map_err(io::Error::other)?;
+    execute_with_operations(&Registry::builtin(), &entries, cli.command)
+        .map_err(|errors| io::Error::other(errors.join("\n")))?;
+
+    let mut editor_default = Editor::new(opened(&bytes)?);
+    editor_default.selected = 1;
+    let colors_default = (Pixel([0, 0, 0, 255]), Pixel([255, 255, 255, 255]), 0);
+    apply_to_editor(
+        &mut editor_default,
+        entry.as_ref(),
+        colors_default,
+        &operations::ParamBag::new(),
+        &openpaintr_core::CancelToken::default(),
+    )?;
+    let bytes_default = fs::read(&out_default)?;
+    assert!(bytes_default == pdn(&editor_default.document)?);
+    assert_eq!(
+        opened(&bytes_default)?.layer_pixels(1).unwrap()[100].0[0],
+        0
+    );
+    assert_ne!(bytes_seven, bytes_default);
+
+    for bad in ["--seed=-1", "--seed=abc"] {
+        let args = [
+            OsString::from("openpaintr"),
+            "apply".into(),
+            "org.example.seed_tint".into(),
+            bad.into(),
+            input.clone().into(),
+            scratch.path("bad.pdn").into(),
+        ];
+        let error = <Cli as clap::Parser>::try_parse_from(args)
+            .expect_err("invalid --seed should be rejected")
+            .to_string();
+        assert!(error.contains("--seed"), "{error}");
+    }
+    Ok(())
+}

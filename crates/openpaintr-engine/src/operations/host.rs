@@ -130,6 +130,27 @@ pub struct Prepared<'a> {
 pub struct LastOperation {
     pub id: OperationId,
     pub params: ParamBag,
+    pub seed: u64,
+}
+
+impl LastOperation {
+    /// Applies this recorded operation again to `editor` using its stored
+    /// parameters and seed.
+    pub fn apply(
+        &self,
+        editor: &mut Editor,
+        operation: &dyn Operation,
+        (primary, secondary): (Pixel, Pixel),
+        cancel: &CancelToken,
+    ) -> io::Result<Option<LastOperation>> {
+        apply_to_editor(
+            editor,
+            operation,
+            (primary, secondary, self.seed),
+            &self.params,
+            cancel,
+        )
+    }
 }
 
 /// Validates `params` and runs the reduction over the source.
@@ -358,6 +379,7 @@ pub fn apply_to_editor(
         (changed && descriptor.supports_repeat).then(|| LastOperation {
             id: descriptor.id.clone(),
             params: validated,
+            seed,
         }),
     )
 }
@@ -852,8 +874,8 @@ mod tests {
             &CancelToken::default(),
         )?;
         assert_eq!(
-            last.map(|last| last.id),
-            Some(OperationId::native("test.neighbors"))
+            last.as_ref().map(|last| (&last.id, last.seed)),
+            Some((&OperationId::native("test.neighbors"), 0))
         );
         assert_eq!(editor.history().collect::<Vec<_>>(), ["test"]);
         Ok(())
@@ -1114,6 +1136,88 @@ mod tests {
             &CancelToken::default(),
         )?;
         assert_eq!(*op.seen.lock().unwrap(), Some((300.0, 150.0)));
+        Ok(())
+    }
+
+    #[test]
+    fn repeat_through_last_operation_reuses_the_stored_seed() -> io::Result<()> {
+        struct Seeded {
+            descriptor: OperationDescriptor,
+            schema: UiSchema,
+        }
+
+        impl Operation for Seeded {
+            fn descriptor(&self) -> &OperationDescriptor {
+                &self.descriptor
+            }
+
+            fn schema(&self) -> &UiSchema {
+                &self.schema
+            }
+
+            fn render_tile(
+                &self,
+                ctx: &OperationContext,
+                _: &ParamBag,
+                _: Option<&[u8]>,
+                _: &TileView<'_>,
+                out: &mut [Pixel],
+                _: &CancelToken,
+            ) -> io::Result<()> {
+                let pixel = Pixel([
+                    (ctx.seed & 0xff) as u8,
+                    ((ctx.seed >> 8) & 0xff) as u8,
+                    ((ctx.seed >> 16) & 0xff) as u8,
+                    255,
+                ]);
+                out.fill(pixel);
+                Ok(())
+            }
+        }
+
+        let mut descriptor = Constant::new(Pixel::default()).descriptor;
+        descriptor.id = OperationId::new("org.example.seeded");
+        let operation: Arc<dyn Operation> = Arc::new(Seeded {
+            descriptor,
+            schema: UiSchema::default(),
+        });
+
+        let mut document = Document::new(4, 3)?;
+        let second = document.add_layer("Second")?;
+        let mut editor = Editor::new(document);
+        let seed = 0x12_34_56;
+        let cancel = CancelToken::default();
+
+        let last = apply_to_editor(
+            &mut editor,
+            operation.as_ref(),
+            (Pixel::default(), Pixel::default(), seed),
+            &ParamBag::new(),
+            &cancel,
+        )?
+        .expect("seeded operation records LastOperation");
+        assert_eq!(last.seed, seed);
+        let first_pixels = editor.active_pixels()?.to_vec();
+
+        let zero_out = apply(
+            operation.as_ref(),
+            ctx((4, 3)),
+            &ParamBag::new(),
+            &[Pixel::default(); 12],
+            None,
+            &cancel,
+        )?;
+        assert_ne!(first_pixels, zero_out);
+
+        editor.selected = second;
+        let repeated = last.apply(
+            &mut editor,
+            operation.as_ref(),
+            (Pixel::default(), Pixel::default()),
+            &cancel,
+        )?;
+        assert_eq!(repeated, Some(last));
+        assert_eq!(editor.active_pixels()?, first_pixels.as_slice());
         Ok(())
     }
 }

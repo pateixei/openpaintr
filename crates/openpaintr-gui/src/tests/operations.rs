@@ -250,6 +250,7 @@ fn an_entry_with_a_schema_previews_then_commits_one_entry() {
     );
     let last = driver.app.last_operation.clone().expect("remembered");
     assert_eq!(last.params.float("amount"), Some(1.0));
+    assert_eq!(last.seed, 0);
 }
 
 #[test]
@@ -916,6 +917,151 @@ fn angle_and_center_offset_controls_render_and_update_independently() {
     assert!(
         y_after_y_drag > -0.5 && y_after_y_drag <= 2.0,
         "dragging Y changed Y within bounds: {y_after_y_drag}"
+    );
+}
+
+fn pixel_for_seed(seed: u64) -> Pixel {
+    Pixel([
+        (seed & 0xff) as u8,
+        ((seed >> 8) & 0xff) as u8,
+        ((seed >> 16) & 0xff) as u8,
+        255,
+    ])
+}
+
+struct Seeded {
+    descriptor: OperationDescriptor,
+    schema: UiSchema,
+}
+
+impl Seeded {
+    fn new() -> Self {
+        Self {
+            descriptor: OperationDescriptor {
+                id: OperationId::new("org.example.seeded"),
+                label_key: "test-seeded",
+                kind: OperationKind::Effect,
+                category_key: Some("test-category".into()),
+                shortcut_action: None,
+                shortcuts: DefaultShortcuts::default(),
+                dialog: DialogKind::Schema,
+                supports_repeat: true,
+                order: 0,
+            },
+            schema: UiSchema {
+                nodes: vec![UiNode::Control(ControlSpec {
+                    key: "seed".into(),
+                    label_key: "test-seed".into(),
+                    enabled_if: None,
+                    kind: ControlKind::Seed { default: 0 },
+                })],
+            },
+        }
+    }
+}
+
+impl Operation for Seeded {
+    fn descriptor(&self) -> &OperationDescriptor {
+        &self.descriptor
+    }
+
+    fn schema(&self) -> &UiSchema {
+        &self.schema
+    }
+
+    fn render_tile(
+        &self,
+        ctx: &OperationContext,
+        params: &ParamBag,
+        _: Option<&[u8]>,
+        _: &TileView<'_>,
+        out: &mut [Pixel],
+        _: &CancelToken,
+    ) -> io::Result<()> {
+        assert_eq!(params.get("seed"), Some(ParamValue::Seed(ctx.seed)));
+        out.fill(pixel_for_seed(ctx.seed));
+        Ok(())
+    }
+}
+
+struct SeededProvider;
+
+impl OperationProvider for SeededProvider {
+    fn entries(&self) -> Vec<Arc<dyn Operation>> {
+        vec![Arc::new(Seeded::new())]
+    }
+}
+
+#[test]
+fn seed_control_draws_on_open_reseeds_and_stores_seed_for_repeat() {
+    let drawn: std::collections::BTreeSet<u64> =
+        (0..8).map(|_| crate::operation_ui::draw_seed()).collect();
+    assert!(
+        drawn.len() > 1,
+        "draw_seed should vary across calls: {drawn:?}"
+    );
+
+    let mut driver = driver_with(&SeededProvider);
+    let ctx = driver.ctx.clone();
+    driver
+        .app
+        .run_operation(&ctx, &OperationId::new("org.example.seeded"));
+    wait_for_preview(&mut driver);
+    let output = driver.step();
+
+    let Some(ParamValue::Seed(initial_seed)) = session_params(&driver).get("seed") else {
+        panic!("missing initial seed");
+    };
+    {
+        let Some(ActiveSession::Operation(session)) = &driver.app.tab().session else {
+            panic!("no session");
+        };
+        assert_eq!(session.seed(), initial_seed);
+        assert_eq!(session.context().seed, initial_seed);
+    }
+    assert_eq!(shown(&mut driver)[0], pixel_for_seed(initial_seed));
+    assert!(
+        !text_rects(&output, &initial_seed.to_string()).is_empty(),
+        "initial seed {initial_seed} is shown in the dialog"
+    );
+    assert!(!text_rects(&output, tr("reseed")).is_empty());
+
+    click_text(&mut driver, tr("reseed"));
+    wait_for_preview(&mut driver);
+    let output = driver.step();
+    let Some(ParamValue::Seed(reseeded)) = session_params(&driver).get("seed") else {
+        panic!("missing reseeded seed");
+    };
+    assert_ne!(reseeded, initial_seed, "Reseed must change the seed");
+    {
+        let Some(ActiveSession::Operation(session)) = &driver.app.tab().session else {
+            panic!("no session");
+        };
+        assert_eq!(session.seed(), reseeded);
+        assert_eq!(session.context().seed, reseeded);
+    }
+    assert_eq!(shown(&mut driver)[0], pixel_for_seed(reseeded));
+    assert!(
+        !text_rects(&output, &reseeded.to_string()).is_empty(),
+        "reseeded value {reseeded} is shown in the dialog"
+    );
+
+    click_text(&mut driver, tr("ok"));
+    driver.step();
+    assert!(driver.app.tab().session.is_none());
+    assert_eq!(first_pixel(&driver), pixel_for_seed(reseeded));
+    let last = driver.app.last_operation.clone().expect("remembered");
+    assert_eq!(last.seed, reseeded);
+    assert_eq!(last.params.get("seed"), Some(ParamValue::Seed(reseeded)));
+
+    driver.app.tab_mut().editor.undo().expect("undo");
+    assert_eq!(first_pixel(&driver), Pixel([40, 80, 120, 255]));
+    driver.send_key(egui::Key::F, ctrl());
+    assert!(driver.app.tab().session.is_none());
+    assert_eq!(first_pixel(&driver), pixel_for_seed(reseeded));
+    assert_eq!(
+        driver.app.last_operation.as_ref().map(|last| last.seed),
+        Some(reseeded)
     );
 }
 
