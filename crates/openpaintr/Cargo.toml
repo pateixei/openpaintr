@@ -10,10 +10,12 @@ description = "Layered raster image editor for Linux with Paint.NET file support
 readme = "../../README.md"
 
 [features]
-default = ["gui", "parallel"]
+default = ["gui", "parallel", "plugins"]
 # Computes image rows on several threads.
 parallel = ["openpaintr-cli/parallel", "openpaintr-gui?/parallel"]
 gui = ["dep:openpaintr-gui"]
+# Installed plugin packages and the `plugin` commands.
+plugins = ["openpaintr-cli/plugins"]
 
 [dependencies]
 openpaintr-cli.workspace = true

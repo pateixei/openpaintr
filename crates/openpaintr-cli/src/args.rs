@@ -15,6 +15,10 @@ use openpaintr_engine::geometry::{Orthogonal, Resampling};
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
+    /// Plugin packages in this directory, in place of the system and user ones
+    #[cfg(feature = "plugins")]
+    #[arg(long, global = true, value_name = "DIRECTORY")]
+    pub plugins: Option<PathBuf>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -49,6 +53,61 @@ pub enum Command {
     Operations,
     /// Apply an adjustment or effect, as `operations` lists them
     Apply(ApplyArgs),
+    /// Check, pack, and test plugin packages
+    #[cfg(feature = "plugins")]
+    Plugin(PluginArgs),
+}
+
+/// `plugin`: the package commands.
+#[cfg(feature = "plugins")]
+#[derive(Args, Debug)]
+pub struct PluginArgs {
+    #[command(subcommand)]
+    pub command: PluginCommand,
+}
+
+#[cfg(feature = "plugins")]
+#[derive(Debug, Subcommand)]
+pub enum PluginCommand {
+    /// Check a package file or a package directory, reporting each problem with its file
+    Check(CheckArgs),
+    /// Check a package directory and build its archive
+    Pack(PackArgs),
+    /// Run every entry at its default parameters on a picture, twice, and time it
+    Test(TestArgs),
+}
+
+#[cfg(feature = "plugins")]
+#[derive(Args, Debug)]
+pub struct CheckArgs {
+    /// A `.openpdnr-plugin` file, or a package directory
+    pub path: PathBuf,
+}
+
+#[cfg(feature = "plugins")]
+#[derive(Args, Debug)]
+pub struct PackArgs {
+    /// The package directory: manifest.json, ui.json, the module, and i18n/
+    pub directory: PathBuf,
+    /// The archive to write [default: <id>-<version>.openpdnr-plugin in this directory]
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+    /// Replace the archive if it exists
+    #[arg(long)]
+    pub force: bool,
+}
+
+#[cfg(feature = "plugins")]
+#[derive(Args, Debug)]
+pub struct TestArgs {
+    /// The `.openpdnr-plugin` file to test
+    pub package: PathBuf,
+    /// A picture to run on, instead of the built-in one
+    #[arg(long, value_name = "FILE")]
+    pub image: Option<PathBuf>,
+    /// Random seed for operations that use one
+    #[arg(long, default_value_t = 0, value_name = "SEED")]
+    pub seed: u64,
 }
 
 /// The files a command reads and writes: one input and its output, or several

@@ -32,14 +32,10 @@ fn ensure_wasm_target_installed() {
     );
 }
 
-/// Builds `sdk/test-packages/<name>` for `wasm32-wasip2` and zips its manifest,
-/// interface, component, and English catalog into `<name>.openpdnr-plugin` in a
-/// new temporary directory. The directory is returned with the file: keep it
-/// alive while the package is in use.
-///
-/// The build uses its own target directory, `target/plugin-test-packages`
-/// (decision D5), never the workspace's.
-pub fn sdk_package(name: &str) -> (TempDir, PathBuf) {
+/// Builds `sdk/test-packages/<name>` for `wasm32-wasip2` and returns the
+/// component. The build uses its own target directory,
+/// `target/plugin-test-packages`, never the workspace's (decision D5).
+pub fn sdk_build(name: &str) -> Vec<u8> {
     ensure_wasm_target_installed();
     let root = workspace_root();
     let package_dir = root.join("sdk/test-packages").join(name);
@@ -65,15 +61,22 @@ pub fn sdk_package(name: &str) -> (TempDir, PathBuf) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr),
     );
-
     let crate_name = name.replace('-', "_");
-    let wasm = fs::read(
+    fs::read(
         target_dir
             .join("wasm32-wasip2/release")
             .join(format!("{crate_name}.wasm")),
     )
-    .expect("read compiled test package component");
+    .expect("read compiled test package component")
+}
 
+/// Builds `sdk/test-packages/<name>` and zips its manifest, interface, component,
+/// and English catalog into `<name>.openpdnr-plugin` in a new temporary
+/// directory. The directory is returned with the file: keep it alive while the
+/// package is in use.
+pub fn sdk_package(name: &str) -> (TempDir, PathBuf) {
+    let wasm = sdk_build(name);
+    let package_dir = workspace_root().join("sdk/test-packages").join(name);
     let dir = tempfile::tempdir().expect("create tempdir");
     let path = dir.path().join(format!("{name}.openpdnr-plugin"));
     let file = fs::File::create(&path).expect("create package file");
@@ -95,6 +98,29 @@ pub fn sdk_package(name: &str) -> (TempDir, PathBuf) {
     }
     writer.finish().expect("finish zip archive");
     (dir, path)
+}
+
+/// Builds `sdk/test-packages/<name>` and copies its package files, with the
+/// component, into a new unpacked directory, as `plugin pack` reads them.
+pub fn sdk_directory(name: &str) -> (TempDir, PathBuf) {
+    let wasm = sdk_build(name);
+    let package_dir = workspace_root().join("sdk/test-packages").join(name);
+    let dir = tempfile::tempdir().expect("create tempdir");
+    let root = dir.path().join(name);
+    fs::create_dir_all(root.join("i18n")).expect("create i18n dir");
+    fs::copy(
+        package_dir.join("manifest.json"),
+        root.join("manifest.json"),
+    )
+    .expect("copy manifest");
+    fs::copy(package_dir.join("ui.json"), root.join("ui.json")).expect("copy ui.json");
+    fs::copy(
+        package_dir.join("i18n/en-us.json"),
+        root.join("i18n/en-us.json"),
+    )
+    .expect("copy en-us.json");
+    fs::write(root.join("plugin.wasm"), wasm).expect("write plugin.wasm");
+    (dir, root)
 }
 
 pub fn valid_manifest_json(needs_reduction: bool) -> String {

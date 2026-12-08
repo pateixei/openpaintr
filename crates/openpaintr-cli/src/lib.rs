@@ -6,6 +6,8 @@
 
 mod args;
 mod info;
+#[cfg(feature = "plugins")]
+mod plugin_commands;
 
 use std::{
     ffi::OsString,
@@ -44,11 +46,20 @@ const MERGED_LAYER: &str = "Merged image";
 /// wrong. Without arguments it explains the commands. The exit code is 0 for
 /// success, 1 for a failed command, and 2 for wrong arguments.
 pub fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
-    run_with(&Registry::builtin(), args)
+    run_inner(&Registry::builtin(), true, args)
 }
 
-/// [`run`] with the formats of `registry`.
+/// [`run`] with the formats of `registry`, and without the installed plugin
+/// packages: only the directory given by `--plugins` is searched.
 pub fn run_with(registry: &Registry, args: impl IntoIterator<Item = OsString>) -> ExitCode {
+    run_inner(registry, false, args)
+}
+
+fn run_inner(
+    registry: &Registry,
+    installed: bool,
+    args: impl IntoIterator<Item = OsString>,
+) -> ExitCode {
     let args: Vec<_> = args.into_iter().collect();
     if args.is_empty() {
         return report(
@@ -61,13 +72,27 @@ pub fn run_with(registry: &Registry, args: impl IntoIterator<Item = OsString>) -
         registry,
         std::iter::once(OsString::from("openpaintr")).chain(args),
     ) {
-        Ok(cli) => report(execute_with(registry, cli.command)),
+        Ok(cli) => report(execute_cli(registry, installed, cli)),
         // Help goes to the standard output, and mistakes to the standard error.
         Err(error) => {
             let _ = error.print();
             ExitCode::from(u8::try_from(error.exit_code()).unwrap_or(2))
         }
     }
+}
+
+/// Runs a parsed command. `apply` and `operations` take the adjustments and
+/// effects of the installed packages, and of `--plugins` when it is given.
+fn execute_cli(registry: &Registry, installed: bool, cli: Cli) -> Result<(), Vec<String>> {
+    #[cfg(feature = "plugins")]
+    if matches!(cli.command, Command::Apply(_) | Command::Operations) {
+        let searches = plugin_commands::searches(installed, cli.plugins.clone());
+        let entries = plugin_commands::load_operations(&searches);
+        return execute_with_operations(registry, &entries, cli.command);
+    }
+    #[cfg(not(feature = "plugins"))]
+    let _ = installed;
+    execute_with(registry, cli.command)
 }
 
 /// The commands, offering the formats of `registry`.
@@ -221,6 +246,8 @@ pub fn execute_with_operations(
                 Ok(document)
             })
         }
+        #[cfg(feature = "plugins")]
+        Command::Plugin(args) => plugin_commands::execute(registry, args),
     }
 }
 

@@ -58,7 +58,12 @@ fn help_goes_to_the_output_and_wrong_arguments_to_the_errors() {
         let output = run(&scratch.0, &[help]);
         assert_eq!(output.status.code(), Some(0), "{help}");
         let text = String::from_utf8_lossy(&output.stdout);
-        assert!(text.contains("Usage: openpaintr <COMMAND>"), "{text}");
+        // The global `--plugins` option appears only with the `plugins` feature.
+        #[cfg(feature = "plugins")]
+        let usage = "Usage: openpaintr [OPTIONS] <COMMAND>";
+        #[cfg(not(feature = "plugins"))]
+        let usage = "Usage: openpaintr <COMMAND>";
+        assert!(text.contains(usage), "{text}");
         assert!(text.contains("export-layer"), "{text}");
         assert!(output.stderr.is_empty());
     }

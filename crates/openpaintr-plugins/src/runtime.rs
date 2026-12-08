@@ -23,6 +23,35 @@ wasmtime::component::bindgen!({ path: "wit", world: "operation-plugin" });
 
 pub(crate) use openpdnr::plugin::types as wit;
 
+/// The engine settings every component is compiled with (decision D9).
+fn engine_config() -> Config {
+    let mut config = Config::new();
+    config.wasm_component_model(true);
+    config.epoch_interruption(true);
+    config.cranelift_nan_canonicalization(true);
+    config.wasm_relaxed_simd(false);
+    config
+}
+
+/// What a component declares, found without running it (`plugin check`).
+pub(crate) struct Inspection {
+    pub imports: Vec<String>,
+    pub exports: Vec<String>,
+}
+
+/// Compiles `wasm` and lists its imports and exports. Nothing is run.
+pub(crate) fn inspect(wasm: &[u8]) -> Result<Inspection, String> {
+    let engine = Engine::new(&engine_config()).map_err(|err| err.to_string())?;
+    let component = Component::new(&engine, wasm).map_err(|err| err.to_string())?;
+    let imports = component_imports(&engine, &component);
+    let exports = component
+        .component_type()
+        .exports(&engine)
+        .map(|(name, _)| name.to_owned())
+        .collect();
+    Ok(Inspection { imports, exports })
+}
+
 /// Period of the epoch ticker; one tick is the cancellation latency.
 pub const EPOCH_TICK_MS: u64 = 10;
 
@@ -112,13 +141,8 @@ pub(crate) struct PackageRuntime {
 impl PackageRuntime {
     /// Prepares the engine and linker. The component is compiled on first use.
     pub fn new(package_id: &str, wasm_bytes: Vec<u8>, limits: RuntimeLimits) -> io::Result<Self> {
-        let mut config = Config::new();
-        config.wasm_component_model(true);
-        config.epoch_interruption(true);
-        config.cranelift_nan_canonicalization(true);
-        config.wasm_relaxed_simd(false);
-
-        let engine = Engine::new(&config).map_err(|err| run_error(package_id, err.to_string()))?;
+        let engine =
+            Engine::new(&engine_config()).map_err(|err| run_error(package_id, err.to_string()))?;
         let mut linker = Linker::new(&engine);
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker)
             .map_err(|err| run_error(package_id, err.to_string()))?;

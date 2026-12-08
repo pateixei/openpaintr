@@ -360,26 +360,28 @@ fn every_command_is_covered() {
         .get_subcommands()
         .map(|command| command.get_name().to_owned())
         .collect();
-    assert_eq!(
-        names,
-        [
-            "info",
-            "convert",
-            "flatten",
-            "resize",
-            "canvas-size",
-            "rotate",
-            "flip",
-            "export-layer",
-            "png",
-            "pdn",
-            "demo",
-            "demo-png",
-            "formats",
-            "operations",
-            "apply"
-        ]
-    );
+    // `plugin` is covered by its own tests in `openpaintr-plugins` and `check_and_pack`.
+    let expected: Vec<&str> = [
+        "info",
+        "convert",
+        "flatten",
+        "resize",
+        "canvas-size",
+        "rotate",
+        "flip",
+        "export-layer",
+        "png",
+        "pdn",
+        "demo",
+        "demo-png",
+        "formats",
+        "operations",
+        "apply",
+    ]
+    .into_iter()
+    .chain(cfg!(feature = "plugins").then_some("plugin"))
+    .collect();
+    assert_eq!(names, expected);
 }
 
 /// What the interface saves after applying `id` to each of `layers` in turn,

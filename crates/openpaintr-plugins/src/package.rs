@@ -1,4 +1,5 @@
-//! Reading and size-limiting `.openpdnr-plugin` ZIP archives.
+//! Reading and size-limiting `.openpdnr-plugin` ZIP archives, and the
+//! unpacked directories that `openpaintr plugin pack` reads.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -30,8 +31,49 @@ pub struct Package {
     pub translations: BTreeMap<String, Vec<u8>>,
 }
 
+/// The files of a package by their archive names, such as `manifest.json` and
+/// `i18n/en-us.json`. Their contents are not parsed here.
+pub type Entries = BTreeMap<String, Vec<u8>>;
+
 /// Reads and validates a `.openpdnr-plugin` archive without executing any code.
 pub fn read_package(path: &Path) -> io::Result<Package> {
+    Package::from_entries(read_entries(path)?)
+}
+
+impl Package {
+    /// Parses the files of a package, which must hold a manifest, an interface,
+    /// and the module the manifest names.
+    pub fn from_entries(mut entries: Entries) -> io::Result<Self> {
+        let manifest = {
+            let bytes = entries
+                .get("manifest.json")
+                .ok_or_else(|| package_error("missing manifest.json"))?;
+            manifest::parse_manifest(bytes)?
+        };
+        let ui_json = entries
+            .remove("ui.json")
+            .ok_or_else(|| interface_error("missing ui.json"))?;
+        let wasm = entries
+            .remove(&manifest.wasm)
+            .ok_or_else(|| package_error(format!("missing wasm module {}", manifest.wasm)))?;
+        let translations = entries
+            .into_iter()
+            .filter_map(|(name, bytes)| {
+                name.strip_prefix("i18n/")
+                    .map(|file| (file.to_owned(), bytes))
+            })
+            .collect();
+        Ok(Self {
+            manifest,
+            ui_json,
+            wasm,
+            translations,
+        })
+    }
+}
+
+/// Reads every file of an archive, within the limits, without parsing them.
+pub fn read_entries(path: &Path) -> io::Result<Entries> {
     let bytes = openpaintr_engine::files::read_capped(path, MAX_PACKAGE_BYTES).map_err(|err| {
         if err
             .get_ref()
@@ -55,7 +97,7 @@ pub fn read_package(path: &Path) -> io::Result<Package> {
     }
 
     let mut seen_names = BTreeSet::new();
-    let mut i18n_entries = Vec::new();
+    let mut file_names = Vec::new();
     let mut total_uncompressed = 0_u64;
 
     // Inspect every header before decompressing any entry into memory.
@@ -92,48 +134,61 @@ pub fn read_package(path: &Path) -> io::Result<Package> {
                 "entry {name} exceeds compression ratio limit"
             )));
         }
-        if !entry.is_dir() && name.starts_with("i18n/") {
-            i18n_entries.push(name);
+        if !entry.is_dir() {
+            file_names.push(name);
         }
     }
 
     let mut total_read = 0_u64;
-    let manifest_bytes = read_entry(
-        &mut archive,
-        "manifest.json",
-        MAX_ENTRY_BYTES,
-        &mut total_read,
-    )?
-    .ok_or_else(|| package_error("missing manifest.json"))?;
-    let manifest = manifest::parse_manifest(&manifest_bytes)?;
-
-    let ui_json = read_entry(&mut archive, "ui.json", MAX_ENTRY_BYTES, &mut total_read)?
-        .ok_or_else(|| interface_error("missing ui.json"))?;
-
-    let wasm = read_entry(
-        &mut archive,
-        &manifest.wasm,
-        MAX_ENTRY_BYTES,
-        &mut total_read,
-    )?
-    .ok_or_else(|| package_error(format!("missing wasm module {}", manifest.wasm)))?;
-
-    let mut translations = BTreeMap::new();
-    for entry_name in i18n_entries {
-        let Some(file_name) = entry_name.strip_prefix("i18n/") else {
-            continue;
-        };
-        let content = read_entry(&mut archive, &entry_name, MAX_ENTRY_BYTES, &mut total_read)?
-            .ok_or_else(|| package_error(format!("missing translation entry {entry_name}")))?;
-        translations.insert(file_name.to_owned(), content);
+    let mut entries = Entries::new();
+    for name in file_names {
+        let content = read_entry(&mut archive, &name, MAX_ENTRY_BYTES, &mut total_read)?
+            .ok_or_else(|| package_error(format!("missing archive entry {name}")))?;
+        entries.insert(name, content);
     }
+    Ok(entries)
+}
 
-    Ok(Package {
-        manifest,
-        ui_json,
-        wasm,
-        translations,
-    })
+/// Reads the files of an unpacked package directory that make up the package:
+/// `manifest.json`, `ui.json`, the module the manifest names, and `i18n/*.json`.
+/// A missing file is left out; the checks report it.
+pub fn read_directory(dir: &Path) -> io::Result<Entries> {
+    let mut entries = Entries::new();
+    let manifest_path = dir.join("manifest.json");
+    if !manifest_path.is_file() {
+        return Ok(entries);
+    }
+    let manifest_bytes = openpaintr_engine::files::read_capped(&manifest_path, MAX_ENTRY_BYTES)?;
+    // A manifest that does not parse names no module; the checks report why.
+    let wasm_name = manifest::parse_manifest(&manifest_bytes)
+        .ok()
+        .map(|manifest| manifest.wasm);
+    entries.insert("manifest.json".to_owned(), manifest_bytes);
+    let mut names = vec!["ui.json".to_owned()];
+    names.extend(wasm_name);
+    for name in names {
+        let path = dir.join(&name);
+        if path.is_file() {
+            let bytes = openpaintr_engine::files::read_capped(&path, MAX_ENTRY_BYTES)?;
+            entries.insert(name, bytes);
+        }
+    }
+    let translations = dir.join("i18n");
+    if translations.is_dir() {
+        let mut files: Vec<_> = std::fs::read_dir(&translations)?
+            .collect::<io::Result<Vec<_>>>()?
+            .into_iter()
+            .map(|entry| entry.path())
+            .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "json"))
+            .collect();
+        files.sort();
+        for path in files {
+            let file = path.file_name().unwrap_or_default().to_string_lossy();
+            let bytes = openpaintr_engine::files::read_capped(&path, MAX_ENTRY_BYTES)?;
+            entries.insert(format!("i18n/{file}"), bytes);
+        }
+    }
+    Ok(entries)
 }
 
 fn read_entry(

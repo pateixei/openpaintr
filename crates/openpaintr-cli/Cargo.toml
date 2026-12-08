@@ -7,8 +7,10 @@ publish = false
 description = "The command line of OpenPaintR"
 
 [features]
-default = ["parallel"]
+default = ["parallel", "plugins"]
 parallel = ["openpaintr-core/parallel", "openpaintr-engine/parallel"]
+# Installed plugin packages and the `plugin` commands. Without it, the build has no WebAssembly runtime.
+plugins = ["dep:openpaintr-plugins"]
 
 [dependencies]
 openpaintr-core.workspace = true
@@ -17,6 +19,7 @@ openpaintr-engine.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+openpaintr-plugins = { workspace = true, optional = true }
 
 [dev-dependencies]
 openpaintr-engine = { workspace = true, features = ["test-support"] }

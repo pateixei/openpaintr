@@ -2723,6 +2723,7 @@ dependencies = [
  "openpaintr-codecs",
  "openpaintr-core",
  "openpaintr-engine",
+ "openpaintr-plugins",
  "serde",
  "serde_json",
 ]

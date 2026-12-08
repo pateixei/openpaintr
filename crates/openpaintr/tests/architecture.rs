@@ -82,7 +82,12 @@ const RULES: &[Rule] = &[
     },
     Rule {
         name: "openpaintr-cli",
-        internal: &["openpaintr-codecs", "openpaintr-core", "openpaintr-engine"],
+        internal: &[
+            "openpaintr-codecs",
+            "openpaintr-core",
+            "openpaintr-engine",
+            "openpaintr-plugins",
+        ],
         external: Some(&["clap", "serde", "serde_json"]),
         headless: true,
     },
