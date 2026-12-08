@@ -1,4 +1,4 @@
-//! Windows: settings roam with the user's profile and state stays local.
+//! Windows: settings roam with the user's profile and state/data stay local.
 
 use std::path::PathBuf;
 
@@ -10,7 +10,7 @@ const NAME: &str = "OpenPaintR";
 pub(crate) fn user_dir(env: &Environment<'_>, kind: UserDirectory) -> Option<PathBuf> {
     let (variable, below_profile) = match kind {
         UserDirectory::Config => ("APPDATA", ["AppData", "Roaming"]),
-        UserDirectory::State => ("LOCALAPPDATA", ["AppData", "Local"]),
+        UserDirectory::State | UserDirectory::Data => ("LOCALAPPDATA", ["AppData", "Local"]),
     };
     env.absolute(System::Windows, variable)
         .or_else(|| {
@@ -34,6 +34,15 @@ pub(crate) fn translation_dirs(env: &Environment<'_>, data: Option<PathBuf>) -> 
     let user = data.or_else(|| user_dir(env, UserDirectory::Config));
     directories.extend(user.map(|base| base.join("translations")));
     directories
+}
+
+/// `%ProgramData%\OpenPaintR\plugins`, falling back to
+/// `C:\ProgramData\OpenPaintR\plugins` when `ProgramData` is unset or relative.
+pub(crate) fn system_plugin_dirs(env: &Environment<'_>) -> Vec<PathBuf> {
+    let base = env
+        .absolute(System::Windows, "ProgramData")
+        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+    vec![base.join(NAME).join("plugins")]
 }
 
 pub(crate) const FONT_FILES: &[(&str, &str, &str)] = &[

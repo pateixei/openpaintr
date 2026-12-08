@@ -34,6 +34,15 @@ pub(crate) fn translation_dirs(env: &Environment<'_>, data: Option<PathBuf>) -> 
     directories
 }
 
+/// `/Library/Application Support/OpenPaintR/Plugins`.
+pub(crate) fn system_plugin_dirs() -> Vec<PathBuf> {
+    vec![
+        PathBuf::from("/Library/Application Support")
+            .join(NAME)
+            .join("Plugins"),
+    ]
+}
+
 /// The Text tool's fixed list has no macOS fonts yet; the system fonts item
 /// replaces the list with discovery.
 pub(crate) const FONT_FILES: &[(&str, &str, &str)] = &[];
