@@ -170,3 +170,93 @@ pub fn build_invert_package() -> (TempDir, PathBuf) {
     writer.finish().expect("finish zip archive");
     (dir, archive_path)
 }
+
+/// Builds one of the `tests/guests/` crates for `wasm32-wasip2` and returns its
+/// component. The crate's name is `plugin-test-guest-<name>`.
+pub fn guest_component(name: &str) -> Vec<u8> {
+    ensure_wasm_target_installed();
+    let root = workspace_root();
+    let guest_manifest = root.join(format!(
+        "crates/openpaintr-plugins/tests/guests/{name}/Cargo.toml"
+    ));
+    let target_dir = root.join("target/plugin-test-guests");
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let output = Command::new(cargo)
+        .args([
+            "build",
+            "--release",
+            "--target",
+            "wasm32-wasip2",
+            "--manifest-path",
+        ])
+        .arg(&guest_manifest)
+        .arg("--target-dir")
+        .arg(&target_dir)
+        .output()
+        .expect("invoke cargo build for a test guest");
+    assert!(
+        output.status.success(),
+        "failed to build test guest {name}:\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let file = format!("plugin_test_guest_{}.wasm", name.replace('-', "_"));
+    fs::read(target_dir.join("wasm32-wasip2/release").join(file))
+        .expect("read compiled test guest component")
+}
+
+/// The manifest of a one-entry package with the given identifier and version.
+pub fn manifest_with(id: &str, version: &str) -> String {
+    format!(
+        r#"{{
+  "schema_version": 1,
+  "id": "{id}",
+  "name": "Test package",
+  "version": "{version}",
+  "api_version": "1.0",
+  "author": "OpenPaintR",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {{
+      "key": "invert-colors",
+      "kind": "adjustment",
+      "label": "menu.run",
+      "order": 1000,
+      "capabilities": {{
+        "needs_reduction": false,
+        "max_halo_px": 0,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false
+      }}
+    }}
+  ]
+}}"#
+    )
+}
+
+/// Zips a one-entry package with the given identifier, version, and component.
+pub fn package_file(dir: &Path, file_name: &str, id: &str, version: &str, wasm: &[u8]) -> PathBuf {
+    let path = dir.join(file_name);
+    let file = fs::File::create(&path).expect("create package file");
+    let mut writer = ZipWriter::new(file);
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    for (name, bytes) in [
+        ("manifest.json", manifest_with(id, version).into_bytes()),
+        ("ui.json", valid_ui_json().as_bytes().to_vec()),
+        ("plugin.wasm", wasm.to_vec()),
+        ("i18n/en-us.json", br#"{ "menu.run": "Run" }"#.to_vec()),
+    ] {
+        writer.start_file(name, options).expect("start zip entry");
+        writer.write_all(&bytes).expect("write zip entry");
+    }
+    writer.finish().expect("finish zip archive");
+    path
+}
+
+/// The diagnostic key carried by an error, if it has one.
+pub fn diagnostic_key(err: &std::io::Error) -> Option<&'static str> {
+    err.get_ref()?
+        .downcast_ref::<openpaintr_core::Diagnostic>()
+        .map(openpaintr_core::Diagnostic::key)
+}

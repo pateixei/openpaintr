@@ -700,5 +700,10 @@
   "plugin-error-interface": "Il file di interfaccia del plugin non è valido: {0}",
   "plugin-error-translation": "Il file di traduzione del plugin non è valido: {0}",
   "plugin-error-capability": "Il plugin utilizza una funzionalità non supportata: {0}",
-  "plugin-error-run": "Errore del plugin {0}: {1}"
+  "plugin-error-run": "Errore del plugin {0}: {1}",
+  "plugin-error-compile": "Impossibile compilare il plugin {0}: {1}",
+  "plugin-error-import": "Il plugin {0} importa {1}, che i plugin non possono usare",
+  "plugin-error-collision": "Il plugin {0} ha lo stesso identificatore di un altro plugin: {1}",
+  "plugin-error-override-unconfirmed": "Il plugin {0} sostituirebbe un plugin installato, il che richiede la conferma dell'utente",
+  "plugin-error-cancelled": "Il plugin {0} è stato annullato"
 }

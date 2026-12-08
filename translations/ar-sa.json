@@ -700,5 +700,10 @@
   "plugin-error-interface": "ملف واجهة الملحق غير صالح: {0}",
   "plugin-error-translation": "ملف ترجمة الملحق غير صالح: {0}",
   "plugin-error-capability": "يستخدم الملحق إمكانية غير مدعومة: {0}",
-  "plugin-error-run": "فشل الملحق {0}: {1}"
+  "plugin-error-run": "فشل الملحق {0}: {1}",
+  "plugin-error-compile": "تعذّر تجميع الإضافة {0}: {1}",
+  "plugin-error-import": "الإضافة {0} تستورد {1}، وهذا غير مسموح للإضافات",
+  "plugin-error-collision": "للإضافة {0} المعرّف نفسه لإضافة أخرى: {1}",
+  "plugin-error-override-unconfirmed": "ستحل الإضافة {0} محل إضافة مثبتة، وهذا يتطلب تأكيد المستخدم",
+  "plugin-error-cancelled": "أُلغيت الإضافة {0}"
 }

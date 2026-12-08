@@ -700,5 +700,10 @@
   "plugin-error-interface": "Die Plugin-Schnittstellendatei ist ungültig: {0}",
   "plugin-error-translation": "Die Plugin-Übersetzungsdatei ist ungültig: {0}",
   "plugin-error-capability": "Das Plugin verwendet eine nicht unterstützte Funktion: {0}",
-  "plugin-error-run": "Plugin {0} ist fehlgeschlagen: {1}"
+  "plugin-error-run": "Plugin {0} ist fehlgeschlagen: {1}",
+  "plugin-error-compile": "Das Plugin {0} konnte nicht kompiliert werden: {1}",
+  "plugin-error-import": "Das Plugin {0} importiert {1}, was Plugins nicht verwenden dürfen",
+  "plugin-error-collision": "Das Plugin {0} hat dieselbe Kennung wie ein anderes Plugin: {1}",
+  "plugin-error-override-unconfirmed": "Das Plugin {0} würde ein installiertes Plugin ersetzen, was die Bestätigung durch den Benutzer erfordert",
+  "plugin-error-cancelled": "Das Plugin {0} wurde abgebrochen"
 }

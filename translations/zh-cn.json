@@ -700,5 +700,10 @@
   "plugin-error-interface": "插件界面文件无效：{0}",
   "plugin-error-translation": "插件翻译文件无效：{0}",
   "plugin-error-capability": "插件使用了不受支持的功能：{0}",
-  "plugin-error-run": "插件 {0} 失败：{1}"
+  "plugin-error-run": "插件 {0} 失败：{1}",
+  "plugin-error-compile": "无法编译插件 {0}：{1}",
+  "plugin-error-import": "插件 {0} 导入了 {1}，插件不允许使用它",
+  "plugin-error-collision": "插件 {0} 与另一个插件的标识符相同：{1}",
+  "plugin-error-override-unconfirmed": "插件 {0} 将替换已安装的插件，需要用户确认",
+  "plugin-error-cancelled": "插件 {0} 已取消"
 }

@@ -10,12 +10,26 @@ use crate::{
     messages::{capability_error, interface_error},
     operation::WasmOperation,
     package::read_package,
-    runtime::PackageRuntime,
+    runtime::{PackageRuntime, RuntimeLimits},
 };
 
 /// Registry provider for the entries of one loaded `.openpdnr-plugin` package.
 pub struct WasmProvider {
+    id: String,
+    version: String,
     entries: Vec<Arc<WasmOperation>>,
+}
+
+impl WasmProvider {
+    /// The package's `id`.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The package's SemVer `version`, as written in its manifest.
+    pub fn version(&self) -> &str {
+        &self.version
+    }
 }
 
 impl OperationProvider for WasmProvider {
@@ -27,8 +41,14 @@ impl OperationProvider for WasmProvider {
     }
 }
 
-/// Reads, validates, and compiles one `.openpdnr-plugin` package.
+/// Reads and validates one `.openpdnr-plugin` package with the default limits.
+/// Its component is compiled on the first call of one of its entries.
 pub fn load_package(path: &Path) -> io::Result<WasmProvider> {
+    load_package_with(path, RuntimeLimits::DEFAULT)
+}
+
+/// Like [`load_package`], with the limits of each call given.
+pub fn load_package_with(path: &Path, limits: RuntimeLimits) -> io::Result<WasmProvider> {
     let package = read_package(path)?;
     let mut interfaces = parse_interface(&package.ui_json, &package.manifest)?;
     let _translations = parse_translations(&package.translations)?;
@@ -42,9 +62,10 @@ pub fn load_package(path: &Path) -> io::Result<WasmProvider> {
         }
     }
 
-    let runtime = Arc::new(PackageRuntime::compile(
+    let runtime = Arc::new(PackageRuntime::new(
         &package.manifest.id,
-        &package.wasm,
+        package.wasm,
+        limits,
     )?);
     let mut entries = Vec::with_capacity(package.manifest.entries.len());
     for entry in &package.manifest.entries {
@@ -59,5 +80,9 @@ pub fn load_package(path: &Path) -> io::Result<WasmProvider> {
         )));
     }
 
-    Ok(WasmProvider { entries })
+    Ok(WasmProvider {
+        id: package.manifest.id.clone(),
+        version: package.manifest.version.clone(),
+        entries,
+    })
 }

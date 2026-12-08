@@ -2,7 +2,12 @@
 
 use std::{
     io,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::Duration,
 };
 
 use openpaintr_core::{CancelToken, Pixel};
@@ -14,8 +19,8 @@ use openpaintr_engine::operations::{
 use crate::{
     interface::EntryInterface,
     manifest::{EntryKind, Manifest, ManifestEntry},
-    messages::{capability_error, run_error},
-    runtime::{Instance, PackageRuntime, wit},
+    messages::{cancelled_error, capability_error, run_error},
+    runtime::{Instance, PackageRuntime, Stop, wit},
 };
 
 /// One operation registry entry backed by a WebAssembly component.
@@ -75,7 +80,15 @@ impl WasmOperation {
         self.descriptor.id.as_str()
     }
 
-    fn with_instance<T>(&self, run: impl FnOnce(&mut Instance) -> io::Result<T>) -> io::Result<T> {
+    /// Runs one call on a pooled instance. While it runs, a watcher thread
+    /// copies the token's cancellation into the instance's flag, which the
+    /// epoch callback reads every tick.
+    fn with_instance<T>(
+        &self,
+        cancel: &CancelToken,
+        run: impl FnOnce(&mut Instance) -> io::Result<T>,
+    ) -> io::Result<T> {
+        cancel.check()?;
         let pooled = self
             .pool
             .lock()
@@ -85,8 +98,31 @@ impl WasmOperation {
             Some(instance) => instance,
             None => self.runtime.instantiate(self.id_str())?,
         };
-        instance.reset_deadline();
-        let result = run(&mut instance);
+        let flag = Arc::new(AtomicBool::new(false));
+        instance.begin_call(flag.clone());
+        let finished = AtomicBool::new(false);
+        let result = thread::scope(|scope| {
+            let watcher = scope.spawn(|| {
+                while !finished.load(Ordering::Acquire) {
+                    if cancel.is_cancelled() {
+                        flag.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                    thread::park_timeout(Duration::from_millis(1));
+                }
+            });
+            let result = run(&mut instance);
+            finished.store(true, Ordering::Release);
+            watcher.thread().unpark();
+            result
+        });
+        match instance.stop_reason() {
+            Some(Stop::Cancelled) => return Err(cancelled_error(self.id_str())),
+            Some(Stop::TimeLimit) => {
+                return Err(run_error(self.id_str(), "the call exceeded its time limit"));
+            }
+            None => {}
+        }
         // A trapped or failing instance is dropped rather than reused.
         if result.is_ok() {
             self.pool
@@ -178,7 +214,7 @@ impl Operation for WasmOperation {
         let normalized = self.schema.validate(params)?;
         let wit_ctx = context(ctx);
         let wit_params = params_to_wit(&normalized);
-        let returned = self.with_instance(|instance| {
+        let returned = self.with_instance(cancel, |instance| {
             instance
                 .plugin
                 .call_validate_params(&mut instance.store, &wit_ctx, &wit_params)
@@ -200,7 +236,7 @@ impl Operation for WasmOperation {
         cancel.check()?;
         let wit_ctx = context(ctx);
         let wit_params = params_to_wit(params);
-        let plan = self.with_instance(|instance| {
+        let plan = self.with_instance(cancel, |instance| {
             instance
                 .plugin
                 .call_plan_render(&mut instance.store, &wit_ctx, &wit_params)
@@ -255,7 +291,7 @@ impl Operation for WasmOperation {
         let wit_ctx = context(ctx);
         let wit_params = params_to_wit(params);
         let bytes = Pixel::to_rgba_bytes(src.pixels)?;
-        let result = self.with_instance(|instance| {
+        let result = self.with_instance(cancel, |instance| {
             instance
                 .plugin
                 .call_render_tile(

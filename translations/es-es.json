@@ -700,5 +700,10 @@
   "plugin-error-interface": "El archivo de interfaz del complemento no es válido: {0}",
   "plugin-error-translation": "El archivo de traducción del complemento no es válido: {0}",
   "plugin-error-capability": "El complemento usa una capacidad no compatible: {0}",
-  "plugin-error-run": "Error del complemento {0}: {1}"
+  "plugin-error-run": "Error del complemento {0}: {1}",
+  "plugin-error-compile": "No se pudo compilar el plugin {0}: {1}",
+  "plugin-error-import": "El plugin {0} importa {1}, que los plugins no pueden usar",
+  "plugin-error-collision": "El plugin {0} tiene el mismo identificador que otro plugin: {1}",
+  "plugin-error-override-unconfirmed": "El plugin {0} reemplazaría un plugin instalado, lo que requiere la confirmación del usuario",
+  "plugin-error-cancelled": "Se canceló el plugin {0}"
 }

@@ -700,5 +700,10 @@
   "plugin-error-interface": "Le fichier d’interface du greffon n’est pas valide : {0}",
   "plugin-error-translation": "Le fichier de traduction du greffon n’est pas valide : {0}",
   "plugin-error-capability": "Le greffon utilise une capacité non prise en charge : {0}",
-  "plugin-error-run": "Échec du greffon {0} : {1}"
+  "plugin-error-run": "Échec du greffon {0} : {1}",
+  "plugin-error-compile": "Le plugin {0} n'a pas pu être compilé : {1}",
+  "plugin-error-import": "Le plugin {0} importe {1}, ce qui n'est pas autorisé pour les plugins",
+  "plugin-error-collision": "Le plugin {0} a le même identifiant qu'un autre plugin : {1}",
+  "plugin-error-override-unconfirmed": "Le plugin {0} remplacerait un plugin installé, ce qui exige la confirmation de l'utilisateur",
+  "plugin-error-cancelled": "Le plugin {0} a été annulé"
 }

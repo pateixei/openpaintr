@@ -700,5 +700,10 @@
   "plugin-error-interface": "O arquivo de interface do plugin é inválido: {0}",
   "plugin-error-translation": "O arquivo de tradução do plugin é inválido: {0}",
   "plugin-error-capability": "O plugin usa um recurso sem suporte: {0}",
-  "plugin-error-run": "Falha no plugin {0}: {1}"
+  "plugin-error-run": "Falha no plugin {0}: {1}",
+  "plugin-error-compile": "O plugin {0} não pôde ser compilado: {1}",
+  "plugin-error-import": "O plugin {0} importa {1}, que os plugins não podem usar",
+  "plugin-error-collision": "O plugin {0} tem o mesmo identificador de outro plugin: {1}",
+  "plugin-error-override-unconfirmed": "O plugin {0} substituiria um plugin instalado, o que exige a confirmação do usuário",
+  "plugin-error-cancelled": "O plugin {0} foi cancelado"
 }

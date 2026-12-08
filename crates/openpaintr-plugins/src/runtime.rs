@@ -2,32 +2,63 @@
 
 use std::{
     io,
-    sync::{Arc, Condvar, Mutex},
+    sync::{
+        Arc, Condvar, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use wasmtime::{
-    Config, Engine, Store, StoreLimits, StoreLimitsBuilder,
+    Config, Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline,
     component::{Component, Linker, ResourceTable},
 };
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
-use crate::messages::run_error;
+use crate::imports::{ALLOWED_IMPORTS, component_imports};
+use crate::messages::{compile_error, import_error, run_error};
 
 wasmtime::component::bindgen!({ path: "wit", world: "operation-plugin" });
 
 pub(crate) use openpdnr::plugin::types as wit;
 
-pub const MAX_LINEAR_MEMORY_BYTES: usize = 256 * 1024 * 1024;
+/// Period of the epoch ticker; one tick is the cancellation latency.
 pub const EPOCH_TICK_MS: u64 = 10;
-pub const EPOCH_DEADLINE_TICKS: u64 = 3000;
 
-/// Per-instance store data: an empty WASI context and a 256 MiB memory limiter.
+/// Limits of one call, as decision D9 of the plugin engine plan names them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RuntimeLimits {
+    /// Longest a single call may run.
+    pub time: Duration,
+    /// Linear memory one instance may grow to.
+    pub memory_bytes: usize,
+}
+
+impl RuntimeLimits {
+    pub const DEFAULT: Self = Self {
+        time: Duration::from_secs(30),
+        memory_bytes: 256 * 1024 * 1024,
+    };
+}
+
+/// Why a call was stopped by the sandbox rather than by the guest itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stop {
+    Cancelled,
+    TimeLimit,
+}
+
+/// Per-instance store data: an empty WASI context, memory limits, and the
+/// state of the call in progress.
 pub(crate) struct State {
     wasi: WasiCtx,
     table: ResourceTable,
     limits: StoreLimits,
+    cancelled: Arc<AtomicBool>,
+    started: Instant,
+    time_limit: Duration,
+    pub(crate) stop: Option<Stop>,
 }
 
 impl WasiView for State {
@@ -45,21 +76,42 @@ pub(crate) struct Instance {
 }
 
 impl Instance {
-    pub fn reset_deadline(&mut self) {
-        self.store.set_epoch_deadline(EPOCH_DEADLINE_TICKS);
+    /// Starts a call: it stops when `cancelled` is set or the time limit passes.
+    pub fn begin_call(&mut self, cancelled: Arc<AtomicBool>) {
+        let state = self.store.data_mut();
+        state.cancelled = cancelled;
+        state.started = Instant::now();
+        state.stop = None;
+        self.store.set_epoch_deadline(1);
+    }
+
+    /// The reason the sandbox stopped the call, if it did.
+    pub fn stop_reason(&self) -> Option<Stop> {
+        self.store.data().stop
     }
 }
 
+/// A component failure kept as text, so that every caller gets its own error.
+#[derive(Clone, Debug)]
+enum LoadFailure {
+    Compile(String),
+    Import(String),
+}
+
 pub(crate) struct PackageRuntime {
+    id: String,
     engine: Engine,
-    component: Component,
+    wasm: Vec<u8>,
     linker: Linker<State>,
+    limits: RuntimeLimits,
+    component: OnceLock<Result<Component, LoadFailure>>,
     ticker_stop: Arc<(Mutex<bool>, Condvar)>,
     ticker_thread: Option<JoinHandle<()>>,
 }
 
 impl PackageRuntime {
-    pub fn compile(package_id: &str, wasm_bytes: &[u8]) -> io::Result<Self> {
+    /// Prepares the engine and linker. The component is compiled on first use.
+    pub fn new(package_id: &str, wasm_bytes: Vec<u8>, limits: RuntimeLimits) -> io::Result<Self> {
         let mut config = Config::new();
         config.wasm_component_model(true);
         config.epoch_interruption(true);
@@ -67,8 +119,6 @@ impl PackageRuntime {
         config.wasm_relaxed_simd(false);
 
         let engine = Engine::new(&config).map_err(|err| run_error(package_id, err.to_string()))?;
-        let component = Component::new(&engine, wasm_bytes)
-            .map_err(|err| run_error(package_id, err.to_string()))?;
         let mut linker = Linker::new(&engine);
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker)
             .map_err(|err| run_error(package_id, err.to_string()))?;
@@ -94,26 +144,66 @@ impl PackageRuntime {
             .map_err(|err| run_error(package_id, err.to_string()))?;
 
         Ok(Self {
+            id: package_id.to_owned(),
             engine,
-            component,
+            wasm: wasm_bytes,
             linker,
+            limits,
+            component: OnceLock::new(),
             ticker_stop,
             ticker_thread: Some(ticker_thread),
         })
     }
 
+    /// The compiled component, compiled and checked against the import rule on first use.
+    fn component(&self, entry_id: &str) -> io::Result<&Component> {
+        let loaded = self.component.get_or_init(|| {
+            let component = Component::new(&self.engine, &self.wasm)
+                .map_err(|err| LoadFailure::Compile(err.to_string()))?;
+            for import in component_imports(&self.engine, &component) {
+                if !ALLOWED_IMPORTS.contains(&import.as_str()) {
+                    return Err(LoadFailure::Import(import));
+                }
+            }
+            Ok(component)
+        });
+        match loaded {
+            Ok(component) => Ok(component),
+            Err(LoadFailure::Compile(message)) => Err(compile_error(&self.id, message.clone())),
+            Err(LoadFailure::Import(import)) => Err(import_error(entry_id, import.clone())),
+        }
+    }
+
     pub fn instantiate(&self, entry_id: &str) -> io::Result<Instance> {
+        let component = self.component(entry_id)?;
         let state = State {
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),
             limits: StoreLimitsBuilder::new()
-                .memory_size(MAX_LINEAR_MEMORY_BYTES)
+                .memory_size(self.limits.memory_bytes)
                 .build(),
+            cancelled: Arc::new(AtomicBool::new(false)),
+            started: Instant::now(),
+            time_limit: self.limits.time,
+            stop: None,
         };
         let mut store = Store::new(&self.engine, state);
         store.limiter(|state| &mut state.limits);
-        store.set_epoch_deadline(EPOCH_DEADLINE_TICKS);
-        let plugin = OperationPlugin::instantiate(&mut store, &self.component, &self.linker)
+        // Every tick the callback decides: stop for cancellation or the time limit, or go on.
+        store.epoch_deadline_callback(|mut context| {
+            let state = context.data_mut();
+            if state.cancelled.load(Ordering::Relaxed) {
+                state.stop = Some(Stop::Cancelled);
+                return Err(wasmtime::Error::msg("plugin call cancelled"));
+            }
+            if state.started.elapsed() >= state.time_limit {
+                state.stop = Some(Stop::TimeLimit);
+                return Err(wasmtime::Error::msg("plugin call exceeded its time limit"));
+            }
+            Ok(UpdateDeadline::Continue(1))
+        });
+        store.set_epoch_deadline(1);
+        let plugin = OperationPlugin::instantiate(&mut store, component, &self.linker)
             .map_err(|err| run_error(entry_id, err.to_string()))?;
         Ok(Instance { store, plugin })
     }

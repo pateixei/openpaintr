@@ -22,6 +22,11 @@ messages! {
     TRANSLATION = "plugin-error-translation" => "The plugin translation file is invalid: {0}";
     CAPABILITY = "plugin-error-capability" => "The plugin uses an unsupported capability: {0}";
     RUN = "plugin-error-run" => "Plugin {0} failed: {1}";
+    COMPILE = "plugin-error-compile" => "Plugin {0} could not be compiled: {1}";
+    IMPORT = "plugin-error-import" => "Plugin {0} imports {1}, which plugins may not use";
+    COLLISION = "plugin-error-collision" => "Plugin {0} has the same identifier as another plugin: {1}";
+    OVERRIDE = "plugin-error-override-unconfirmed" => "Plugin {0} would replace an installed plugin, which needs the user's confirmation";
+    CANCELLED = "plugin-error-cancelled" => "Plugin {0} was cancelled";
 }
 
 pub fn package_error(detail: impl Into<String>) -> io::Error {
@@ -77,6 +82,46 @@ pub fn run_error(entry_id: impl Into<String>, message: impl Into<String>) -> io:
         io::ErrorKind::Other,
         RUN,
         vec![("0", entry_id.into()), ("1", message.into())],
+    )
+}
+
+pub fn compile_error(plugin_id: impl Into<String>, detail: impl Into<String>) -> io::Error {
+    Diagnostic::io_with_args(
+        io::ErrorKind::InvalidData,
+        COMPILE,
+        vec![("0", plugin_id.into()), ("1", detail.into())],
+    )
+}
+
+pub fn import_error(entry_id: impl Into<String>, import: impl Into<String>) -> io::Error {
+    Diagnostic::io_with_args(
+        io::ErrorKind::PermissionDenied,
+        IMPORT,
+        vec![("0", entry_id.into()), ("1", import.into())],
+    )
+}
+
+pub fn collision_error(plugin_id: impl Into<String>, detail: impl Into<String>) -> io::Error {
+    Diagnostic::io_with_args(
+        io::ErrorKind::AlreadyExists,
+        COLLISION,
+        vec![("0", plugin_id.into()), ("1", detail.into())],
+    )
+}
+
+pub fn override_error(plugin_id: impl Into<String>) -> io::Error {
+    Diagnostic::io_with_args(
+        io::ErrorKind::AlreadyExists,
+        OVERRIDE,
+        vec![("0", plugin_id.into())],
+    )
+}
+
+pub fn cancelled_error(entry_id: impl Into<String>) -> io::Error {
+    Diagnostic::io_with_args(
+        io::ErrorKind::Interrupted,
+        CANCELLED,
+        vec![("0", entry_id.into())],
     )
 }
 

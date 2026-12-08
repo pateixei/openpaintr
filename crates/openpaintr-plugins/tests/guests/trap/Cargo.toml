@@ -1,0 +1,16 @@
+[package]
+name = "plugin-test-guest-trap"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "=0.63.0"
+
+[profile.release]
+panic = "abort"
+
+[workspace]
