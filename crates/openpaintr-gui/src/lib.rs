@@ -171,6 +171,9 @@ struct App {
     formats: Arc<Registry>,
     /// Every adjustment and effect.
     operations: Arc<operations::Registry>,
+    /// A rebuilt registry staged to replace `operations` at the start of the
+    /// next frame, so one frame never observes two registries.
+    pending_operations: Option<Arc<operations::Registry>>,
     /// What Repeat applies again.
     last_operation: Option<operations::LastOperation>,
     layer_dialog: Option<LayerPropertiesDialog>,
@@ -243,6 +246,7 @@ impl App {
             paste_resize_dialog: None,
             formats: Arc::new(Registry::builtin()),
             operations,
+            pending_operations: None,
             last_operation: None,
             layer_dialog: None,
             show_file_dialog: file_dialog::system(),

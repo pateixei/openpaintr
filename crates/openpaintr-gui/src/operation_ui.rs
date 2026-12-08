@@ -216,7 +216,8 @@ impl App {
             return;
         };
         self.finish_opacity();
-        let label = operation.descriptor().label_key;
+        let descriptor = operation.descriptor();
+        let label = super::editor::HistoryLabel::operation(descriptor.label_key, descriptor.kind);
         let result = self.tab_mut().editor.commit_layer_preview(after, label);
         if result.is_ok() {
             self.remember(operation.as_ref(), &validated);

@@ -7,7 +7,7 @@ use openpaintr_core::{BlendMode, Pixel, for_each_row, try_vec_filled, try_vec_wi
 
 use super::{
     Editor, Join, blit_onto_blank, canvas_fitting,
-    history::{EdgeChange, Edit, Restoring},
+    history::{EdgeChange, Edit, HistoryLabel, Restoring},
     over, summed,
 };
 use crate::{
@@ -23,17 +23,23 @@ use crate::{
 };
 
 impl Editor {
-    pub fn set_selection(&mut self, selection: Option<Selection>, label: &'static str) -> bool {
+    pub fn set_selection(
+        &mut self,
+        selection: Option<Selection>,
+        label: impl Into<HistoryLabel>,
+    ) -> bool {
         self.finish_stroke();
         let size = self.document.dimensions();
         let selection = selection.filter(|s| s.bounds(size).is_some());
         if self.selection != selection {
             let before = mem::replace(&mut self.selection, selection.clone());
-            self.record(Edit::Selection {
+            self.record(
                 label,
-                before,
-                after: selection,
-            });
+                Edit::Selection {
+                    before,
+                    after: selection,
+                },
+            );
             return true;
         }
         false
@@ -60,11 +66,15 @@ impl Editor {
         self.set_selection(Some(selection), "invert-selection");
     }
 
-    pub fn fill_selection(&mut self, color: Pixel, label: &'static str) -> io::Result<bool> {
+    pub fn fill_selection(
+        &mut self,
+        color: Pixel,
+        label: impl Into<HistoryLabel>,
+    ) -> io::Result<bool> {
         self.edit_selection(Some(color), label)
     }
 
-    pub fn erase_selection(&mut self, label: &'static str) -> io::Result<bool> {
+    pub fn erase_selection(&mut self, label: impl Into<HistoryLabel>) -> io::Result<bool> {
         self.edit_selection(None, label)
     }
 
@@ -190,7 +200,11 @@ impl Editor {
         Ok(changed)
     }
 
-    fn edit_selection(&mut self, color: Option<Pixel>, label: &'static str) -> io::Result<bool> {
+    fn edit_selection(
+        &mut self,
+        color: Option<Pixel>,
+        label: impl Into<HistoryLabel>,
+    ) -> io::Result<bool> {
         self.finish_stroke();
         let Some(selection) = &self.selection else {
             return Ok(false);
@@ -465,17 +479,19 @@ impl Editor {
         if let Some((_, cut)) = cut_from {
             // Taken out again, for the history to add both layers together.
             let piece = self.document.remove_layer(index)?;
-            return self.apply_and_record(Edit::Restored {
-                paste: Box::new(Edit::LayerInserted {
-                    label: "paste-new-layer",
-                    index,
-                    data: Some(piece),
-                    prev_selected: self.selected,
-                    prev_selection: None,
-                }),
-                edge,
-                cut,
-            });
+            return self.apply_and_record(
+                "paste-new-layer",
+                Edit::Restored {
+                    paste: Box::new(Edit::LayerInserted {
+                        index,
+                        data: Some(piece),
+                        prev_selected: self.selected,
+                        prev_selection: None,
+                    }),
+                    edge,
+                    cut,
+                },
+            );
         }
         let prev_selected = self.selected;
         let prev_selection = self.selection.take();
@@ -741,11 +757,14 @@ impl Editor {
             blend: BlendMode::Merge,
             selection: Some(selection),
         };
-        self.apply_and_record(Edit::Restored {
-            paste: Box::new(paste),
-            edge,
-            cut,
-        })
+        self.apply_and_record(
+            "paste",
+            Edit::Restored {
+                paste: Box::new(paste),
+                edge,
+                cut,
+            },
+        )
     }
 
     pub fn apply_transform(

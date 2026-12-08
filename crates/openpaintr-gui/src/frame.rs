@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use eframe::egui::{self, Align, Color32, RichText, vec2};
 
 use super::{
@@ -97,7 +99,36 @@ impl App {
         }
     }
 
+    /// Stages a new operation registry to take effect at the start of the next
+    /// frame; the current frame keeps its live `Arc<Registry>` unchanged.
+    #[allow(dead_code)]
+    pub(crate) fn queue_operations(&mut self, registry: Arc<super::operations::Registry>) {
+        self.pending_operations = Some(registry);
+    }
+
+    /// Rebuilds the operation registry from `providers` via
+    /// `Registry::from_providers` and stages it for the start of the next frame.
+    #[allow(dead_code)]
+    pub(crate) fn rebuild_operations(
+        &mut self,
+        providers: &[(
+            &dyn super::operations::OperationProvider,
+            super::operations::Origin,
+        )],
+    ) -> Vec<(super::operations::OperationId, std::io::Error)> {
+        let (registry, rejected) = super::operations::Registry::from_providers(providers);
+        self.queue_operations(Arc::new(registry));
+        rejected
+    }
+
+    fn apply_pending_operations(&mut self) {
+        if let Some(next) = self.pending_operations.take() {
+            self.operations = next;
+        }
+    }
+
     pub(super) fn ui_frame(&mut self, ctx: &egui::Context) {
+        self.apply_pending_operations();
         self.locale.with(|| self.localized_frame(ctx));
     }
 

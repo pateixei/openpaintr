@@ -5,11 +5,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use openpaintr_core::{CancelToken, Pixel};
-use openpaintr_engine::operations::{
-    DefaultShortcuts, DialogKind, Operation, OperationContext, OperationDescriptor, OperationId,
-    OperationKind, OperationProvider, OperationSession, Origin, ParamBag, Registry, TileView,
-    UiSchema,
+use openpaintr_core::{CancelToken, Document, Pixel};
+use openpaintr_engine::{
+    editor::{Editor, HistoryLabel},
+    operations::{
+        DefaultShortcuts, DialogKind, Operation, OperationContext, OperationDescriptor,
+        OperationId, OperationKind, OperationProvider, OperationSession, Origin, ParamBag,
+        Registry, TileView, UiSchema, apply_to_editor,
+    },
 };
 
 struct SwapFill {
@@ -175,4 +178,76 @@ fn from_providers_adds_in_order_and_collects_rejections() {
     assert!(registry.get("com.example.first").is_some());
     assert!(registry.get("com.example.second").is_some());
     assert!(registry.get("openpaintr.reserved").is_none());
+}
+
+#[test]
+fn history_entries_keep_owned_label_and_kind_after_registry_rebuild() -> io::Result<()> {
+    let entry = Arc::new(SwapFill::new(
+        "com.example.swap_fill",
+        Pixel([12, 34, 56, 255]),
+        None,
+    ));
+    let provider = SingleEntryProvider(entry);
+    let (registry_a, rejected_a) = Registry::from_providers(&[(&provider, Origin::External)]);
+    assert!(rejected_a.is_empty());
+
+    let mut document = Document::new(4, 4)?;
+    document.layer_pixels_mut(0)?.fill(Pixel([10, 20, 30, 255]));
+    let mut editor = Editor::new(document);
+
+    let swap_op = registry_a
+        .get("com.example.swap_fill")
+        .expect("entry present in registry A")
+        .clone();
+    let colors = (Pixel::default(), Pixel::default(), 0);
+    apply_to_editor(
+        &mut editor,
+        swap_op.as_ref(),
+        colors,
+        &ParamBag::new(),
+        &CancelToken::default(),
+    )?;
+
+    let invert_op = registry_a
+        .get("openpaintr.invert_colors")
+        .expect("native invert_colors present")
+        .clone();
+    apply_to_editor(
+        &mut editor,
+        invert_op.as_ref(),
+        colors,
+        &ParamBag::new(),
+        &CancelToken::default(),
+    )?;
+
+    editor.add_layer()?;
+
+    let (registry_b, rejected_b) = Registry::from_providers(&[]);
+    assert!(rejected_b.is_empty());
+    drop(registry_a);
+    assert!(registry_b.get("com.example.swap_fill").is_none());
+
+    let expected = vec![
+        HistoryLabel::operation("test-swap-fill", OperationKind::Effect),
+        HistoryLabel::operation("invert-colors", OperationKind::Adjustment),
+        HistoryLabel::new("add-layer"),
+    ];
+    assert_eq!(
+        editor.history_entries().cloned().collect::<Vec<_>>(),
+        expected
+    );
+
+    while editor.undo()? {}
+    assert_eq!(editor.history_entries().count(), 0);
+    assert_eq!(
+        editor.redo_entries().rev().cloned().collect::<Vec<_>>(),
+        expected
+    );
+
+    while editor.redo()? {}
+    assert_eq!(
+        editor.history_entries().cloned().collect::<Vec<_>>(),
+        expected
+    );
+    Ok(())
 }

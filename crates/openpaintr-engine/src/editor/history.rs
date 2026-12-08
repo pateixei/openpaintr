@@ -1,4 +1,4 @@
-use std::{io, mem};
+use std::{fmt, io, mem};
 
 use openpaintr_core::{
     BlendMode, Document, LayerData, LayerMeta, LayerProps, Pixel, Pixels, try_vec_with_capacity,
@@ -7,56 +7,105 @@ use openpaintr_core::{
 use super::{Editor, PixelChange, SelectionSwap, Storage, bounds_of, difference, paint};
 use crate::{
     engine_messages::{INVALID_PREVIEW_SIZE, MISSING_ACTIVE_LAYER, failed, invalid_input},
+    operations::OperationKind,
     selection::{Bounds, Point, Selection, bounds_size},
 };
 
+/// Owned label and optional operation kind recorded when a history entry is
+/// created, so its text and icon no longer depend on the live operation
+/// registry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryLabel {
+    pub label: String,
+    pub kind: Option<OperationKind>,
+}
+
+impl HistoryLabel {
+    /// A history label for a built-in editor action.
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            kind: None,
+        }
+    }
+
+    /// A history label for an adjustment or effect from the operation
+    /// registry, recording its kind when the entry is created.
+    pub fn operation(label: impl Into<String>, kind: OperationKind) -> Self {
+        Self {
+            label: label.into(),
+            kind: Some(kind),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.label
+    }
+}
+
+impl From<&str> for HistoryLabel {
+    fn from(label: &str) -> Self {
+        Self::new(label)
+    }
+}
+
+impl From<String> for HistoryLabel {
+    fn from(label: String) -> Self {
+        Self::new(label)
+    }
+}
+
+impl AsRef<str> for HistoryLabel {
+    fn as_ref(&self) -> &str {
+        &self.label
+    }
+}
+
+impl fmt::Display for HistoryLabel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
 pub(super) enum Edit {
     Raster {
-        label: &'static str,
         layer: usize,
         pixels: Vec<PixelChange>,
         selection: SelectionSwap,
     },
     /// Applying it exchanges `other` with that rectangle of the layer.
     RasterRect {
-        label: &'static str,
         layer: usize,
         rect: Bounds,
         other: Vec<Pixel>,
         selection: SelectionSwap,
     },
     Selection {
-        label: &'static str,
         before: Option<Selection>,
         after: Option<Selection>,
     },
     Document {
-        label: &'static str,
         other: Document,
         other_layer: usize,
         other_selection: Option<Selection>,
     },
     LayerPixels {
-        label: &'static str,
         layer: usize,
         other: Pixels,
         selection: SelectionSwap,
     },
     LayerInserted {
-        label: &'static str,
         index: usize,
         data: Option<LayerData>,
         prev_selected: usize,
         prev_selection: Option<Selection>,
     },
     LayerRemoved {
-        label: &'static str,
         index: usize,
         data: Option<LayerData>,
         prev_selected: usize,
     },
     LayerMoved {
-        label: &'static str,
         from: usize,
         to: usize,
         prev_selected: usize,
@@ -68,7 +117,6 @@ pub(super) enum Edit {
         prev_selected: usize,
     },
     LayerMetadata {
-        label: &'static str,
         layer: usize,
         before: LayerMeta,
         after: LayerMeta,
@@ -119,23 +167,6 @@ pub(super) struct Restoring {
 }
 
 impl Edit {
-    fn label(&self) -> &str {
-        match self {
-            Self::Raster { label, .. }
-            | Self::RasterRect { label, .. }
-            | Self::Selection { label, .. }
-            | Self::Document { label, .. }
-            | Self::LayerPixels { label, .. }
-            | Self::LayerInserted { label, .. }
-            | Self::LayerRemoved { label, .. }
-            | Self::LayerMoved { label, .. }
-            | Self::LayerMetadata { label, .. } => label,
-            Self::LayerMergedDown { .. } => "merge-layer-down",
-            Self::PastedMerge { .. } => "paste",
-            Self::Restored { paste, .. } => paste.label(),
-        }
-    }
-
     fn approx_bytes(&self) -> usize {
         match self {
             Self::Raster { pixels, .. } => pixels.len() * mem::size_of::<PixelChange>() + 64,
@@ -407,6 +438,7 @@ impl Edit {
 }
 
 pub(super) struct HistoryEntry {
+    pub(super) label: HistoryLabel,
     pub(super) edit: Edit,
     before: u64,
     after: u64,
@@ -416,11 +448,23 @@ pub(super) struct HistoryEntry {
 
 impl Editor {
     pub fn history(&self) -> impl DoubleEndedIterator<Item = &str> + ExactSizeIterator {
-        self.undo.iter().map(|entry| entry.edit.label())
+        self.undo.iter().map(|entry| entry.label.as_str())
     }
 
     pub fn redo_history(&self) -> impl DoubleEndedIterator<Item = &str> + ExactSizeIterator {
-        self.redo.iter().map(|entry| entry.edit.label())
+        self.redo.iter().map(|entry| entry.label.as_str())
+    }
+
+    pub fn history_entries(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = &HistoryLabel> + ExactSizeIterator {
+        self.undo.iter().map(|entry| &entry.label)
+    }
+
+    pub fn redo_entries(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = &HistoryLabel> + ExactSizeIterator {
+        self.redo.iter().map(|entry| &entry.label)
     }
 
     pub fn undo_len(&self) -> usize {
@@ -469,20 +513,22 @@ impl Editor {
 
     pub(super) fn record_inserted_layer(
         &mut self,
-        label: &'static str,
+        label: impl Into<HistoryLabel>,
         index: usize,
         prev_selected: usize,
         prev_selection: Option<Selection>,
     ) {
         self.selected = index;
         self.mark_full_refresh();
-        self.record(Edit::LayerInserted {
+        self.record(
             label,
-            index,
-            data: None,
-            prev_selected,
-            prev_selection,
-        });
+            Edit::LayerInserted {
+                index,
+                data: None,
+                prev_selected,
+                prev_selection,
+            },
+        );
     }
 
     fn swap_selection(&mut self, swap: &mut SelectionSwap) {
@@ -496,7 +542,7 @@ impl Editor {
     pub(super) fn commit_changes(
         &mut self,
         changes: Vec<PixelChange>,
-        label: &'static str,
+        label: impl Into<HistoryLabel>,
     ) -> io::Result<bool> {
         let Some(rect) = bounds_of(changes.iter().map(|change| change.0)) else {
             return Ok(false);
@@ -505,7 +551,6 @@ impl Editor {
         let layer = self.selected;
         let edit = match Storage::for_change(changes.len(), rect, size) {
             Storage::Sparse => Edit::Raster {
-                label,
                 layer,
                 pixels: changes,
                 selection: None,
@@ -526,14 +571,12 @@ impl Editor {
                 }
                 match storage {
                     Storage::Rect => Edit::RasterRect {
-                        label,
                         layer,
                         rect,
                         other,
                         selection: None,
                     },
                     _ => Edit::LayerPixels {
-                        label,
                         layer,
                         other: other.into(),
                         selection: None,
@@ -541,7 +584,7 @@ impl Editor {
                 }
             }
         };
-        self.apply_and_record(edit)?;
+        self.apply_and_record(label, edit)?;
         Ok(true)
     }
 
@@ -551,7 +594,7 @@ impl Editor {
         &mut self,
         after: Vec<Pixel>,
         selection: SelectionSwap,
-        label: &'static str,
+        label: impl Into<HistoryLabel>,
     ) -> io::Result<()> {
         self.finish_stroke();
         let size = self.document.dimensions();
@@ -569,14 +612,12 @@ impl Editor {
         });
         let edit = match (storage, rect) {
             (Storage::Rect, Some(rect)) => Edit::RasterRect {
-                label,
                 layer,
                 rect,
                 other: paint::crop(&after, size, rect)?,
                 selection,
             },
             (Storage::Layer, _) => Edit::LayerPixels {
-                label,
                 layer,
                 other: after.into(),
                 selection,
@@ -595,26 +636,29 @@ impl Editor {
                     }
                 }
                 Edit::Raster {
-                    label,
                     layer,
                     pixels,
                     selection,
                 }
             }
         };
-        self.apply_and_record(edit)
+        self.apply_and_record(label, edit)
     }
 
-    pub(super) fn apply_and_record(&mut self, mut edit: Edit) -> io::Result<()> {
+    pub(super) fn apply_and_record(
+        &mut self,
+        label: impl Into<HistoryLabel>,
+        mut edit: Edit,
+    ) -> io::Result<()> {
         edit.apply(self, true)?;
-        self.record(edit);
+        self.record(label, edit);
         Ok(())
     }
 
     pub fn commit_layer_preview(
         &mut self,
         after_pixels: Vec<Pixel>,
-        label: &'static str,
+        label: impl Into<HistoryLabel>,
     ) -> io::Result<bool> {
         self.finish_stroke();
         let source = self.active_pixels()?;
@@ -629,17 +673,16 @@ impl Editor {
         &mut self,
         document: Document,
         layer: usize,
-        label: &'static str,
+        label: impl Into<HistoryLabel>,
     ) -> io::Result<()> {
         self.finish_stroke();
         let mut edit = Edit::Document {
-            label,
             other: document,
             other_layer: layer,
             other_selection: None,
         };
         edit.apply(self, true)?;
-        self.record(edit);
+        self.record(label, edit);
         Ok(())
     }
 
@@ -699,7 +742,7 @@ impl Editor {
     /// Records changes that the layer already shows.
     pub(super) fn record_applied(
         &mut self,
-        label: &'static str,
+        label: impl Into<HistoryLabel>,
         layer: usize,
         changes: Vec<PixelChange>,
     ) {
@@ -710,12 +753,14 @@ impl Editor {
         let storage = Storage::for_change(changes.len(), rect, size);
         let area = match storage {
             Storage::Sparse => {
-                self.record(Edit::Raster {
+                self.record(
                     label,
-                    layer,
-                    pixels: changes,
-                    selection: None,
-                });
+                    Edit::Raster {
+                        layer,
+                        pixels: changes,
+                        selection: None,
+                    },
+                );
                 return;
             }
             Storage::Rect => rect,
@@ -731,12 +776,14 @@ impl Editor {
             Ok(other) => other,
             // The sparse form needs no further memory.
             Err(_) => {
-                self.record(Edit::Raster {
+                self.record(
                     label,
-                    layer,
-                    pixels: changes,
-                    selection: None,
-                });
+                    Edit::Raster {
+                        layer,
+                        pixels: changes,
+                        selection: None,
+                    },
+                );
                 return;
             }
         };
@@ -744,24 +791,25 @@ impl Editor {
         for ((x, y), before, _) in changes {
             other[((y - area.0.1) * width + (x - area.0.0)) as usize] = before;
         }
-        self.record(match storage {
-            Storage::Rect => Edit::RasterRect {
-                label,
-                layer,
-                rect,
-                other,
-                selection: None,
+        self.record(
+            label,
+            match storage {
+                Storage::Rect => Edit::RasterRect {
+                    layer,
+                    rect,
+                    other,
+                    selection: None,
+                },
+                _ => Edit::LayerPixels {
+                    layer,
+                    other: other.into(),
+                    selection: None,
+                },
             },
-            _ => Edit::LayerPixels {
-                label,
-                layer,
-                other: other.into(),
-                selection: None,
-            },
-        });
+        );
     }
 
-    pub(super) fn record(&mut self, edit: Edit) {
+    pub(super) fn record(&mut self, label: impl Into<HistoryLabel>, edit: Edit) {
         self.restoring = None;
         let before = self.revision;
         if edit.touches_pixels() {
@@ -782,6 +830,7 @@ impl Editor {
         let bytes = edit.approx_bytes().saturating_add(new_mask);
         self.undo_bytes = self.undo_bytes.saturating_add(bytes);
         self.undo.push_back(HistoryEntry {
+            label: label.into(),
             edit,
             before,
             after: self.revision,
