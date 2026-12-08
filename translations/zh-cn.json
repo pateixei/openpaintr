@@ -687,5 +687,9 @@
   "x-mark": "叉号",
   "unit-px": "像素",
   "unit-in": "英寸",
-  "unit-cm": "厘米"
+  "unit-cm": "厘米",
+  "unit-deg": "°",
+  "angle-label": "{0} (°)",
+  "center-offset-x": "X",
+  "center-offset-y": "Y"
 }

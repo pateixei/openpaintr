@@ -809,3 +809,282 @@ fn apply_with_parameters_matches_the_interface() -> io::Result<()> {
     assert!(fs::read(&output)? == pdn(&editor.document)?);
     Ok(())
 }
+
+struct RotateTint(operations::OperationDescriptor, operations::UiSchema);
+
+impl RotateTint {
+    fn new() -> Self {
+        use operations::{ControlKind, ControlSpec, UiNode};
+        Self(
+            operations::OperationDescriptor {
+                id: operations::OperationId::new("org.example.rotate_tint"),
+                label_key: "rotate_tint",
+                kind: operations::OperationKind::Effect,
+                category_key: Some("test".into()),
+                shortcut_action: None,
+                shortcuts: operations::DefaultShortcuts::default(),
+                dialog: operations::DialogKind::Schema,
+                supports_repeat: true,
+                order: u32::MAX,
+            },
+            operations::UiSchema {
+                nodes: vec![UiNode::Control(ControlSpec {
+                    key: "angle".into(),
+                    label_key: "angle".into(),
+                    enabled_if: None,
+                    kind: ControlKind::Angle {
+                        min: -180.0,
+                        max: 180.0,
+                        default: 0.0,
+                        decimals: 1,
+                    },
+                })],
+            },
+        )
+    }
+}
+
+impl operations::Operation for RotateTint {
+    fn descriptor(&self) -> &operations::OperationDescriptor {
+        &self.0
+    }
+
+    fn schema(&self) -> &operations::UiSchema {
+        &self.1
+    }
+
+    fn render_tile(
+        &self,
+        _: &operations::OperationContext,
+        params: &operations::ParamBag,
+        _: Option<&[u8]>,
+        src: &operations::TileView<'_>,
+        out: &mut [Pixel],
+        _: &openpaintr_core::CancelToken,
+    ) -> io::Result<()> {
+        let angle = params.float("angle").unwrap_or(0.0);
+        let red = ((angle + 180.0) / 360.0 * 255.0).round() as u8;
+        for (out, pixel) in out.iter_mut().zip(src.pixels) {
+            *out = Pixel([red, pixel.0[1], pixel.0[2], pixel.0[3]]);
+        }
+        Ok(())
+    }
+}
+
+impl operations::OperationProvider for RotateTint {
+    fn entries(&self) -> Vec<std::sync::Arc<dyn operations::Operation>> {
+        vec![std::sync::Arc::new(RotateTint::new())]
+    }
+}
+
+struct OffsetTint(operations::OperationDescriptor, operations::UiSchema);
+
+impl OffsetTint {
+    fn new() -> Self {
+        use operations::{ControlKind, ControlSpec, UiNode};
+        Self(
+            operations::OperationDescriptor {
+                id: operations::OperationId::new("org.example.offset_tint"),
+                label_key: "offset_tint",
+                kind: operations::OperationKind::Effect,
+                category_key: Some("test".into()),
+                shortcut_action: None,
+                shortcuts: operations::DefaultShortcuts::default(),
+                dialog: operations::DialogKind::Schema,
+                supports_repeat: true,
+                order: u32::MAX,
+            },
+            operations::UiSchema {
+                nodes: vec![UiNode::Control(ControlSpec {
+                    key: "center".into(),
+                    label_key: "center".into(),
+                    enabled_if: None,
+                    kind: ControlKind::CenterOffset {
+                        min: (-1.0, -2.0),
+                        max: (1.0, 2.0),
+                        default: (0.0, 0.0),
+                    },
+                })],
+            },
+        )
+    }
+}
+
+impl operations::Operation for OffsetTint {
+    fn descriptor(&self) -> &operations::OperationDescriptor {
+        &self.0
+    }
+
+    fn schema(&self) -> &operations::UiSchema {
+        &self.1
+    }
+
+    fn render_tile(
+        &self,
+        _: &operations::OperationContext,
+        params: &operations::ParamBag,
+        _: Option<&[u8]>,
+        src: &operations::TileView<'_>,
+        out: &mut [Pixel],
+        _: &openpaintr_core::CancelToken,
+    ) -> io::Result<()> {
+        let (x, y) = params.pair("center").unwrap_or((0.0, 0.0));
+        let red = ((x + 1.0) / 2.0 * 255.0).round() as u8;
+        let green = ((y + 2.0) / 4.0 * 255.0).round() as u8;
+        for (out, pixel) in out.iter_mut().zip(src.pixels) {
+            *out = Pixel([red, green, pixel.0[2], pixel.0[3]]);
+        }
+        Ok(())
+    }
+}
+
+impl operations::OperationProvider for OffsetTint {
+    fn entries(&self) -> Vec<std::sync::Arc<dyn operations::Operation>> {
+        vec![std::sync::Arc::new(OffsetTint::new())]
+    }
+}
+
+#[test]
+fn operations_and_apply_handle_angle_parameters() -> io::Result<()> {
+    let mut entries = operations::Registry::builtin();
+    assert!(
+        entries
+            .add(&RotateTint::new(), operations::Origin::External)
+            .is_empty()
+    );
+    let listed = operation_list(&entries);
+    assert!(
+        listed.ends_with(
+            "org.example.rotate_tint (effect)\n  --param angle=<-180 to 180 degrees> [default: 0 degrees]"
+        ),
+        "{listed}"
+    );
+
+    let scratch = Scratch::new("apply-angle")?;
+    let input = scratch.path("sample.pdn");
+    let bytes = pdn(&sample()?)?;
+    fs::write(&input, &bytes)?;
+    let output = scratch.path("out.pdn");
+    let arguments = [
+        OsString::from("openpaintr"),
+        "apply".into(),
+        "org.example.rotate_tint".into(),
+        "--param".into(),
+        "angle=90".into(),
+        "--layer".into(),
+        "1".into(),
+        input.clone().into(),
+        output.clone().into(),
+    ];
+    let cli = <Cli as clap::Parser>::try_parse_from(arguments).map_err(io::Error::other)?;
+    execute_with_operations(&Registry::builtin(), &entries, cli.command)
+        .map_err(|errors| io::Error::other(errors.join("\n")))?;
+
+    let entry = entries.get("org.example.rotate_tint").expect("registered");
+    let mut editor = Editor::new(opened(&bytes)?);
+    editor.selected = 1;
+    let params = operations::ParamBag::new().with("angle", operations::ParamValue::Float(90.0));
+    let colors = (Pixel([0, 0, 0, 255]), Pixel([255, 255, 255, 255]), 0);
+    apply_to_editor(
+        &mut editor,
+        entry.as_ref(),
+        colors,
+        &params,
+        &openpaintr_core::CancelToken::default(),
+    )?;
+    assert!(fs::read(&output)? == pdn(&editor.document)?);
+
+    for bad in ["angle=north", "angle=270"] {
+        let bad_out = scratch.path("bad.pdn");
+        let args = [
+            OsString::from("openpaintr"),
+            "apply".into(),
+            "org.example.rotate_tint".into(),
+            "--param".into(),
+            bad.into(),
+            input.clone().into(),
+            bad_out.into(),
+        ];
+        let cli = <Cli as clap::Parser>::try_parse_from(args).map_err(io::Error::other)?;
+        let errors = execute_with_operations(&Registry::builtin(), &entries, cli.command)
+            .expect_err("bad angle rejected");
+        assert!(errors[0].contains("angle"), "{errors:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn operations_and_apply_handle_center_offset_parameters() -> io::Result<()> {
+    let mut entries = operations::Registry::builtin();
+    assert!(
+        entries
+            .add(&OffsetTint::new(), operations::Origin::External)
+            .is_empty()
+    );
+    let listed = operation_list(&entries);
+    assert!(
+        listed.ends_with(
+            "org.example.offset_tint (effect)\n  --param center=<-1 to 1>,<-2 to 2> [default: 0,0]"
+        ),
+        "{listed}"
+    );
+
+    let scratch = Scratch::new("apply-center-offset")?;
+    let input = scratch.path("sample.pdn");
+    let bytes = pdn(&sample()?)?;
+    fs::write(&input, &bytes)?;
+    let output = scratch.path("out.pdn");
+    let arguments = [
+        OsString::from("openpaintr"),
+        "apply".into(),
+        "org.example.offset_tint".into(),
+        "--param".into(),
+        "center=0.5,-1".into(),
+        "--layer".into(),
+        "1".into(),
+        input.clone().into(),
+        output.clone().into(),
+    ];
+    let cli = <Cli as clap::Parser>::try_parse_from(arguments).map_err(io::Error::other)?;
+    execute_with_operations(&Registry::builtin(), &entries, cli.command)
+        .map_err(|errors| io::Error::other(errors.join("\n")))?;
+
+    let entry = entries.get("org.example.offset_tint").expect("registered");
+    let mut editor = Editor::new(opened(&bytes)?);
+    editor.selected = 1;
+    let params =
+        operations::ParamBag::new().with("center", operations::ParamValue::Pair(0.5, -1.0));
+    let colors = (Pixel([0, 0, 0, 255]), Pixel([255, 255, 255, 255]), 0);
+    apply_to_editor(
+        &mut editor,
+        entry.as_ref(),
+        colors,
+        &params,
+        &openpaintr_core::CancelToken::default(),
+    )?;
+    assert!(fs::read(&output)? == pdn(&editor.document)?);
+
+    for bad in [
+        "center=0.5",
+        "center=a,b",
+        "center=0,0,0",
+        "center=2,0",
+        "center=0,3",
+    ] {
+        let bad_out = scratch.path("bad.pdn");
+        let args = [
+            OsString::from("openpaintr"),
+            "apply".into(),
+            "org.example.offset_tint".into(),
+            "--param".into(),
+            bad.into(),
+            input.clone().into(),
+            bad_out.into(),
+        ];
+        let cli = <Cli as clap::Parser>::try_parse_from(args).map_err(io::Error::other)?;
+        let errors = execute_with_operations(&Registry::builtin(), &entries, cli.command)
+            .expect_err("bad center offset rejected");
+        assert!(errors[0].contains("center"), "{errors:?}");
+    }
+    Ok(())
+}

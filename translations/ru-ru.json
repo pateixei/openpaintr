@@ -687,5 +687,9 @@
   "x-mark": "Знак X",
   "unit-px": "пкс",
   "unit-in": "дюйм",
-  "unit-cm": "см"
+  "unit-cm": "см",
+  "unit-deg": "°",
+  "angle-label": "{0} (°)",
+  "center-offset-x": "X",
+  "center-offset-y": "Y"
 }

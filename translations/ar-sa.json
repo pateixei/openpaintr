@@ -687,5 +687,9 @@
   "x-mark": "علامة X",
   "unit-px": "بكسل",
   "unit-in": "بوصة",
-  "unit-cm": "سم"
+  "unit-cm": "سم",
+  "unit-deg": "°",
+  "angle-label": "{0} (°)",
+  "center-offset-x": "X",
+  "center-offset-y": "Y"
 }

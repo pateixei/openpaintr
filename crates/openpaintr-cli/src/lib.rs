@@ -277,6 +277,13 @@ fn accepted(kind: &ControlKind) -> String {
             }
         }
         ControlKind::Seed { default } => format!("<0 to {}> [default: {default}]", u64::MAX),
+        ControlKind::Angle {
+            min, max, default, ..
+        } => format!("<{min} to {max} degrees> [default: {default} degrees]"),
+        ControlKind::CenterOffset { min, max, default } => format!(
+            "<{} to {}>,<{} to {}> [default: {},{}]",
+            min.0, max.0, min.1, max.1, default.0, default.1
+        ),
     }
 }
 
