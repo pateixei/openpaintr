@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     mouse_shortcuts::MouseAction,
-    operations::Registry,
+    operations::{OperationId, Registry},
     storage::{JSON_LIMIT, UserFile, migrate},
 };
 
@@ -399,4 +399,235 @@ fn shift_s_cycles_backward_and_clipboard_release_uses_press_modifiers() -> Resul
 
 fn paint_net_bindings(profiles: &Profiles) -> &BTreeMap<String, Vec<String>> {
     &profiles.profiles[PAINT_NET].bindings
+}
+
+fn send_operation(shortcuts: &mut Shortcuts, ctx: &egui::Context, input: &str) -> Vec<OperationId> {
+    let chord = Chord::parse(input).unwrap();
+    let modifiers = Modifiers {
+        ctrl: chord.mods.ctrl,
+        command: chord.mods.ctrl,
+        shift: chord.mods.shift,
+        alt: chord.mods.alt,
+        ..Modifiers::NONE
+    };
+    let mut actions = Vec::new();
+    for pressed in [true, false] {
+        let event = egui::Event::Key {
+            key: chord.key,
+            physical_key: Some(chord.key),
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        let _ = ctx.run(
+            egui::RawInput {
+                events: vec![event],
+                modifiers,
+                ..Default::default()
+            },
+            |ctx| {
+                actions.extend(shortcuts.operations(ctx, false));
+            },
+        );
+    }
+    actions
+}
+
+fn late_action(id: &'static str, paint_net: &[&str], adobe: &[&str]) -> OperationAction {
+    OperationAction::new(
+        id,
+        OperationId::new(id),
+        "test-late-action",
+        paint_net.iter().map(|s| (*s).to_owned()).collect(),
+        adobe.iter().map(|s| (*s).to_owned()).collect(),
+    )
+}
+
+#[test]
+fn late_registration_makes_action_usable_and_bindable() -> Result<(), String> {
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = directory.path().join(FILE_NAME);
+    let mut shortcuts = Shortcuts::load(user_file(path.clone()));
+    let action = late_action(
+        "org.example.late_glow",
+        &["Ctrl+Alt+Shift+G"],
+        &["Ctrl+Alt+Shift+K"],
+    );
+    let op_id = action.operation.clone();
+
+    shortcuts.register_actions([action.clone()]);
+    assert_eq!(shortcuts.operation_hint(&op_id), "Ctrl+Alt+Shift+G");
+    let ctx = egui::Context::default();
+    assert_eq!(
+        send_operation(&mut shortcuts, &ctx, "Ctrl+Alt+Shift+G"),
+        std::slice::from_ref(&op_id)
+    );
+
+    let mut draft = shortcuts.config.clone();
+    draft
+        .profiles
+        .get_mut(PAINT_NET)
+        .unwrap()
+        .bindings
+        .insert(op_id.as_str().into(), vec!["Ctrl+Alt+Shift+L".into()]);
+    shortcuts.save_draft(draft)?;
+    assert_eq!(shortcuts.operation_hint(&op_id), "Ctrl+Alt+Shift+L");
+    assert_eq!(
+        send_operation(&mut shortcuts, &ctx, "Ctrl+Alt+Shift+G"),
+        Vec::<OperationId>::new()
+    );
+    assert_eq!(
+        send_operation(&mut shortcuts, &ctx, "Ctrl+Alt+Shift+L"),
+        std::slice::from_ref(&op_id)
+    );
+
+    let mut restarted = Shortcuts::load(user_file(path));
+    restarted.register_actions([action]);
+    assert_eq!(restarted.operation_hint(&op_id), "Ctrl+Alt+Shift+L");
+    assert_eq!(
+        send_operation(&mut restarted, &ctx, "Ctrl+Alt+Shift+L"),
+        [op_id]
+    );
+    Ok(())
+}
+
+#[test]
+fn saving_after_late_registration_omits_default_bindings() -> Result<(), String> {
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = directory.path().join(FILE_NAME);
+    let mut shortcuts = Shortcuts::load(user_file(path.clone()));
+    let before = fs::read(&path).map_err(|error| error.to_string())?;
+
+    let unconflicted = late_action(
+        "org.example.late_blur",
+        &["Ctrl+Alt+Shift+B"],
+        &["Ctrl+Alt+Shift+N"],
+    );
+    // Conflicts with Command::Brush ("B") so its default yields to [].
+    let conflicted = late_action("org.example.late_conflict", &["B"], &["B"]);
+    shortcuts.register_actions([unconflicted, conflicted]);
+
+    // Registering late actions must not rewrite shortcuts.json.
+    assert_eq!(fs::read(&path).map_err(|error| error.to_string())?, before);
+
+    // Saving an unrelated customization must not write defaults of late actions.
+    let mut draft = shortcuts.config.clone();
+    draft
+        .profiles
+        .get_mut(PAINT_NET)
+        .unwrap()
+        .bindings
+        .insert(Command::Brush.id().into(), vec!["F9".into()]);
+    shortcuts.save_draft(draft)?;
+
+    let saved: serde_json::Value =
+        serde_json::from_slice(&fs::read(&path).map_err(|error| error.to_string())?)
+            .map_err(|error| error.to_string())?;
+    for profile_name in [PAINT_NET, ADOBE] {
+        let bindings = saved["profiles"][profile_name]["bindings"]
+            .as_object()
+            .unwrap();
+        assert!(!bindings.contains_key("org.example.late_blur"));
+        assert!(!bindings.contains_key("org.example.late_conflict"));
+    }
+    assert_eq!(
+        shortcuts.operation_hint(&OperationId::new("org.example.late_blur")),
+        "Ctrl+Alt+Shift+B"
+    );
+    Ok(())
+}
+
+#[test]
+fn saved_binding_for_absent_action_survives_save() -> Result<(), String> {
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = directory.path().join(FILE_NAME);
+    let mut initial = Profiles::default();
+    initial
+        .profiles
+        .get_mut(PAINT_NET)
+        .unwrap()
+        .bindings
+        .insert("org.example.absent".into(), vec!["Ctrl+Alt+Shift+Q".into()]);
+    initial
+        .profiles
+        .get_mut(ADOBE)
+        .unwrap()
+        .bindings
+        .insert("org.example.absent".into(), vec!["Ctrl+Alt+Shift+W".into()]);
+    initial
+        .write(&path, false)
+        .map_err(|error| error.to_string())?;
+
+    let mut shortcuts = Shortcuts::load(user_file(path.clone()));
+    let mut draft = shortcuts.config.clone();
+    draft
+        .profiles
+        .get_mut(PAINT_NET)
+        .unwrap()
+        .bindings
+        .insert(Command::Brush.id().into(), vec!["F8".into()]);
+    shortcuts.save_draft(draft)?;
+
+    let saved: serde_json::Value =
+        serde_json::from_slice(&fs::read(&path).map_err(|error| error.to_string())?)
+            .map_err(|error| error.to_string())?;
+    assert_eq!(
+        saved["profiles"][PAINT_NET]["bindings"]["org.example.absent"],
+        serde_json::json!(["Ctrl+Alt+Shift+Q"])
+    );
+    assert_eq!(
+        saved["profiles"][ADOBE]["bindings"]["org.example.absent"],
+        serde_json::json!(["Ctrl+Alt+Shift+W"])
+    );
+
+    let action = late_action("org.example.absent", &["Ctrl+Alt+Shift+A"], &[]);
+    let op_id = action.operation.clone();
+    shortcuts.register_actions([action]);
+    assert_eq!(shortcuts.operation_hint(&op_id), "Ctrl+Alt+Shift+Q");
+    let ctx = egui::Context::default();
+    assert_eq!(
+        send_operation(&mut shortcuts, &ctx, "Ctrl+Alt+Shift+Q"),
+        [op_id]
+    );
+    Ok(())
+}
+
+#[test]
+fn double_registration_is_a_noop() -> Result<(), String> {
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = directory.path().join(FILE_NAME);
+    let startup_ops = OperationAction::from_registry(&Registry::builtin());
+    let mut shortcuts = Shortcuts::load_with(user_file(path.clone()), startup_ops);
+
+    let first = late_action("org.example.dup", &["Ctrl+Alt+Shift+D"], &[]);
+    let op_id = first.operation.clone();
+    shortcuts.register_actions([first]);
+    let count_after_first = shortcuts.config.operations.len();
+
+    let mut draft = shortcuts.config.clone();
+    draft
+        .profiles
+        .get_mut(PAINT_NET)
+        .unwrap()
+        .bindings
+        .insert(op_id.as_str().into(), vec!["Ctrl+Alt+Shift+R".into()]);
+    shortcuts.save_draft(draft)?;
+    let saved_before = fs::read(&path).map_err(|error| error.to_string())?;
+
+    // Re-registering the same ID (even with different defaults), a Command ID,
+    // or a startup OperationAction ID must change nothing.
+    shortcuts.register_actions([
+        late_action("org.example.dup", &["Ctrl+Alt+Shift+Z"], &[]),
+        late_action(Command::Brush.id(), &["F7"], &[]),
+        late_action("adjustments.invert_colors", &["F6"], &[]),
+    ]);
+
+    assert_eq!(shortcuts.config.operations.len(), count_after_first);
+    assert_eq!(shortcuts.operation_hint(&op_id), "Ctrl+Alt+Shift+R");
+    assert_eq!(shortcuts.hint(Command::Brush), "B");
+    assert_eq!(
+        fs::read(&path).map_err(|error| error.to_string())?,
+        saved_before
+    );
+    Ok(())
 }

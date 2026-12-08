@@ -196,6 +196,7 @@ struct App {
     checker: TextureHandle,
     history_budget: HistoryBudget,
     notice: Option<(String, bool)>,
+    notice_action: Option<frame::NoticeAction>,
     error_flash: Option<flash::Flash>,
     pending_close: Option<PendingClose>,
     new_size: Option<(u32, u32)>,
@@ -261,6 +262,7 @@ impl App {
             checker,
             history_budget: HistoryBudget::default(),
             notice: None,
+            notice_action: None,
             error_flash: None,
             pending_close: None,
             new_size: None,
@@ -295,8 +297,14 @@ impl App {
 
     fn report(&mut self, result: io::Result<()>, success: &str) {
         match result {
-            Ok(()) if success.is_empty() => self.notice = None,
-            Ok(()) => self.notice = Some((success.into(), false)),
+            Ok(()) if success.is_empty() => {
+                self.notice = None;
+                self.notice_action = None;
+            }
+            Ok(()) => {
+                self.notice = Some((success.into(), false));
+                self.notice_action = None;
+            }
             Err(error) => self.show_error(i18n::error_message(&error)),
         }
     }
@@ -305,6 +313,7 @@ impl App {
     /// error goes through here.
     fn show_error(&mut self, message: String) {
         self.notice = Some((message, true));
+        self.notice_action = None;
         self.error_flash = Some(flash::Flash::default());
     }
 

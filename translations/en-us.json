@@ -562,6 +562,7 @@
   "shortcuts": "Keyboard and mouse shortcuts",
   "shortcuts-error": "Shortcuts: {0}",
   "shortcuts-kept": "The existing file was kept: {0}",
+  "show-details": "Show details",
   "size": "Size",
   "size-field": "Size:",
   "solid-color": "Solid color",
