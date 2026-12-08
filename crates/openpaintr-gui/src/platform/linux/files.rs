@@ -7,8 +7,10 @@ use openpaintr_codecs::{CancelToken, Job, ReadLimits, Registry};
 use openpaintr_core::{Diagnostic, Pixel};
 use url::Url;
 
+use openpaintr_engine::files::open_nonblocking;
+
 use super::MAX_IMAGE_BYTES;
-use crate::{i18n::text as tr, selection::Point, storage::open_nonblocking};
+use crate::{i18n::text as tr, selection::Point};
 
 pub(super) fn read_uri_list(bytes: &[u8]) -> io::Result<Option<(Point, Vec<Pixel>)>> {
     let Ok(list) = str::from_utf8(bytes) else {
