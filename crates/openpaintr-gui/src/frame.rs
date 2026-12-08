@@ -13,6 +13,25 @@ use super::{
     workspace::Action,
 };
 
+/// Clickable action link attached to a status bar notice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct NoticeAction {
+    /// Translation key for the link text.
+    pub label_key: &'static str,
+    /// Interface command run when the link is clicked.
+    pub command: NoticeCommand,
+}
+
+/// Interface action triggered by clicking a status bar notice link.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NoticeCommand {
+    /// Runs a registered editor command.
+    Command(Command),
+    /// Opens Preferences on the given section.
+    Preferences(super::preferences::Section),
+}
+
 fn arrow_key_dir(input: &egui::InputState) -> (i64, i64) {
     let mut dx = 0_i64;
     let mut dy = 0_i64;
@@ -32,6 +51,30 @@ fn arrow_key_dir(input: &egui::InputState) -> (i64, i64) {
 }
 
 impl App {
+    #[allow(dead_code)]
+    pub(super) fn show_notice(
+        &mut self,
+        message: String,
+        is_error: bool,
+        action: Option<NoticeAction>,
+    ) {
+        self.notice = Some((message, is_error));
+        self.notice_action = action;
+        self.error_flash = is_error.then(super::flash::Flash::default);
+    }
+
+    fn run_notice_action(&mut self, ctx: &egui::Context, command: NoticeCommand) {
+        match command {
+            NoticeCommand::Command(command) => self.execute_command(ctx, command),
+            NoticeCommand::Preferences(section) => {
+                let mut preferences =
+                    super::preferences::Preferences::new(self.settings, self.locale);
+                preferences.section = section;
+                self.preferences = Some(preferences);
+            }
+        }
+    }
+
     pub(crate) fn select_layer(&mut self, layer: usize) {
         self.finish_opacity();
         self.commit_active_session();
@@ -435,6 +478,7 @@ impl App {
             ctx.request_repaint();
         }
 
+        let mut triggered_notice_action = None;
         egui::TopBottomPanel::bottom("status")
             .default_height(32.0 + f32::from(FLOAT_GAP))
             .frame(egui::Frame::new().inner_margin(egui::Margin {
@@ -481,7 +525,15 @@ impl App {
                                         )
                                         .on_hover_text(notice);
                                     });
+                                if let Some(action) = self.notice_action
+                                    && ui
+                                        .link(RichText::new(tr(action.label_key)).size(12.0))
+                                        .clicked()
+                                {
+                                    triggered_notice_action = Some(action.command);
+                                }
                             } else {
+                                self.notice_action = None;
                                 ui.label(self.settings.theme.muted_label(tr("ready")));
                             }
 
@@ -568,6 +620,9 @@ impl App {
                     },
                 );
             });
+        if let Some(command) = triggered_notice_action {
+            self.run_notice_action(ctx, command);
+        }
 
         let tool_rail_width = if self.tool_rail_open {
             TOOL_RAIL_WIDTH

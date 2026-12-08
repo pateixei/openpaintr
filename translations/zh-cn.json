@@ -562,6 +562,7 @@
   "shortcuts": "键盘和鼠标快捷键",
   "shortcuts-error": "快捷键：{0}",
   "shortcuts-kept": "已保留现有文件：{0}",
+  "show-details": "显示详情",
   "size": "大小",
   "size-field": "大小：",
   "solid-color": "纯色",

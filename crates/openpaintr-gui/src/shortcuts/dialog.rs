@@ -184,7 +184,12 @@ impl Shortcuts {
         // A corrupt or newer file is kept for recovery rather than overwritten.
         let replace = match fs::metadata(path) {
             Ok(_) => {
-                Profiles::read_with(path, operations.clone())
+                let startup: std::sync::Arc<[super::OperationAction]> = operations
+                    .iter()
+                    .filter(|action| !config.late_actions.contains(&action.id))
+                    .cloned()
+                    .collect();
+                Profiles::read_with(path, startup)
                     .map_err(|error| i18n::format_logical("shortcuts-kept", &[&error]))?;
                 true
             }
@@ -192,6 +197,7 @@ impl Shortcuts {
             Err(error) => return Err(error.to_string()),
         };
         config
+            .persisted()
             .write(path, replace)
             .map_err(|error| format!("{}: {error}", path.display()))?;
         self.config = config;

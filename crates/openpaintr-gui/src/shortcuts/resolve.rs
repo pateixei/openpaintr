@@ -136,7 +136,7 @@ impl Shortcuts {
         Self::load_with(file, Vec::new())
     }
 
-    fn load_with(file: UserFile, operations: Vec<OperationAction>) -> Self {
+    pub(super) fn load_with(file: UserFile, operations: Vec<OperationAction>) -> Self {
         let mut shortcuts = Self {
             storage_error: file.migration_error.map(|error| error.to_string()),
             ..Self::with_operations(operations)
@@ -160,6 +160,56 @@ impl Shortcuts {
         }
         shortcuts.path = Some(path);
         shortcuts
+    }
+
+    /// Merges late actions (such as those from loaded plugins) into the live
+    /// shortcut profiles without rewriting `shortcuts.json`. Already-known
+    /// action IDs are skipped so re-registration is idempotent.
+    #[allow(dead_code)]
+    pub fn register_actions(&mut self, actions: impl IntoIterator<Item = OperationAction>) {
+        use crate::mouse_shortcuts::MouseAction;
+
+        let mut operations: Vec<OperationAction> = self.config.operations.iter().cloned().collect();
+        let mut added = Vec::new();
+        for action in actions {
+            let taken = Command::ALL.iter().any(|command| command.id() == action.id)
+                || MouseAction::ALL.iter().any(|mouse| mouse.id() == action.id)
+                || operations.iter().any(|existing| existing.id == action.id);
+            if taken {
+                continue;
+            }
+            operations.push(action.clone());
+            added.push(action);
+        }
+        if added.is_empty() {
+            return;
+        }
+        for action in &added {
+            self.config.late_actions.insert(action.id.clone());
+        }
+        let operations: std::sync::Arc<[OperationAction]> = operations.into();
+        self.config.operations = operations.clone();
+        for (name, profile) in &mut self.config.profiles {
+            let before: std::collections::BTreeSet<String> =
+                profile.bindings.keys().cloned().collect();
+            profile.add_late_actions(&added, &operations);
+            let synthesized = self.config.late_defaults.entry(name.clone()).or_default();
+            for action in &added {
+                if !before.contains(&action.id)
+                    && let Some(values) = profile.bindings.get(&action.id)
+                {
+                    synthesized.insert(action.id.clone(), values.clone());
+                }
+            }
+        }
+        let (bindings, operation_bindings, mouse) = self
+            .config
+            .compile_active()
+            .expect("valid shortcuts after registering late actions");
+        self.bindings = bindings;
+        self.operation_bindings = operation_bindings;
+        self.mouse = mouse;
+        self.last_cycle = None;
     }
 
     fn hint_for(&self, id: &str) -> String {

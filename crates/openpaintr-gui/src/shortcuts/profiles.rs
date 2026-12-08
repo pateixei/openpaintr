@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     io,
     path::Path,
     sync::Arc,
@@ -21,6 +21,18 @@ use crate::{
 /// The operations each chord runs, as indexes into the operation actions.
 pub(super) type OperationBindings = HashMap<Chord, usize>;
 pub(super) type Compiled = (Bindings, OperationBindings, MouseBindings);
+
+fn canonical_defaults(action: &OperationAction, base: Base) -> Vec<String> {
+    action
+        .defaults(base)
+        .iter()
+        .map(|value| {
+            Chord::parse(value)
+                .map(|chord| chord.label())
+                .unwrap_or_else(|| value.clone())
+        })
+        .collect()
+}
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Profile {
@@ -55,6 +67,49 @@ impl Profile {
             |bindings| Self::actions_for(base, bindings, operations).is_ok(),
         );
         mouse_shortcuts::add_missing(&mut self.bindings, self.base);
+    }
+
+    pub(super) fn add_late_actions(
+        &mut self,
+        added: &[OperationAction],
+        operations: &[OperationAction],
+    ) {
+        let base = self.base;
+        if Self::actions_for(base, &self.bindings, operations).is_err() {
+            let mut existing = Vec::new();
+            for action in added {
+                if let Some(values) = self.bindings.remove(&action.id) {
+                    existing.push((action.id.clone(), values));
+                }
+            }
+            for (id, values) in existing {
+                self.bindings.insert(id.clone(), Vec::new());
+                for value in values {
+                    let Some(chord) = Chord::parse(&value) else {
+                        continue;
+                    };
+                    self.bindings
+                        .get_mut(&id)
+                        .expect("inserted late action")
+                        .push(chord.label());
+                    if Self::actions_for(base, &self.bindings, operations).is_err() {
+                        self.bindings
+                            .get_mut(&id)
+                            .expect("inserted late action")
+                            .pop();
+                    }
+                }
+            }
+        }
+        let defaults: Vec<(&str, Vec<String>)> = added
+            .iter()
+            .map(|action| (action.id.as_str(), canonical_defaults(action, base)))
+            .collect();
+        backfill_entries(
+            &mut self.bindings,
+            defaults.iter().map(|(id, values)| (*id, values.as_slice())),
+            |bindings| Self::actions_for(base, bindings, operations).is_ok(),
+        );
     }
 
     fn actions(
@@ -150,6 +205,12 @@ pub(super) struct Profiles {
     /// The operation actions known to this run; not saved.
     #[serde(skip)]
     pub(super) operations: Arc<[OperationAction]>,
+    /// Actions registered after startup; default bindings are not written on save.
+    #[serde(skip)]
+    pub(super) late_actions: BTreeSet<String>,
+    /// Initial bindings synthesized per profile when late actions arrived.
+    #[serde(skip)]
+    pub(super) late_defaults: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
 impl Default for Profiles {
@@ -168,7 +229,63 @@ impl Profiles {
                 (ADOBE.into(), Profile::new(Base::Adobe, &operations)),
             ]),
             operations,
+            late_actions: BTreeSet::new(),
+            late_defaults: BTreeMap::new(),
         }
+    }
+
+    /// Returns a copy whose profiles omit uncustomized late-action bindings so
+    /// saving does not write default bindings of late actions to `shortcuts.json`.
+    pub(super) fn persisted(&self) -> Self {
+        if self.late_actions.is_empty() {
+            return self.clone();
+        }
+        let mut persisted = self.clone();
+        let late_ops: Vec<&OperationAction> = self
+            .operations
+            .iter()
+            .filter(|action| self.late_actions.contains(&action.id))
+            .collect();
+        for (name, profile) in &mut persisted.profiles {
+            let base = profile.base;
+            let synthesized = self.late_defaults.get(name);
+            let mut omitted: BTreeSet<&str> =
+                late_ops.iter().map(|action| action.id.as_str()).collect();
+            loop {
+                let mut expected = profile.bindings.clone();
+                for id in &omitted {
+                    expected.remove(*id);
+                }
+                let defaults: Vec<(&str, Vec<String>)> = late_ops
+                    .iter()
+                    .filter(|action| omitted.contains(action.id.as_str()))
+                    .map(|action| (action.id.as_str(), canonical_defaults(action, base)))
+                    .collect();
+                backfill_entries(
+                    &mut expected,
+                    defaults.iter().map(|(id, values)| (*id, values.as_slice())),
+                    |bindings| Profile::actions_for(base, bindings, &self.operations).is_ok(),
+                );
+                let customized = late_ops
+                    .iter()
+                    .find(|action| {
+                        omitted.contains(action.id.as_str())
+                            && profile.bindings.get(&action.id) != expected.get(&action.id)
+                            && synthesized.and_then(|map| map.get(&action.id))
+                                != profile.bindings.get(&action.id)
+                    })
+                    .map(|action| action.id.as_str());
+                if let Some(id) = customized {
+                    omitted.remove(id);
+                } else {
+                    break;
+                }
+            }
+            for id in omitted {
+                profile.bindings.remove(id);
+            }
+        }
+        persisted
     }
 
     pub(super) fn compile_active(&self) -> Result<Compiled, String> {

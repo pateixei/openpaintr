@@ -434,6 +434,23 @@ pub struct OperationAction {
 }
 
 impl OperationAction {
+    #[allow(dead_code)]
+    pub fn new(
+        id: impl Into<String>,
+        operation: OperationId,
+        label_key: &'static str,
+        paint_net: Vec<String>,
+        adobe: Vec<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            operation,
+            label_key,
+            paint_net,
+            adobe,
+        }
+    }
+
     /// The actions of every registry entry that declares one, except those
     /// whose identifier a command or mouse action already uses.
     pub fn from_registry(registry: &Registry) -> Vec<Self> {

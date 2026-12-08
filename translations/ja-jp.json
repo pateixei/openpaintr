@@ -562,6 +562,7 @@
   "shortcuts": "キーボードとマウスのショートカット",
   "shortcuts-error": "ショートカット: {0}",
   "shortcuts-kept": "既存のファイルを保持しました: {0}",
+  "show-details": "詳細を表示",
   "size": "サイズ",
   "size-field": "サイズ:",
   "solid-color": "単色",

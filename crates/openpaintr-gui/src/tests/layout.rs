@@ -1082,3 +1082,94 @@ fn zooming_grows_and_shrinks_a_centered_image_evenly() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn notice_without_action_renders_no_action_link() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(64, 48)?);
+    driver.step();
+    driver.app.show_error("Plain error".into());
+    let output = driver.step();
+    assert!(!text_rects(&output, "Plain error").is_empty());
+    assert!(text_rects(&output, tr("show-details")).is_empty());
+    Ok(())
+}
+
+#[test]
+fn notice_with_action_renders_clickable_link_and_invokes_action_once() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(64, 48)?);
+    driver.step();
+
+    // Command that clears `notice` (AddLayer): verifies clicking invokes once.
+    driver.app.show_notice(
+        "Plugin failed to load.".into(),
+        true,
+        Some(crate::frame::NoticeAction {
+            label_key: "show-details",
+            command: crate::frame::NoticeCommand::Command(Command::AddLayer),
+        }),
+    );
+    let output = driver.step();
+    assert!(!text_rects(&output, "Plugin failed to load.").is_empty());
+    let links = text_rects(&output, tr("show-details"));
+    assert_eq!(links.len(), 1);
+    assert_eq!(driver.app.tab().editor.document.layer_count(), 1);
+
+    driver.click(
+        links[0].center(),
+        PointerButton::Primary,
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(driver.app.tab().editor.document.layer_count(), 2);
+    driver.step();
+    assert_eq!(driver.app.tab().editor.document.layer_count(), 2);
+
+    // Command that keeps `notice` (SwapColors): verifies extra frames do not re-trigger.
+    let initial_primary = driver.app.palette.primary();
+    let initial_secondary = driver.app.palette.secondary();
+    driver.app.show_notice(
+        "Color notice.".into(),
+        false,
+        Some(crate::frame::NoticeAction {
+            label_key: "show-details",
+            command: crate::frame::NoticeCommand::Command(Command::SwapColors),
+        }),
+    );
+    let output = driver.step();
+    let links = text_rects(&output, tr("show-details"));
+    assert_eq!(links.len(), 1);
+    driver.click(
+        links[0].center(),
+        PointerButton::Primary,
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(driver.app.palette.primary(), initial_secondary);
+    assert_eq!(driver.app.palette.secondary(), initial_primary);
+    driver.step();
+    assert_eq!(driver.app.palette.primary(), initial_secondary);
+    assert_eq!(driver.app.palette.secondary(), initial_primary);
+
+    // Preferences action opens Preferences on the requested section.
+    driver.app.show_notice(
+        "Plugin failed to load.".into(),
+        true,
+        Some(crate::frame::NoticeAction {
+            label_key: "show-details",
+            command: crate::frame::NoticeCommand::Preferences(
+                crate::preferences::Section::Shortcuts,
+            ),
+        }),
+    );
+    let output = driver.step();
+    let links = text_rects(&output, tr("show-details"));
+    assert_eq!(links.len(), 1);
+    driver.click(
+        links[0].center(),
+        PointerButton::Primary,
+        egui::Modifiers::NONE,
+    );
+    assert_eq!(
+        driver.app.preferences.as_ref().map(|prefs| prefs.section),
+        Some(crate::preferences::Section::Shortcuts)
+    );
+    Ok(())
+}
