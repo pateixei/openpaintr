@@ -15,7 +15,7 @@ default = ["gui", "parallel", "plugins"]
 parallel = ["openpaintr-cli/parallel", "openpaintr-gui?/parallel"]
 gui = ["dep:openpaintr-gui"]
 # Installed plugin packages and the `plugin` commands.
-plugins = ["openpaintr-cli/plugins"]
+plugins = ["openpaintr-cli/plugins", "openpaintr-gui?/plugins"]
 
 [dependencies]
 openpaintr-cli.workspace = true
@@ -49,7 +49,7 @@ assets = [
 
 [package.metadata.generate-rpm]
 name = "openpaintr"
-version = "0.3.0"
+version = "0.4.0"
 release = "0.alpha"
 summary = "Layered raster image editor with Paint.NET file support"
 group = "Applications/Multimedia"

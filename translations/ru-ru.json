@@ -705,5 +705,16 @@
   "plugin-error-import": "Плагин {0} импортирует {1}, что плагинам не разрешено",
   "plugin-error-collision": "Плагин {0} имеет тот же идентификатор, что и другой плагин: {1}",
   "plugin-error-override-unconfirmed": "Плагин {0} заменил бы установленный плагин; для этого нужно подтверждение пользователя",
-  "plugin-error-cancelled": "Плагин {0} был отменён"
+  "plugin-error-cancelled": "Плагин {0} был отменён",
+  "category-artistic": "Художественные",
+  "category-blurs": "Размытие",
+  "category-color": "Цвет",
+  "category-distort": "Искажение",
+  "category-noise": "Шум",
+  "category-object": "Объект",
+  "category-photo": "Фото",
+  "category-render": "Рендеринг",
+  "category-stylize": "Стилизация",
+  "plugin-load-error": "Не удалось загрузить плагин {0}: {1}",
+  "plugin-entry-rejected": "Элемент плагина {0} не добавлен: {1}"
 }

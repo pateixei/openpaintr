@@ -27,6 +27,9 @@ mod mouse_shortcuts;
 mod operation_ui;
 mod panels;
 mod platform;
+mod plugin_text;
+#[cfg(feature = "plugins")]
+mod plugins_loader;
 mod preferences;
 mod preview;
 mod renderer;
@@ -174,6 +177,11 @@ struct App {
     /// A rebuilt registry staged to replace `operations` at the start of the
     /// next frame, so one frame never observes two registries.
     pending_operations: Option<Arc<operations::Registry>>,
+    /// The catalogs of the installed packages, for their entries' text.
+    plugin_texts: plugin_text::PluginTexts,
+    /// The background load of the installed packages, until its result arrives.
+    #[cfg(feature = "plugins")]
+    plugin_loader: Option<std::sync::mpsc::Receiver<plugins_loader::Loaded>>,
     /// What Repeat applies again.
     last_operation: Option<operations::LastOperation>,
     layer_dialog: Option<LayerPropertiesDialog>,
@@ -247,6 +255,9 @@ impl App {
             formats: Arc::new(Registry::builtin()),
             operations,
             pending_operations: None,
+            plugin_texts: plugin_text::PluginTexts::default(),
+            #[cfg(feature = "plugins")]
+            plugin_loader: (!cfg!(test)).then(plugins_loader::spawn),
             last_operation: None,
             layer_dialog: None,
             show_file_dialog: file_dialog::system(),
@@ -315,7 +326,7 @@ impl App {
 
     /// Alerts the user: shows an error in the status bar and flashes it. Every
     /// error goes through here.
-    fn show_error(&mut self, message: String) {
+    pub(crate) fn show_error(&mut self, message: String) {
         self.notice = Some((message, true));
         self.notice_action = None;
         self.error_flash = Some(flash::Flash::default());

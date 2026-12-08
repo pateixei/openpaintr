@@ -705,5 +705,16 @@
   "plugin-error-import": "插件 {0} 导入了 {1}，插件不允许使用它",
   "plugin-error-collision": "插件 {0} 与另一个插件的标识符相同：{1}",
   "plugin-error-override-unconfirmed": "插件 {0} 将替换已安装的插件，需要用户确认",
-  "plugin-error-cancelled": "插件 {0} 已取消"
+  "plugin-error-cancelled": "插件 {0} 已取消",
+  "category-artistic": "艺术",
+  "category-blurs": "模糊",
+  "category-color": "颜色",
+  "category-distort": "扭曲",
+  "category-noise": "杂色",
+  "category-object": "对象",
+  "category-photo": "照片",
+  "category-render": "渲染",
+  "category-stylize": "风格化",
+  "plugin-load-error": "未能加载插件 {0}：{1}",
+  "plugin-entry-rejected": "未添加插件条目 {0}：{1}"
 }

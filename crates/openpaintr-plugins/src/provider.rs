@@ -5,7 +5,7 @@ use std::{io, path::Path, sync::Arc};
 use openpaintr_engine::operations::{Operation, OperationProvider};
 
 use crate::{
-    i18n::parse_translations,
+    i18n::{PackageTranslations, parse_translations},
     interface::parse_interface,
     messages::interface_error,
     operation::WasmOperation,
@@ -18,6 +18,7 @@ pub struct WasmProvider {
     id: String,
     version: String,
     entries: Vec<Arc<WasmOperation>>,
+    translations: PackageTranslations,
 }
 
 impl WasmProvider {
@@ -29,6 +30,11 @@ impl WasmProvider {
     /// The package's SemVer `version`, as written in its manifest.
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    /// The package's translations, one catalog per language code such as `en-us`.
+    pub fn translations(&self) -> &PackageTranslations {
+        &self.translations
     }
 }
 
@@ -51,7 +57,7 @@ pub fn load_package(path: &Path) -> io::Result<WasmProvider> {
 pub fn load_package_with(path: &Path, limits: RuntimeLimits) -> io::Result<WasmProvider> {
     let package = read_package(path)?;
     let mut interfaces = parse_interface(&package.ui_json, &package.manifest)?;
-    let _translations = parse_translations(&package.translations)?;
+    let translations = parse_translations(&package.translations)?;
 
     let runtime = Arc::new(PackageRuntime::new(
         &package.manifest.id,
@@ -75,5 +81,6 @@ pub fn load_package_with(path: &Path, limits: RuntimeLimits) -> io::Result<WasmP
         id: package.manifest.id.clone(),
         version: package.manifest.version.clone(),
         entries,
+        translations,
     })
 }

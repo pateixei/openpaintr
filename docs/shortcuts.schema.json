@@ -661,6 +661,11 @@
               "$ref": "#/$defs/bindings"
             }
           },
+          "patternProperties": {
+            "^plugin\\.[a-z0-9._-]+$": {
+              "$ref": "#/$defs/bindings"
+            }
+          },
           "additionalProperties": {
             "$ref": "#/$defs/bindings"
           }

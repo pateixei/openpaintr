@@ -705,5 +705,16 @@
   "plugin-error-import": "プラグイン {0} は {1} をインポートしていますが、プラグインでは使用できません",
   "plugin-error-collision": "プラグイン {0} は別のプラグインと同じ識別子です: {1}",
   "plugin-error-override-unconfirmed": "プラグイン {0} はインストール済みのプラグインを置き換えます。ユーザーの確認が必要です",
-  "plugin-error-cancelled": "プラグイン {0} はキャンセルされました"
+  "plugin-error-cancelled": "プラグイン {0} はキャンセルされました",
+  "category-artistic": "アーティスティック",
+  "category-blurs": "ぼかし",
+  "category-color": "カラー",
+  "category-distort": "歪み",
+  "category-noise": "ノイズ",
+  "category-object": "オブジェクト",
+  "category-photo": "写真",
+  "category-render": "レンダリング",
+  "category-stylize": "スタイライズ",
+  "plugin-load-error": "プラグイン {0} を読み込めませんでした: {1}",
+  "plugin-entry-rejected": "プラグインの項目 {0} を追加できませんでした: {1}"
 }

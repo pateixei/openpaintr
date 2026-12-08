@@ -705,5 +705,16 @@
   "plugin-error-import": "El plugin {0} importa {1}, que los plugins no pueden usar",
   "plugin-error-collision": "El plugin {0} tiene el mismo identificador que otro plugin: {1}",
   "plugin-error-override-unconfirmed": "El plugin {0} reemplazaría un plugin instalado, lo que requiere la confirmación del usuario",
-  "plugin-error-cancelled": "Se canceló el plugin {0}"
+  "plugin-error-cancelled": "Se canceló el plugin {0}",
+  "category-artistic": "Artístico",
+  "category-blurs": "Desenfoques",
+  "category-color": "Color",
+  "category-distort": "Distorsión",
+  "category-noise": "Ruido",
+  "category-object": "Objeto",
+  "category-photo": "Foto",
+  "category-render": "Render",
+  "category-stylize": "Estilizar",
+  "plugin-load-error": "No se cargó el complemento {0}: {1}",
+  "plugin-entry-rejected": "No se añadió la entrada del complemento {0}: {1}"
 }

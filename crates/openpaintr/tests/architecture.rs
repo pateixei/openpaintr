@@ -108,6 +108,7 @@ const RULES: &[Rule] = &[
             "openpaintr-core",
             "openpaintr-engine",
             "openpaintr-platform",
+            "openpaintr-plugins",
         ],
         external: None,
         headless: false,

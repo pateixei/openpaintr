@@ -121,6 +121,50 @@ impl App {
         rejected
     }
 
+    /// Takes the installed packages once their background load finishes, and
+    /// reports each problem in the status bar with one message.
+    #[cfg(feature = "plugins")]
+    fn poll_plugin_load(&mut self, ctx: &egui::Context) {
+        use super::{i18n, plugins_loader::Problem};
+        use std::sync::mpsc::TryRecvError;
+
+        let Some(receiver) = &self.plugin_loader else {
+            return;
+        };
+        let loaded = match receiver.try_recv() {
+            Ok(loaded) => loaded,
+            Err(TryRecvError::Empty) => {
+                // Nothing else repaints an idle window, so keep frames coming
+                // until the packages arrive.
+                ctx.request_repaint();
+                return;
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.plugin_loader = None;
+                return;
+            }
+        };
+        self.plugin_loader = None;
+        self.plugin_texts = loaded.texts;
+        self.pending_operations = Some(loaded.registry);
+        let messages: Vec<String> = loaded
+            .problems
+            .iter()
+            .map(|problem| match problem {
+                Problem::Package { path, error } => {
+                    i18n::format("plugin-load-error", &[path, &i18n::error_message(error)])
+                }
+                Problem::Entry { id, error } => {
+                    i18n::format("plugin-entry-rejected", &[id, &i18n::error_message(error)])
+                }
+            })
+            .collect();
+        if !messages.is_empty() {
+            self.show_error(messages.join("\n"));
+        }
+        ctx.request_repaint();
+    }
+
     fn apply_pending_operations(&mut self) {
         if let Some(next) = self.pending_operations.take() {
             self.operations = next;
@@ -128,6 +172,8 @@ impl App {
     }
 
     pub(super) fn ui_frame(&mut self, ctx: &egui::Context) {
+        #[cfg(feature = "plugins")]
+        self.poll_plugin_load(ctx);
         self.apply_pending_operations();
         self.locale.with(|| self.localized_frame(ctx));
     }

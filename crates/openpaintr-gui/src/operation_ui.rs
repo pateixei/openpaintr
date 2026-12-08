@@ -28,6 +28,7 @@ use super::{
         OperationContext, OperationId, OperationKind, OperationSession as EngineOperationSession,
         ParamBag, ParamValue, UiNode, UiSchema, apply_to_editor, levels,
     },
+    plugin_text::{self, Catalogs},
     selection::{Bounds, Point, Selection},
     session::ActiveSession,
 };
@@ -42,6 +43,8 @@ fn repaint_notifier(ctx: &egui::Context) -> Arc<dyn Fn() + Send + Sync> {
 pub struct OperationSession {
     pub inner: EngineOperationSession,
     levels: Option<LevelsState>,
+    /// The catalogs of the package that owns the entry, if it is a plugin's.
+    package: Option<Arc<Catalogs>>,
 }
 
 impl OperationSession {
@@ -50,12 +53,14 @@ impl OperationSession {
         ctx: OperationContext,
         source: &[Pixel],
         selection: Option<&Selection>,
+        package: Option<Arc<Catalogs>>,
     ) -> Self {
         let levels = (operation.descriptor().dialog == DialogKind::Native(NativeDialog::Levels))
             .then(|| LevelsState::new(levels::histogram(&ctx, source, selection)));
         Self {
             inner: EngineOperationSession::new(operation, ctx, source, selection),
             levels,
+            package,
         }
     }
 
@@ -192,11 +197,15 @@ impl App {
                         return;
                     }
                 };
+                let package = self
+                    .plugin_texts
+                    .package_for(operation.descriptor().id.as_str());
                 let mut session = OperationSession::new(
                     operation,
                     context,
                     source,
                     tab.editor.selection.as_ref(),
+                    package,
                 );
                 session.start_render(ctx);
                 self.tab_mut().session = Some(ActiveSession::Operation(Box::new(session)));
@@ -300,10 +309,11 @@ impl App {
         if kind == OperationKind::Effect {
             let label = self.last_operation.as_ref().and_then(|last| {
                 let operation = self.operations.get(last.id.as_str())?;
-                Some(i18n::format(
-                    "repeat-operation-named",
-                    &[&i18n::logical_text(&operation.descriptor().label_key)],
-                ))
+                let descriptor = operation.descriptor();
+                let name = self
+                    .plugin_texts
+                    .logical(descriptor.id.as_str(), &descriptor.label_key);
+                Some(i18n::format("repeat-operation-named", &[&name]))
             });
             let enabled = label.is_some();
             let label = label.unwrap_or_else(|| tr("repeat-operation").to_owned());
@@ -335,40 +345,74 @@ impl App {
                 ui.separator();
             }
             first = false;
-            let mut categories: Vec<String> = Vec::new();
-            for entry in &group {
-                match &entry.descriptor().category_key {
-                    Some(category)
-                        if !categories.iter().any(|known| known == category.as_ref()) =>
-                    {
-                        categories.push(category.to_string());
-                    }
-                    _ => {}
-                }
-            }
-            for entry in group
-                .iter()
-                .filter(|entry| entry.descriptor().category_key.is_none())
-            {
-                self.operation_item(ui, entry.as_ref());
-            }
-            for category in categories {
-                ui.menu_button(tr(&category), |ui| {
-                    for entry in group.iter().filter(|entry| {
-                        entry.descriptor().category_key.as_deref() == Some(category.as_str())
-                    }) {
-                        self.operation_item(ui, entry.as_ref());
-                    }
-                });
-            }
+            self.operation_group(ui, &group);
         }
+    }
+
+    /// The submenus of a group (Paint.NET's order first), then its entries that
+    /// have no submenu, each sorted by `order` and then by label.
+    fn operation_group(&mut self, ui: &mut egui::Ui, group: &[Arc<dyn Operation>]) {
+        let categories =
+            super::plugin_text::distinct_categories(group.iter().map(|entry| entry.descriptor()));
+        let mut submenus: Vec<(super::plugin_text::CategoryRank, String, String)> = categories
+            .into_iter()
+            .map(|category| {
+                let sample = group
+                    .iter()
+                    .find(|entry| {
+                        entry.descriptor().category_key.as_deref() == Some(category.as_str())
+                    })
+                    .map(|entry| entry.descriptor().id.as_str().to_owned())
+                    .unwrap_or_default();
+                let key = super::plugin_text::category_key(&category);
+                let label = self.plugin_texts.text(&sample, &key);
+                let rank = super::plugin_text::category_rank(&category, &label);
+                (rank, category, label)
+            })
+            .collect();
+        submenus.sort_by(|a, b| a.0.cmp(&b.0));
+
+        for (_, category, label) in &submenus {
+            ui.menu_button(label, |ui| {
+                let mut members: Vec<&Arc<dyn Operation>> = group
+                    .iter()
+                    .filter(|entry| {
+                        entry.descriptor().category_key.as_deref() == Some(category.as_str())
+                    })
+                    .collect();
+                members.sort_by_key(|entry| self.entry_sort_key(entry.as_ref()));
+                for entry in members {
+                    self.operation_item(ui, entry.as_ref());
+                }
+            });
+        }
+        let mut direct: Vec<&Arc<dyn Operation>> = group
+            .iter()
+            .filter(|entry| entry.descriptor().category_key.is_none())
+            .collect();
+        direct.sort_by_key(|entry| self.entry_sort_key(entry.as_ref()));
+        for entry in direct {
+            self.operation_item(ui, entry.as_ref());
+        }
+    }
+
+    /// `order`, then the label as the person reads it, for a stable menu.
+    fn entry_sort_key(&self, entry: &dyn Operation) -> (u32, String) {
+        let descriptor = entry.descriptor();
+        let label = self
+            .plugin_texts
+            .text(descriptor.id.as_str(), &descriptor.label_key);
+        (descriptor.order, label.to_lowercase())
     }
 
     fn operation_item(&mut self, ui: &mut egui::Ui, operation: &dyn Operation) {
         let descriptor = operation.descriptor();
+        let label = self
+            .plugin_texts
+            .text(descriptor.id.as_str(), &descriptor.label_key);
         let label = match descriptor.dialog {
-            DialogKind::None => tr(&descriptor.label_key).to_owned(),
-            DialogKind::Schema | DialogKind::Native(_) => format!("{}…", tr(&descriptor.label_key)),
+            DialogKind::None => label,
+            DialogKind::Schema | DialogKind::Native(_) => super::plugin_text::with_ellipsis(&label),
         };
         let hint = self.shortcuts.operation_hint(&descriptor.id);
         if ui
@@ -409,12 +453,20 @@ impl App {
 }
 
 fn operation_dialog(ctx: &egui::Context, session: &mut OperationSession) -> DialogResponse {
+    let package = session.package.clone();
+    plugin_text::with_package(package, || operation_dialog_in_package(ctx, session))
+}
+
+fn operation_dialog_in_package(
+    ctx: &egui::Context,
+    session: &mut OperationSession,
+) -> DialogResponse {
     let schema = session.inner.operation.schema().clone();
     let label_key = session.label_key().to_owned();
     let error = session.error_message();
     let response = modal_over_preview(ctx, "operation_dialog").show(ctx, |ui| {
         let chrome = Chrome::with_width_salt(ui, "operation_dialog", &label_key, 340.0);
-        let close = chrome.header(ui, tr(&label_key));
+        let close = chrome.header(ui, &plugin_text::entry_text(&label_key));
         let mut changed = match &mut session.levels {
             Some(levels) => levels.ui(ui, &mut session.inner.params),
             None => schema_ui(ui, &schema, &mut session.inner.params),
@@ -486,7 +538,7 @@ fn nodes_ui(ui: &mut egui::Ui, nodes: &[UiNode], params: &mut ParamBag, changed:
                 title_key,
                 children,
             } => {
-                egui::CollapsingHeader::new(tr(title_key))
+                egui::CollapsingHeader::new(plugin_text::entry_text(title_key))
                     .id_salt(title_key.as_ref())
                     .show(ui, |ui| nodes_ui(ui, children, params, changed));
             }
@@ -497,7 +549,7 @@ fn nodes_ui(ui: &mut egui::Ui, nodes: &[UiNode], params: &mut ParamBag, changed:
                 ui.separator();
             }
             UiNode::Info { text_key } => {
-                ui.weak(tr(text_key));
+                ui.weak(plugin_text::entry_text(text_key));
             }
             UiNode::Control(control) => {
                 let enabled = control
@@ -561,10 +613,11 @@ fn number_row(
 ) -> Option<bool> {
     let before = *value;
     let label = match &control.kind {
-        ControlKind::Angle { .. } if !control.label_key.is_empty() => {
-            i18n::format("angle-label", &[&i18n::logical_text(&control.label_key)])
-        }
-        _ => tr(&control.label_key).to_owned(),
+        ControlKind::Angle { .. } if !control.label_key.is_empty() => i18n::format(
+            "angle-label",
+            &[&plugin_text::entry_text(&control.label_key)],
+        ),
+        _ => plugin_text::entry_text(&control.label_key),
     };
     let row = |ui: &mut egui::Ui, add_value: &mut dyn FnMut(&mut egui::Ui)| {
         ui.allocate_ui_with_layout(
@@ -659,13 +712,13 @@ fn control_ui(ui: &mut egui::Ui, control: &ControlSpec, params: &mut ParamBag) -
         return true;
     }
     if !control.label_key.is_empty() && !matches!(control.kind, ControlKind::Checkbox { .. }) {
-        ui.label(tr(&control.label_key));
+        ui.label(plugin_text::entry_text(&control.label_key));
     }
     ui.push_id(control.key.as_ref(), |ui| {
         ui.horizontal(|ui| {
             match (&control.kind, &mut value) {
                 (ControlKind::Checkbox { .. }, ParamValue::Bool(checked)) => {
-                    ui.checkbox(checked, tr(&control.label_key));
+                    ui.checkbox(checked, plugin_text::entry_text(&control.label_key));
                 }
                 (ControlKind::Choice { option_keys, .. }, ParamValue::Choice(index)) => {
                     let selected = option_keys.get(*index as usize).map_or("", |key| tr(key));

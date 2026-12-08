@@ -705,5 +705,16 @@
   "plugin-error-import": "Il plugin {0} importa {1}, che i plugin non possono usare",
   "plugin-error-collision": "Il plugin {0} ha lo stesso identificatore di un altro plugin: {1}",
   "plugin-error-override-unconfirmed": "Il plugin {0} sostituirebbe un plugin installato, il che richiede la conferma dell'utente",
-  "plugin-error-cancelled": "Il plugin {0} è stato annullato"
+  "plugin-error-cancelled": "Il plugin {0} è stato annullato",
+  "category-artistic": "Artistico",
+  "category-blurs": "Sfocature",
+  "category-color": "Colore",
+  "category-distort": "Distorsione",
+  "category-noise": "Rumore",
+  "category-object": "Oggetto",
+  "category-photo": "Foto",
+  "category-render": "Rendering",
+  "category-stylize": "Stilizza",
+  "plugin-load-error": "Plugin {0} non caricato: {1}",
+  "plugin-entry-rejected": "Voce del plugin {0} non aggiunta: {1}"
 }

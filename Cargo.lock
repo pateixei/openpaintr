@@ -2707,7 +2707,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "openpaintr"
-version = "0.3.0-alpha"
+version = "0.4.0-alpha"
 dependencies = [
  "openpaintr-cli",
  "openpaintr-gui",
@@ -2717,7 +2717,7 @@ dependencies = [
 
 [[package]]
 name = "openpaintr-cli"
-version = "0.3.0-alpha"
+version = "0.4.0-alpha"
 dependencies = [
  "clap",
  "openpaintr-codecs",
@@ -2730,7 +2730,7 @@ dependencies = [
 
 [[package]]
 name = "openpaintr-codecs"
-version = "0.3.0-alpha"
+version = "0.4.0-alpha"
 dependencies = [
  "jflib-gfx",
  "jflib-img-bmp",
@@ -2745,7 +2745,7 @@ dependencies = [
 
 [[package]]
 name = "openpaintr-core"
-version = "0.3.0-alpha"
+version = "0.4.0-alpha"
 dependencies = [
  "bytemuck",
  "jflib-gfx",
@@ -2762,7 +2762,7 @@ dependencies = [
 
 [[package]]
 name = "openpaintr-engine"
-version = "0.3.0-alpha"
+version = "0.4.0-alpha"
 dependencies = [
  "ab_glyph",
  "arabic_reshaper",
@@ -2780,7 +2780,7 @@ dependencies = [
 
 [[package]]
 name = "openpaintr-gui"
-version = "0.3.0-alpha"
+version = "0.4.0-alpha"
 dependencies = [
  "arboard",
  "eframe",
@@ -2788,6 +2788,7 @@ dependencies = [
  "openpaintr-core",
  "openpaintr-engine",
  "openpaintr-platform",
+ "openpaintr-plugins",
  "png",
  "rfd",
  "serde",
@@ -2801,14 +2802,14 @@ dependencies = [
 
 [[package]]
 name = "openpaintr-platform"
-version = "0.3.0-alpha"
+version = "0.4.0-alpha"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "openpaintr-plugins"
-version = "0.3.0-alpha"
+version = "0.4.0-alpha"
 dependencies = [
  "openpaintr-core",
  "openpaintr-engine",

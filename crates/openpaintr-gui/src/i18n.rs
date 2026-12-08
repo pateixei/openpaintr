@@ -250,6 +250,11 @@ pub fn text(key: &str) -> &str {
     visual_label(logical_text(key))
 }
 
+/// The code of the language being drawn, such as `en-us`.
+pub fn active_code() -> &'static str {
+    ACTIVE_LOCALE.get().0
+}
+
 pub fn logical_text(key: &str) -> &str {
     CATALOGS.lookup(ACTIVE_LOCALE.get().0, key)
 }

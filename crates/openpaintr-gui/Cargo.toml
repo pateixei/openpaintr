@@ -7,14 +7,16 @@ publish = false
 description = "The graphical editor of OpenPaintR"
 
 [features]
-default = ["parallel"]
+default = ["parallel", "plugins"]
 parallel = ["openpaintr-core/parallel", "openpaintr-codecs/parallel", "openpaintr-engine/parallel"]
+plugins = ["dep:openpaintr-plugins"]
 
 [dependencies]
 openpaintr-platform.workspace = true
 openpaintr-core.workspace = true
 openpaintr-codecs.workspace = true
 openpaintr-engine.workspace = true
+openpaintr-plugins = { workspace = true, optional = true }
 eframe.workspace = true
 wgpu.workspace = true
 winit.workspace = true

@@ -705,5 +705,16 @@
   "plugin-error-import": "الإضافة {0} تستورد {1}، وهذا غير مسموح للإضافات",
   "plugin-error-collision": "للإضافة {0} المعرّف نفسه لإضافة أخرى: {1}",
   "plugin-error-override-unconfirmed": "ستحل الإضافة {0} محل إضافة مثبتة، وهذا يتطلب تأكيد المستخدم",
-  "plugin-error-cancelled": "أُلغيت الإضافة {0}"
+  "plugin-error-cancelled": "أُلغيت الإضافة {0}",
+  "category-artistic": "فني",
+  "category-blurs": "تمويه",
+  "category-color": "لون",
+  "category-distort": "تشويه",
+  "category-noise": "ضجيج",
+  "category-object": "كائن",
+  "category-photo": "صورة",
+  "category-render": "تصيير",
+  "category-stylize": "تنميط",
+  "plugin-load-error": "لم يُحمَّل الملحق {0}: {1}",
+  "plugin-entry-rejected": "لم تُضف مدخلة الملحق {0}: {1}"
 }

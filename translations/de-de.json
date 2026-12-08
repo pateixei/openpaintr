@@ -705,5 +705,16 @@
   "plugin-error-import": "Das Plugin {0} importiert {1}, was Plugins nicht verwenden dürfen",
   "plugin-error-collision": "Das Plugin {0} hat dieselbe Kennung wie ein anderes Plugin: {1}",
   "plugin-error-override-unconfirmed": "Das Plugin {0} würde ein installiertes Plugin ersetzen, was die Bestätigung durch den Benutzer erfordert",
-  "plugin-error-cancelled": "Das Plugin {0} wurde abgebrochen"
+  "plugin-error-cancelled": "Das Plugin {0} wurde abgebrochen",
+  "category-artistic": "Künstlerisch",
+  "category-blurs": "Weichzeichnen",
+  "category-color": "Farbe",
+  "category-distort": "Verzerrung",
+  "category-noise": "Rauschen",
+  "category-object": "Objekt",
+  "category-photo": "Foto",
+  "category-render": "Rendern",
+  "category-stylize": "Stilisieren",
+  "plugin-load-error": "Plugin {0} wurde nicht geladen: {1}",
+  "plugin-entry-rejected": "Plugin-Eintrag {0} wurde nicht hinzugefügt: {1}"
 }
