@@ -36,6 +36,8 @@ pub const MAX_HALO: u32 = 1024;
 #[derive(Clone, Debug, PartialEq)]
 pub struct OperationContext {
     pub size: Point,
+    pub dpi_x: f64,
+    pub dpi_y: f64,
     pub primary: Pixel,
     pub secondary: Pixel,
     /// The selection's bounds, or `None` without a selection.
@@ -46,8 +48,11 @@ pub struct OperationContext {
 impl OperationContext {
     pub fn for_editor(editor: &Editor, primary: Pixel, secondary: Pixel, seed: u64) -> Self {
         let size = editor.document.dimensions();
+        let (dpi_x, dpi_y) = editor.document.resolution_dpi();
         Self {
             size,
+            dpi_x,
+            dpi_y,
             primary,
             secondary,
             selection_bounds: editor
@@ -137,8 +142,8 @@ pub fn prepare<'a>(
     cancel: &CancelToken,
 ) -> io::Result<Prepared<'a>> {
     check_size(ctx.size, source.len())?;
-    let params = operation.validate(&ctx, params)?;
-    let plan = operation.plan(&ctx, &params)?;
+    let params = operation.validate(&ctx, params, cancel)?;
+    let plan = operation.plan(&ctx, &params, cancel)?;
     if plan.halo > MAX_HALO {
         return Err(invalid_input(INVALID_OPERATION));
     }
@@ -166,10 +171,10 @@ pub fn prepare<'a>(
                     }
                 }
                 let coverage = selection.map(|_| coverage.as_slice());
-                partials.push(reduction.reduce_tile(&ctx, &params, &view, coverage)?);
+                partials.push(reduction.reduce_tile(&ctx, &params, &view, coverage, cancel)?);
             }
             cancel.check()?;
-            Some(reduction.finish(&ctx, &params, partials)?)
+            Some(reduction.finish(&ctx, &params, partials, cancel)?)
         }
     };
     Ok(Prepared {
@@ -221,7 +226,9 @@ impl Prepared<'_> {
                         return;
                     }
                     let outcome = cancel.check().and_then(|()| {
-                        self.render_tile(source, selection, origin, size, input, result, rows, top)
+                        self.render_tile(
+                            source, selection, origin, size, input, result, rows, top, cancel,
+                        )
                     });
                     if let Err(error) = outcome {
                         abort.store(true, Ordering::Relaxed);
@@ -251,6 +258,7 @@ impl Prepared<'_> {
         result: &mut Vec<Pixel>,
         rows: &mut [Pixel],
         top: u32,
+        cancel: &CancelToken,
     ) -> io::Result<()> {
         read_tile(source, self.ctx.size, origin, size, self.plan, input)?;
         let view = TileView {
@@ -267,6 +275,7 @@ impl Prepared<'_> {
             self.reduction.as_deref(),
             &view,
             result,
+            cancel,
         )?;
         let width = self.ctx.size.0 as usize;
         let tile_width = size.0 as usize;
@@ -364,6 +373,7 @@ pub fn apply_to_document(
     cancel: &CancelToken,
 ) -> io::Result<()> {
     let size = document.dimensions();
+    let (dpi_x, dpi_y) = document.resolution_dpi();
     let count = document.layer_count();
     let layers = match layer {
         Some(layer) if layer >= count => {
@@ -376,6 +386,8 @@ pub fn apply_to_document(
     for index in layers {
         let ctx = OperationContext {
             size,
+            dpi_x,
+            dpi_y,
             primary,
             secondary,
             selection_bounds: None,
@@ -525,6 +537,8 @@ mod tests {
     fn ctx(size: Point) -> OperationContext {
         OperationContext {
             size,
+            dpi_x: 96.0,
+            dpi_y: 96.0,
             primary: Pixel([0, 0, 0, 255]),
             secondary: Pixel([255, 255, 255, 255]),
             selection_bounds: None,
@@ -558,6 +572,7 @@ mod tests {
                     shortcuts: DefaultShortcuts::default(),
                     dialog: DialogKind::None,
                     supports_repeat: true,
+                    order: 0,
                 },
                 schema: UiSchema::default(),
                 border,
@@ -572,6 +587,7 @@ mod tests {
             _: &ParamBag,
             src: &TileView<'_>,
             _: Option<&[u8]>,
+            _: &CancelToken,
         ) -> io::Result<Vec<u8>> {
             Ok(vec![u8::from(src.size.0 > 0)])
         }
@@ -581,6 +597,7 @@ mod tests {
             _: &OperationContext,
             _: &ParamBag,
             partials: Vec<Vec<u8>>,
+            _: &CancelToken,
         ) -> io::Result<Vec<u8>> {
             Ok(vec![partials.len() as u8])
         }
@@ -595,7 +612,12 @@ mod tests {
             &self.schema
         }
 
-        fn plan(&self, _: &OperationContext, _: &ParamBag) -> io::Result<RenderPlan> {
+        fn plan(
+            &self,
+            _: &OperationContext,
+            _: &ParamBag,
+            _: &CancelToken,
+        ) -> io::Result<RenderPlan> {
             Ok(RenderPlan {
                 halo: 1,
                 border: self.border,
@@ -613,6 +635,7 @@ mod tests {
             reduction: Option<&[u8]>,
             src: &TileView<'_>,
             out: &mut [Pixel],
+            _: &CancelToken,
         ) -> io::Result<()> {
             let tiles = reduction.map_or(0, |bytes| bytes[0]);
             for y in 0..src.size.1 {
@@ -867,7 +890,12 @@ mod tests {
             &self.schema
         }
 
-        fn plan(&self, _: &OperationContext, _: &ParamBag) -> io::Result<RenderPlan> {
+        fn plan(
+            &self,
+            _: &OperationContext,
+            _: &ParamBag,
+            _: &CancelToken,
+        ) -> io::Result<RenderPlan> {
             Ok(RenderPlan {
                 halo: self.halo,
                 border: BorderMode::Clamp,
@@ -881,6 +909,7 @@ mod tests {
             _: Option<&[u8]>,
             _: &TileView<'_>,
             out: &mut [Pixel],
+            _: &CancelToken,
         ) -> io::Result<()> {
             if let Some(cancel) = &self.cancel {
                 cancel.cancel();
@@ -1029,6 +1058,61 @@ mod tests {
             );
             assert!(missing.is_err(), "layer {layer}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn context_carries_document_resolution_dpi() -> io::Result<()> {
+        let mut document =
+            Document::from_pixels(4, 3, vec![Pixel::default(); 12], Some((300.0, 150.0)))?;
+        let editor = Editor::new(document.snapshot()?);
+        let ctx = OperationContext::for_editor(&editor, Pixel::default(), Pixel::default(), 0);
+        assert_eq!((ctx.dpi_x, ctx.dpi_y), (300.0, 150.0));
+
+        struct DpiCapture {
+            descriptor: OperationDescriptor,
+            schema: UiSchema,
+            seen: Mutex<Option<(f64, f64)>>,
+        }
+
+        impl Operation for DpiCapture {
+            fn descriptor(&self) -> &OperationDescriptor {
+                &self.descriptor
+            }
+
+            fn schema(&self) -> &UiSchema {
+                &self.schema
+            }
+
+            fn render_tile(
+                &self,
+                ctx: &OperationContext,
+                _: &ParamBag,
+                _: Option<&[u8]>,
+                src: &TileView<'_>,
+                out: &mut [Pixel],
+                _: &CancelToken,
+            ) -> io::Result<()> {
+                *self.seen.lock().unwrap() = Some((ctx.dpi_x, ctx.dpi_y));
+                out.copy_from_slice(src.pixels);
+                Ok(())
+            }
+        }
+
+        let op = DpiCapture {
+            descriptor: Constant::new(Pixel::default()).descriptor,
+            schema: UiSchema::default(),
+            seen: Mutex::new(None),
+        };
+        apply_to_document(
+            &op,
+            &mut document,
+            None,
+            (Pixel::default(), Pixel::default(), 0),
+            &ParamBag::new(),
+            &CancelToken::default(),
+        )?;
+        assert_eq!(*op.seen.lock().unwrap(), Some((300.0, 150.0)));
         Ok(())
     }
 }

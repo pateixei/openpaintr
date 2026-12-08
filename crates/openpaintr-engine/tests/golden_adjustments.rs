@@ -228,6 +228,8 @@ fn every_native_adjustment_matches_golden_pixels() -> io::Result<()> {
     let cancel = CancelToken::default();
     let full_ctx = OperationContext {
         size: SIZE,
+        dpi_x: 96.0,
+        dpi_y: 96.0,
         primary: Pixel([20, 40, 60, 255]),
         secondary: Pixel([220, 200, 180, 255]),
         selection_bounds: None,

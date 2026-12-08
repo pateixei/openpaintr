@@ -4,8 +4,7 @@
 
 use std::io;
 
-use openpaintr_core::Pixel;
-use openpaintr_core::math;
+use openpaintr_core::{CancelToken, Pixel, math};
 
 use super::{
     host::{OperationContext, TileView},
@@ -96,6 +95,7 @@ impl Operation for AutoLevel {
         reduction: Option<&[u8]>,
         src: &TileView<'_>,
         out: &mut [Pixel],
+        _cancel: &CancelToken,
     ) -> io::Result<()> {
         let tables = reduction
             .filter(|bytes| bytes.len() == 3 * 256)
@@ -119,6 +119,7 @@ impl Reduction for AutoLevel {
         _: &ParamBag,
         src: &TileView<'_>,
         coverage: Option<&[u8]>,
+        _cancel: &CancelToken,
     ) -> io::Result<Vec<u8>> {
         let mut histogram: Histogram = [[0; 256]; 3];
         for y in 0..src.size.1 {
@@ -142,6 +143,7 @@ impl Reduction for AutoLevel {
         _: &OperationContext,
         _: &ParamBag,
         partials: Vec<Vec<u8>>,
+        _cancel: &CancelToken,
     ) -> io::Result<Vec<u8>> {
         let mut histogram: Histogram = [[0; 256]; 3];
         for partial in partials {

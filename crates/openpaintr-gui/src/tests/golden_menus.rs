@@ -5,6 +5,8 @@
 
 use std::{io, sync::Arc};
 
+use openpaintr_core::CancelToken;
+
 use crate::operations::{
     DefaultShortcuts, DialogKind, Operation, OperationContext, OperationDescriptor, OperationId,
     OperationKind, OperationProvider, Origin, ParamBag, Registry as Operations, TileView, UiSchema,
@@ -114,6 +116,7 @@ impl ExternalAdjustment {
                 shortcuts: DefaultShortcuts::default(),
                 dialog: DialogKind::Schema,
                 supports_repeat: true,
+                order: u32::MAX,
             },
             schema: UiSchema::default(),
         }
@@ -136,6 +139,7 @@ impl Operation for ExternalAdjustment {
         _: Option<&[u8]>,
         _: &TileView<'_>,
         _: &mut [Pixel],
+        _: &CancelToken,
     ) -> io::Result<()> {
         Ok(())
     }

@@ -32,6 +32,7 @@ impl TestOp {
                 shortcuts: DefaultShortcuts::default(),
                 dialog: DialogKind::None,
                 supports_repeat: false,
+                order: 0,
             },
             schema: UiSchema::default(),
         }
@@ -54,6 +55,7 @@ impl Operation for TestOp {
         _: Option<&[u8]>,
         _: &TileView<'_>,
         _: &mut [Pixel],
+        _: &CancelToken,
     ) -> io::Result<()> {
         Ok(())
     }
@@ -102,6 +104,8 @@ fn diagnostics_match_golden_keys_kinds_and_messages() -> io::Result<()> {
     let cancel = CancelToken::default();
     let ctx_1x1 = OperationContext {
         size: (1, 1),
+        dpi_x: 96.0,
+        dpi_y: 96.0,
         primary: Pixel::default(),
         secondary: Pixel::default(),
         selection_bounds: None,

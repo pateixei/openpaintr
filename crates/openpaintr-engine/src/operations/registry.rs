@@ -2,7 +2,7 @@
 
 use std::{io, sync::Arc};
 
-use openpaintr_core::Pixel;
+use openpaintr_core::{CancelToken, Pixel};
 
 use super::{
     host::{OperationContext, RenderPlan, TileView},
@@ -77,6 +77,7 @@ pub struct OperationDescriptor {
     pub shortcuts: DefaultShortcuts,
     pub dialog: DialogKind,
     pub supports_repeat: bool,
+    pub order: u32,
 }
 
 /// One entry: its descriptor, parameters, and execution.
@@ -86,13 +87,23 @@ pub trait Operation: Send + Sync {
     fn schema(&self) -> &UiSchema;
 
     /// A complete and valid set of parameters, or an error.
-    fn validate(&self, _ctx: &OperationContext, params: &ParamBag) -> io::Result<ParamBag> {
+    fn validate(
+        &self,
+        _ctx: &OperationContext,
+        params: &ParamBag,
+        _cancel: &CancelToken,
+    ) -> io::Result<ParamBag> {
         self.schema().validate(params)
     }
 
     /// How tiles are read: the halo around each one and how the canvas edge is
     /// extended.
-    fn plan(&self, _ctx: &OperationContext, _params: &ParamBag) -> io::Result<RenderPlan> {
+    fn plan(
+        &self,
+        _ctx: &OperationContext,
+        _params: &ParamBag,
+        _cancel: &CancelToken,
+    ) -> io::Result<RenderPlan> {
         Ok(RenderPlan::default())
     }
 
@@ -109,6 +120,7 @@ pub trait Operation: Send + Sync {
         reduction: Option<&[u8]>,
         src: &TileView<'_>,
         out: &mut [Pixel],
+        cancel: &CancelToken,
     ) -> io::Result<()>;
 }
 
@@ -123,6 +135,7 @@ pub trait Reduction: Send + Sync {
         params: &ParamBag,
         src: &TileView<'_>,
         coverage: Option<&[u8]>,
+        cancel: &CancelToken,
     ) -> io::Result<Vec<u8>>;
 
     fn finish(
@@ -130,6 +143,7 @@ pub trait Reduction: Send + Sync {
         ctx: &OperationContext,
         params: &ParamBag,
         partials: Vec<Vec<u8>>,
+        cancel: &CancelToken,
     ) -> io::Result<Vec<u8>>;
 }
 
@@ -145,8 +159,7 @@ pub enum Origin {
     External,
 }
 
-/// Every entry, in registration order: native entries first, in Paint.NET
-/// 5.2's menu order.
+/// Every entry, sorted by `(order, registration index)`.
 #[derive(Clone, Default)]
 pub struct Registry {
     entries: Vec<Arc<dyn Operation>>,
@@ -159,6 +172,19 @@ impl Registry {
         let rejected = registry.add(&super::native::Adjustments, Origin::Native);
         debug_assert!(rejected.is_empty(), "native entries collide");
         registry
+    }
+
+    /// Builds a registry starting from [`Self::builtin`] and adding each
+    /// provider in order, returning the registry and every refused entry.
+    pub fn from_providers(
+        providers: &[(&dyn OperationProvider, Origin)],
+    ) -> (Registry, Vec<(OperationId, io::Error)>) {
+        let mut registry = Self::builtin();
+        let mut rejected = Vec::new();
+        for &(provider, origin) in providers {
+            rejected.extend(registry.add(provider, origin));
+        }
+        (registry, rejected)
     }
 
     /// Adds a provider's entries and returns those refused, with the reason: a
@@ -190,6 +216,7 @@ impl Registry {
                 self.entries.push(entry);
             }
         }
+        self.entries.sort_by_key(|entry| entry.descriptor().order);
         rejected
     }
 
@@ -232,6 +259,7 @@ mod tests {
             _: Option<&[u8]>,
             _: &TileView<'_>,
             _: &mut [Pixel],
+            _: &CancelToken,
         ) -> io::Result<()> {
             Ok(())
         }
@@ -254,6 +282,7 @@ mod tests {
                             shortcuts: DefaultShortcuts::default(),
                             dialog: DialogKind::Schema,
                             supports_repeat: true,
+                            order: 0,
                         },
                         UiSchema::default(),
                     ))
@@ -328,6 +357,7 @@ mod tests {
             shortcuts: DefaultShortcuts::default(),
             dialog: DialogKind::Schema,
             supports_repeat: true,
+            order: 0,
         };
         let bad_schema = UiSchema {
             nodes: vec![crate::operations::UiNode::Control(
@@ -361,6 +391,70 @@ mod tests {
         assert_eq!(
             ids,
             ["", "com.example.native_effect", "com.example.bad_schema"]
+        );
+    }
+
+    #[test]
+    fn entries_sort_by_order_then_registration_order() {
+        struct Ordered(Vec<(&'static str, u32)>);
+        impl OperationProvider for Ordered {
+            fn entries(&self) -> Vec<Arc<dyn Operation>> {
+                self.0
+                    .iter()
+                    .map(|&(id, order)| -> Arc<dyn Operation> {
+                        Arc::new(Fixed(
+                            OperationDescriptor {
+                                id: OperationId::new(id),
+                                label_key: "test",
+                                kind: OperationKind::Adjustment,
+                                category_key: None,
+                                shortcut_action: None,
+                                shortcuts: DefaultShortcuts::default(),
+                                dialog: DialogKind::Schema,
+                                supports_repeat: true,
+                                order,
+                            },
+                            UiSchema::default(),
+                        ))
+                    })
+                    .collect()
+            }
+        }
+
+        let mut registry = Registry::builtin();
+        assert!(
+            registry
+                .add(
+                    &Ordered(vec![
+                        ("com.example.early", 5),
+                        ("com.example.tie_a", 20),
+                        ("com.example.tie_b", 20),
+                    ]),
+                    Origin::External,
+                )
+                .is_empty()
+        );
+        assert!(
+            registry
+                .add(&Ordered(vec![("com.example.tie_c", 20)]), Origin::External)
+                .is_empty()
+        );
+
+        let ids: Vec<_> = registry
+            .entries()
+            .map(|entry| entry.descriptor().id.as_str())
+            .collect();
+        assert_eq!(
+            &ids[..7],
+            &[
+                "com.example.early",
+                "openpaintr.auto_level",
+                "openpaintr.black_and_white",
+                "com.example.tie_a",
+                "com.example.tie_b",
+                "com.example.tie_c",
+                "openpaintr.brightness_contrast",
+            ]
         );
     }
 }
