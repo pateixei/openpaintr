@@ -334,3 +334,254 @@ fn a_fifo_opens_without_blocking() -> io::Result<()> {
     assert!(!file.metadata()?.is_file());
     Ok(())
 }
+
+#[test]
+fn data_user_dir_on_each_system() {
+    let data = |system: System, list: &[(&str, &str)], exe: Option<&Path>| {
+        let lookup = variables(list);
+        let env = Environment::new(&lookup, exe);
+        user_dir(system, &env, UserDirectory::Data)
+    };
+
+    // Linux: $XDG_DATA_HOME/openpaintr, or ~/.local/share/openpaintr when unset/relative.
+    let linux_exe = Path::new("/opt/bin");
+    assert_eq!(
+        data(
+            System::Linux,
+            &[("XDG_DATA_HOME", "/xdg/data"), ("HOME", "/home/u")],
+            Some(linux_exe),
+        )
+        .unwrap(),
+        PathBuf::from("/xdg/data/openpaintr")
+    );
+    assert_eq!(
+        data(System::Linux, &[("HOME", "/home/u")], Some(linux_exe)).unwrap(),
+        PathBuf::from("/home/u/.local/share/openpaintr")
+    );
+    assert_eq!(
+        data(
+            System::Linux,
+            &[("XDG_DATA_HOME", "data"), ("HOME", "/home/u")],
+            Some(linux_exe),
+        )
+        .unwrap(),
+        PathBuf::from("/home/u/.local/share/openpaintr")
+    );
+    assert_eq!(
+        data(System::Linux, &[], Some(linux_exe)).unwrap(),
+        linux_exe
+    );
+    assert_eq!(
+        data(System::Linux, &[], None).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+
+    // Windows: %LOCALAPPDATA%\OpenPaintR, or %USERPROFILE%\AppData\Local\OpenPaintR.
+    let win_exe = Path::new(r"C:\Program Files\OpenPaintR");
+    assert_eq!(
+        data(
+            System::Windows,
+            &[
+                ("LOCALAPPDATA", r"C:\Users\u\AppData\Local"),
+                ("USERPROFILE", r"C:\Users\u"),
+                ("APPDATA", r"C:\Users\u\AppData\Roaming"),
+            ],
+            Some(win_exe),
+        )
+        .unwrap(),
+        Path::new(r"C:\Users\u\AppData\Local").join("OpenPaintR")
+    );
+    assert_eq!(
+        data(
+            System::Windows,
+            &[("USERPROFILE", r"\\server\u")],
+            Some(win_exe),
+        )
+        .unwrap(),
+        Path::new(r"\\server\u")
+            .join("AppData")
+            .join("Local")
+            .join("OpenPaintR")
+    );
+    assert_eq!(
+        data(
+            System::Windows,
+            &[("LOCALAPPDATA", "relative")],
+            Some(win_exe),
+        )
+        .unwrap(),
+        win_exe
+    );
+    assert_eq!(
+        data(System::Windows, &[], None).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+
+    // macOS: ~/Library/Application Support/OpenPaintR.
+    let mac_exe = Path::new("/Applications/OpenPaintR.app/Contents/MacOS");
+    assert_eq!(
+        data(System::MacOs, &[("HOME", "/Users/u")], Some(mac_exe)).unwrap(),
+        PathBuf::from("/Users/u/Library/Application Support/OpenPaintR")
+    );
+    assert_eq!(data(System::MacOs, &[], Some(mac_exe)).unwrap(), mac_exe);
+    assert_eq!(
+        data(System::MacOs, &[], None).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+}
+
+#[test]
+fn data_dir_override_wins_for_user_data() -> io::Result<()> {
+    for (system, list, expected) in [
+        (
+            System::Linux,
+            &[
+                (DATA_DIR_VARIABLE, "/custom"),
+                ("XDG_DATA_HOME", "/xdg/data"),
+                ("HOME", "/home/u"),
+            ][..],
+            PathBuf::from("/custom"),
+        ),
+        (
+            System::Windows,
+            &[
+                (DATA_DIR_VARIABLE, r"C:\custom"),
+                ("LOCALAPPDATA", r"C:\Users\u\AppData\Local"),
+            ][..],
+            PathBuf::from(r"C:\custom"),
+        ),
+        (
+            System::MacOs,
+            &[(DATA_DIR_VARIABLE, "/custom"), ("HOME", "/Users/u")][..],
+            PathBuf::from("/custom"),
+        ),
+    ] {
+        let lookup = variables(list);
+        let env = Environment::new(&lookup, None);
+        assert_eq!(
+            user_dir(system, &env, UserDirectory::Data)?,
+            expected,
+            "{system:?}"
+        );
+    }
+
+    let temp = tempfile::tempdir()?;
+    let exe = temp.path().join("app");
+    fs::create_dir(&exe)?;
+    fs::write(exe.join(PORTABLE_MARKER), "")?;
+    let list = [
+        ("HOME", "/home/u"),
+        ("LOCALAPPDATA", r"C:\Users\u\AppData\Local"),
+        ("USERPROFILE", r"C:\Users\u"),
+    ];
+    let lookup = variables(&list);
+    let env = Environment::new(&lookup, Some(&exe));
+    let portable = exe.join(PORTABLE_DIRECTORY);
+    for system in [System::Linux, System::Windows, System::MacOs] {
+        assert_eq!(
+            user_dir(system, &env, UserDirectory::Data)?,
+            portable,
+            "{system:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn system_plugin_dirs_on_each_system() {
+    let plugins = |system: System, list: &[(&str, &str)]| {
+        let lookup = variables(list);
+        let env = Environment::new(&lookup, None);
+        system_plugin_dirs(system, &env)
+    };
+
+    // Linux: XDG_DATA_DIRS entries first, then /usr/share/openpaintr/plugins if absent.
+    assert_eq!(
+        plugins(
+            System::Linux,
+            &[
+                ("XDG_DATA_DIRS", "/opt/share:/srv/share"),
+                (DATA_DIR_VARIABLE, "/custom"),
+            ],
+        ),
+        [
+            PathBuf::from("/opt/share/openpaintr/plugins"),
+            PathBuf::from("/srv/share/openpaintr/plugins"),
+            PathBuf::from("/usr/share/openpaintr/plugins"),
+        ]
+    );
+    assert_eq!(
+        plugins(System::Linux, &[]),
+        [
+            PathBuf::from("/usr/local/share/openpaintr/plugins"),
+            PathBuf::from("/usr/share/openpaintr/plugins"),
+        ]
+    );
+    assert_eq!(
+        plugins(System::Linux, &[("XDG_DATA_DIRS", "/opt/share:/usr/share")]),
+        [
+            PathBuf::from("/opt/share/openpaintr/plugins"),
+            PathBuf::from("/usr/share/openpaintr/plugins"),
+        ]
+    );
+    assert_eq!(
+        plugins(System::Linux, &[("XDG_DATA_DIRS", "/usr/share:/opt/share")]),
+        [
+            PathBuf::from("/usr/share/openpaintr/plugins"),
+            PathBuf::from("/opt/share/openpaintr/plugins"),
+        ]
+    );
+    assert_eq!(
+        plugins(System::Linux, &[("XDG_DATA_DIRS", "rel:/opt/share")]),
+        [
+            PathBuf::from("/opt/share/openpaintr/plugins"),
+            PathBuf::from("/usr/share/openpaintr/plugins"),
+        ]
+    );
+    assert_eq!(
+        plugins(System::Linux, &[("XDG_DATA_DIRS", "relative")]),
+        [
+            PathBuf::from("/usr/local/share/openpaintr/plugins"),
+            PathBuf::from("/usr/share/openpaintr/plugins"),
+        ]
+    );
+
+    // Windows: %ProgramData%\OpenPaintR\plugins, falling back to C:\ProgramData\OpenPaintR\plugins.
+    assert_eq!(
+        plugins(
+            System::Windows,
+            &[
+                ("ProgramData", r"D:\ProgramData"),
+                (DATA_DIR_VARIABLE, r"C:\custom"),
+            ],
+        ),
+        [PathBuf::from(r"D:\ProgramData")
+            .join("OpenPaintR")
+            .join("plugins")]
+    );
+    assert_eq!(
+        plugins(System::Windows, &[]),
+        [PathBuf::from(r"C:\ProgramData")
+            .join("OpenPaintR")
+            .join("plugins")]
+    );
+    assert_eq!(
+        plugins(System::Windows, &[("ProgramData", "relative")]),
+        [PathBuf::from(r"C:\ProgramData")
+            .join("OpenPaintR")
+            .join("plugins")]
+    );
+
+    // macOS: /Library/Application Support/OpenPaintR/Plugins.
+    let mac_expected = [PathBuf::from(
+        "/Library/Application Support/OpenPaintR/Plugins",
+    )];
+    assert_eq!(
+        plugins(
+            System::MacOs,
+            &[("HOME", "/Users/u"), (DATA_DIR_VARIABLE, "/custom")],
+        ),
+        mac_expected
+    );
+    assert_eq!(plugins(System::MacOs, &[]), mac_expected);
+}

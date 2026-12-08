@@ -11,6 +11,7 @@ pub(crate) fn user_dir(env: &Environment<'_>, kind: UserDirectory) -> Option<Pat
     let (variable, below_home) = match kind {
         UserDirectory::Config => ("XDG_CONFIG_HOME", ".config"),
         UserDirectory::State => ("XDG_STATE_HOME", ".local/state"),
+        UserDirectory::Data => ("XDG_DATA_HOME", ".local/share"),
     };
     env.absolute(System::Linux, variable)
         .or_else(|| {
@@ -20,10 +21,7 @@ pub(crate) fn user_dir(env: &Environment<'_>, kind: UserDirectory) -> Option<Pat
         .map(|root| root.join(NAME))
 }
 
-/// The system data directories, the executable's `translations/`, then the
-/// user's data directory, which `data` replaces when set.
-pub(crate) fn translation_dirs(env: &Environment<'_>, data: Option<PathBuf>) -> Vec<PathBuf> {
-    let translations = |base: PathBuf| base.join(NAME).join("translations");
+fn xdg_data_dirs(env: &Environment<'_>) -> Vec<PathBuf> {
     let mut system: Vec<PathBuf> = env.variable("XDG_DATA_DIRS").map_or_else(Vec::new, |list| {
         System::Linux
             .split_paths(&list)
@@ -34,18 +32,36 @@ pub(crate) fn translation_dirs(env: &Environment<'_>, data: Option<PathBuf>) -> 
     if system.is_empty() {
         system = ["/usr/local/share", "/usr/share"].map(PathBuf::from).into();
     }
+    system
+}
+
+/// The system data directories, the executable's `translations/`, then the
+/// user's data directory, which `data` replaces when set.
+pub(crate) fn translation_dirs(env: &Environment<'_>, data: Option<PathBuf>) -> Vec<PathBuf> {
     // XDG lists the most important directory first.
-    let mut directories: Vec<_> = system.into_iter().rev().map(translations).collect();
+    let mut directories: Vec<_> = xdg_data_dirs(env)
+        .into_iter()
+        .rev()
+        .map(|base| base.join(NAME).join("translations"))
+        .collect();
     directories.extend(env.exe_dir().map(|dir| dir.join("translations")));
-    if let Some(data) = data {
-        directories.push(data.join("translations"));
-        return directories;
+    let user = data.or_else(|| user_dir(env, UserDirectory::Data));
+    directories.extend(user.map(|base| base.join("translations")));
+    directories
+}
+
+/// `<dir>/openpaintr/plugins` for each entry of `XDG_DATA_DIRS` (default
+/// `/usr/local/share:/usr/share`), followed by `/usr/share/openpaintr/plugins`
+/// if not already listed. Earlier entries win.
+pub(crate) fn system_plugin_dirs(env: &Environment<'_>) -> Vec<PathBuf> {
+    let mut directories: Vec<PathBuf> = xdg_data_dirs(env)
+        .into_iter()
+        .map(|base| base.join(NAME).join("plugins"))
+        .collect();
+    let fallback = PathBuf::from("/usr/share").join(NAME).join("plugins");
+    if !directories.iter().any(|dir| dir == &fallback) {
+        directories.push(fallback);
     }
-    let user = env.absolute(System::Linux, "XDG_DATA_HOME").or_else(|| {
-        env.absolute(System::Linux, "HOME")
-            .map(|home| home.join(".local").join("share"))
-    });
-    directories.extend(user.map(translations));
     directories
 }
 

@@ -143,6 +143,8 @@ pub enum UserDirectory {
     Config,
     /// What the program records, such as recent files.
     State,
+    /// Data the program keeps for the user, such as installed plugins.
+    Data,
 }
 
 /// The directory that holds every user file, if one replaces the system's
@@ -181,6 +183,17 @@ pub fn translation_dirs(system: System, env: &Environment<'_>) -> Vec<PathBuf> {
         System::Linux => linux::translation_dirs(env, data),
         System::Windows => windows::translation_dirs(env, data),
         System::MacOs => macos::translation_dirs(env, data),
+    }
+}
+
+/// Directories that hold installed system-wide plugin packages, in search order
+/// (earlier entries win). They are returned whether or not they exist on disk,
+/// and do not include user or portable data directories.
+pub fn system_plugin_dirs(system: System, env: &Environment<'_>) -> Vec<PathBuf> {
+    match system {
+        System::Linux => linux::system_plugin_dirs(env),
+        System::Windows => windows::system_plugin_dirs(env),
+        System::MacOs => macos::system_plugin_dirs(),
     }
 }
 
