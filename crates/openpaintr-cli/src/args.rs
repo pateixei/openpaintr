@@ -86,6 +86,9 @@ pub struct ApplyArgs {
     /// The layer to change, counted from 0 at the bottom [default: every layer]
     #[arg(long, value_name = "INDEX")]
     pub layer: Option<usize>,
+    /// Random seed for operations that use one
+    #[arg(long, default_value_t = 0, value_name = "SEED")]
+    pub seed: u64,
     #[command(flatten)]
     pub files: Files,
 }

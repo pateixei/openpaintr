@@ -15,7 +15,7 @@ use openpaintr_core::{CancelToken, Pixel, try_vec_with_capacity};
 use super::{
     host::{OperationContext, prepare},
     registry::Operation,
-    schema::ParamBag,
+    schema::{ControlKind, ParamBag, ParamValue, UiSchema},
 };
 use crate::{
     paint::crop,
@@ -28,6 +28,16 @@ enum WorkerDone {
         spare: Option<Vec<Pixel>>,
     },
     Cancelled(Vec<Pixel>),
+}
+
+fn seed_in_params(schema: &UiSchema, params: &ParamBag) -> Option<u64> {
+    let control = schema
+        .controls()
+        .find(|control| matches!(control.kind, ControlKind::Seed { .. }))?;
+    match params.get(&control.key) {
+        Some(ParamValue::Seed(seed)) => Some(seed),
+        _ => None,
+    }
 }
 
 /// An adjustment or effect whose parameters are being adjusted, previewed on
@@ -63,7 +73,12 @@ impl OperationSession {
         source: &[Pixel],
         selection: Option<&Selection>,
     ) -> Self {
-        let params = operation.schema().defaults();
+        let mut params = operation.schema().defaults();
+        for control in operation.schema().controls() {
+            if matches!(control.kind, ControlKind::Seed { .. }) {
+                params.set(control.key.clone(), ParamValue::Seed(ctx.seed));
+            }
+        }
         Self {
             operation,
             params,
@@ -78,6 +93,10 @@ impl OperationSession {
             error: None,
             preview: true,
         }
+    }
+
+    pub fn seed(&self) -> u64 {
+        seed_in_params(self.operation.schema(), &self.params).unwrap_or(self.ctx.seed)
     }
 
     pub fn label_key(&self) -> &'static str {
@@ -114,6 +133,9 @@ impl OperationSession {
     /// Renders the current parameters: at once when nothing is rendering,
     /// otherwise once the render of earlier ones has stopped.
     pub fn start_render(&mut self, notify: Arc<dyn Fn() + Send + Sync>) {
+        if let Some(seed) = seed_in_params(self.operation.schema(), &self.params) {
+            self.ctx.seed = seed;
+        }
         self.generation += 1;
         match &self.running {
             Some((_, cancel, _)) => {
@@ -224,9 +246,12 @@ impl OperationSession {
     /// The whole layer rendered with the current parameters (and its validated
     /// parameters), once finished.
     pub fn take_finished(&mut self) -> Option<(Vec<Pixel>, ParamBag)> {
+        let current_seed = self.seed();
         match self.rendered.take() {
             Some((generation, pixels, params))
-                if generation == self.generation && !self.rendering() =>
+                if generation == self.generation
+                    && self.ctx.seed == current_seed
+                    && !self.rendering() =>
             {
                 Some((pixels, params))
             }
@@ -444,6 +469,108 @@ mod tests {
         assert_eq!(params.int("value"), Some(77));
         assert_eq!(pixels[0], Pixel([1, 2, 3, 255]));
         assert_eq!(pixels[4 + 1], Pixel([77, 2, 3, 255]));
+        Ok(())
+    }
+
+    #[test]
+    fn session_initializes_and_syncs_seed_control_with_context() -> io::Result<()> {
+        struct SeededOp {
+            descriptor: OperationDescriptor,
+            schema: UiSchema,
+        }
+
+        impl Operation for SeededOp {
+            fn descriptor(&self) -> &OperationDescriptor {
+                &self.descriptor
+            }
+
+            fn schema(&self) -> &UiSchema {
+                &self.schema
+            }
+
+            fn render_tile(
+                &self,
+                ctx: &OperationContext,
+                _params: &ParamBag,
+                _reduction: Option<&[u8]>,
+                _src: &TileView<'_>,
+                out: &mut [Pixel],
+                _cancel: &CancelToken,
+            ) -> io::Result<()> {
+                out.fill(Pixel([
+                    (ctx.seed & 0xff) as u8,
+                    ((ctx.seed >> 8) & 0xff) as u8,
+                    ((ctx.seed >> 16) & 0xff) as u8,
+                    255,
+                ]));
+                Ok(())
+            }
+        }
+
+        let op = Arc::new(SeededOp {
+            descriptor: OperationDescriptor {
+                id: OperationId::new("test.seeded"),
+                label_key: "test-seeded",
+                kind: OperationKind::Effect,
+                category_key: None,
+                shortcut_action: None,
+                shortcuts: DefaultShortcuts::default(),
+                dialog: DialogKind::Schema,
+                supports_repeat: true,
+                order: 0,
+            },
+            schema: UiSchema {
+                nodes: vec![UiNode::Control(ControlSpec {
+                    key: "seed".into(),
+                    label_key: "test-seed".into(),
+                    enabled_if: None,
+                    kind: ControlKind::Seed { default: 0 },
+                })],
+            },
+        });
+        let size = (4, 4);
+        let source = vec![Pixel::default(); 16];
+        let s1 = 0x01_02_03;
+        let s2 = 0x04_05_06;
+        let ctx = OperationContext {
+            size,
+            dpi_x: 96.0,
+            dpi_y: 96.0,
+            primary: Pixel::default(),
+            secondary: Pixel::default(),
+            selection_bounds: None,
+            seed: s1,
+        };
+        let mut session = OperationSession::new(op, ctx, &source, None);
+        assert_eq!(session.params.get("seed"), Some(ParamValue::Seed(s1)));
+        assert_eq!(session.seed(), s1);
+        assert_eq!(session.context().seed, s1);
+
+        let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let wait = |session: &mut OperationSession| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while session.rendering() {
+                let _ = session.poll(notify.clone());
+                assert!(Instant::now() < deadline, "render timed out");
+                thread::sleep(Duration::from_millis(2));
+            }
+        };
+
+        session.start_render(notify.clone());
+        wait(&mut session);
+        assert_eq!(
+            session.region(size, ((0, 0), (0, 0)))?,
+            vec![Pixel([0x03, 0x02, 0x01, 255])]
+        );
+
+        session.params.set("seed", ParamValue::Seed(s2));
+        session.start_render(notify.clone());
+        wait(&mut session);
+        assert_eq!(session.seed(), s2);
+        assert_eq!(session.context().seed, s2);
+        let (pixels, params) = session.take_finished().expect("finished");
+        assert_eq!(params.get("seed"), Some(ParamValue::Seed(s2)));
+        assert_eq!(pixels[0], Pixel([0x06, 0x05, 0x04, 255]));
         Ok(())
     }
 }

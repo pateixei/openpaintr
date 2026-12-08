@@ -214,7 +214,7 @@ pub fn execute_with_operations(
                     entry.as_ref(),
                     &mut document,
                     args.layer,
-                    (PRIMARY, SECONDARY, 0),
+                    (PRIMARY, SECONDARY, args.seed),
                     &params,
                     &CancelToken::new(),
                 )?;
