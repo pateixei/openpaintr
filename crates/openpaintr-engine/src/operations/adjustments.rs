@@ -371,6 +371,8 @@ pub(super) mod tests {
         }
         let context = OperationContext {
             size,
+            dpi_x: 96.0,
+            dpi_y: 96.0,
             primary: Pixel::default(),
             secondary: Pixel::default(),
             selection_bounds: selection.bounds(size),

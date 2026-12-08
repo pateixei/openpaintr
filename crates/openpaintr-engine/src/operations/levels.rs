@@ -4,8 +4,7 @@
 
 use std::io;
 
-use openpaintr_core::Pixel;
-use openpaintr_core::math;
+use openpaintr_core::{CancelToken, Pixel, math};
 
 use super::{
     auto_level::{Histogram, auto_limits, count},
@@ -190,7 +189,12 @@ impl Operation for Levels {
     }
 
     /// Complete parameters, with each channel's limits in order.
-    fn validate(&self, _: &OperationContext, params: &ParamBag) -> io::Result<ParamBag> {
+    fn validate(
+        &self,
+        _: &OperationContext,
+        params: &ParamBag,
+        _cancel: &CancelToken,
+    ) -> io::Result<ParamBag> {
         let mut valid = self.schema.validate(params)?;
         for channel in CHANNELS {
             ChannelLevels::read(&valid, channel).write(&mut valid, channel);
@@ -205,6 +209,7 @@ impl Operation for Levels {
         _: Option<&[u8]>,
         src: &TileView<'_>,
         out: &mut [Pixel],
+        _cancel: &CancelToken,
     ) -> io::Result<()> {
         let tables = CHANNELS.map(|channel| ChannelLevels::read(params, channel).table());
         for (out, &Pixel([r, g, b, a])) in out.iter_mut().zip(src.pixels) {
@@ -221,7 +226,7 @@ impl Operation for Levels {
 
 #[cfg(test)]
 mod tests {
-    use openpaintr_core::{CancelToken, Document};
+    use openpaintr_core::Document;
 
     use super::*;
     use crate::{
@@ -287,12 +292,14 @@ mod tests {
             .with("red_output_high", ParamValue::Int(10));
         let ctx = OperationContext {
             size: (1, 1),
+            dpi_x: 96.0,
+            dpi_y: 96.0,
             primary: Pixel::default(),
             secondary: Pixel::default(),
             selection_bounds: None,
             seed: 0,
         };
-        let valid = entry.validate(&ctx, &params)?;
+        let valid = entry.validate(&ctx, &params, &CancelToken::default())?;
         let red = ChannelLevels::read(&valid, "red");
         assert_eq!((red.input_low, red.input_high), (200, 201));
         assert_eq!((red.output_low, red.output_high), (90, 90));

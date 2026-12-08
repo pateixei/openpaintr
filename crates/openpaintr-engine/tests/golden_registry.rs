@@ -14,6 +14,7 @@ fn desc(
     paint_net: &[&'static str],
     adobe: &[&'static str],
     dialog: DialogKind,
+    order: u32,
 ) -> OperationDescriptor {
     OperationDescriptor {
         id: OperationId::new(id),
@@ -27,6 +28,7 @@ fn desc(
         },
         dialog,
         supports_repeat: true,
+        order,
     }
 }
 
@@ -45,6 +47,7 @@ fn builtin_registry_entries_and_descriptors_match_golden() {
             &["Ctrl+Shift+L"],
             &["Ctrl+Shift+L"],
             DialogKind::None,
+            10,
         ),
         desc(
             "openpaintr.black_and_white",
@@ -53,6 +56,7 @@ fn builtin_registry_entries_and_descriptors_match_golden() {
             &["Ctrl+Shift+G"],
             &["Ctrl+Alt+Shift+B"],
             DialogKind::None,
+            20,
         ),
         desc(
             "openpaintr.brightness_contrast",
@@ -61,6 +65,7 @@ fn builtin_registry_entries_and_descriptors_match_golden() {
             &["Ctrl+Shift+T"],
             &[],
             DialogKind::Schema,
+            30,
         ),
         desc(
             "openpaintr.exposure",
@@ -69,6 +74,7 @@ fn builtin_registry_entries_and_descriptors_match_golden() {
             &[],
             &[],
             DialogKind::Schema,
+            40,
         ),
         desc(
             "openpaintr.hue_saturation",
@@ -77,6 +83,7 @@ fn builtin_registry_entries_and_descriptors_match_golden() {
             &["Ctrl+Shift+U"],
             &["Ctrl+U"],
             DialogKind::Schema,
+            50,
         ),
         desc(
             "openpaintr.invert_alpha",
@@ -85,6 +92,7 @@ fn builtin_registry_entries_and_descriptors_match_golden() {
             &["Ctrl+Alt+I"],
             &[],
             DialogKind::None,
+            60,
         ),
         desc(
             "openpaintr.invert_colors",
@@ -93,6 +101,7 @@ fn builtin_registry_entries_and_descriptors_match_golden() {
             &["Ctrl+Shift+I"],
             &["Ctrl+I"],
             DialogKind::None,
+            70,
         ),
         desc(
             "openpaintr.levels",
@@ -101,6 +110,7 @@ fn builtin_registry_entries_and_descriptors_match_golden() {
             &["Ctrl+L"],
             &["Ctrl+L"],
             DialogKind::Native(NativeDialog::Levels),
+            80,
         ),
         desc(
             "openpaintr.posterize",
@@ -109,6 +119,7 @@ fn builtin_registry_entries_and_descriptors_match_golden() {
             &["Ctrl+Shift+P"],
             &[],
             DialogKind::Schema,
+            90,
         ),
         desc(
             "openpaintr.sepia",
@@ -117,6 +128,7 @@ fn builtin_registry_entries_and_descriptors_match_golden() {
             &["Ctrl+Shift+E"],
             &[],
             DialogKind::Schema,
+            100,
         ),
         desc(
             "openpaintr.temperature_tint",
@@ -125,6 +137,7 @@ fn builtin_registry_entries_and_descriptors_match_golden() {
             &[],
             &[],
             DialogKind::Schema,
+            110,
         ),
     ];
     assert_eq!(actual, expected);

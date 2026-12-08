@@ -510,6 +510,7 @@ impl operations::Operation for EveryKind {
         _: Option<&[u8]>,
         _: &operations::TileView<'_>,
         _: &mut [Pixel],
+        _: &openpaintr_core::CancelToken,
     ) -> io::Result<()> {
         Ok(())
     }
@@ -545,6 +546,7 @@ fn operations_lists_each_entry_and_its_parameters() {
             shortcuts: operations::DefaultShortcuts::default(),
             dialog: operations::DialogKind::Schema,
             supports_repeat: true,
+            order: u32::MAX,
         },
         operations::UiSchema {
             nodes: vec![
@@ -658,6 +660,7 @@ impl Tint {
                 shortcuts: operations::DefaultShortcuts::default(),
                 dialog: operations::DialogKind::Schema,
                 supports_repeat: true,
+                order: u32::MAX,
             },
             operations::UiSchema {
                 nodes: vec![UiNode::Control(ControlSpec {
@@ -692,6 +695,7 @@ impl operations::Operation for Tint {
         _: Option<&[u8]>,
         src: &operations::TileView<'_>,
         out: &mut [Pixel],
+        _: &openpaintr_core::CancelToken,
     ) -> io::Result<()> {
         let red = (params.float("amount").unwrap_or(0.0) * 255.0).round() as u8;
         for (out, pixel) in out.iter_mut().zip(src.pixels) {

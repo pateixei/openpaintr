@@ -3,7 +3,7 @@
 
 use std::{io, sync::Arc};
 
-use openpaintr_core::Pixel;
+use openpaintr_core::{CancelToken, Pixel};
 
 use super::{
     adjustments,
@@ -27,6 +27,7 @@ impl OperationProvider for Adjustments {
                 descriptor: Info::direct(
                     "auto_level",
                     "auto-level",
+                    10,
                     ["Ctrl+Shift+L"],
                     ["Ctrl+Shift+L"],
                 )
@@ -37,6 +38,7 @@ impl OperationProvider for Adjustments {
                 Info::direct(
                     "black_and_white",
                     "black-and-white",
+                    20,
                     ["Ctrl+Shift+G"],
                     ["Ctrl+Alt+Shift+B"],
                 ),
@@ -47,6 +49,7 @@ impl OperationProvider for Adjustments {
                 Info::dialog(
                     "brightness_contrast",
                     "brightness-contrast",
+                    30,
                     ["Ctrl+Shift+T"],
                     [],
                 ),
@@ -65,7 +68,7 @@ impl OperationProvider for Adjustments {
                 },
             )),
             Arc::new(Adjustment::new(
-                Info::dialog("exposure", "exposure", [], []),
+                Info::dialog("exposure", "exposure", 40, [], []),
                 UiSchema {
                     nodes: vec![int("exposure", "", -200, 200, 0)],
                 },
@@ -79,6 +82,7 @@ impl OperationProvider for Adjustments {
                 Info::dialog(
                     "hue_saturation",
                     "hue-saturation",
+                    50,
                     ["Ctrl+Shift+U"],
                     ["Ctrl+U"],
                 ),
@@ -99,7 +103,7 @@ impl OperationProvider for Adjustments {
                 },
             )),
             Arc::new(Adjustment::new(
-                Info::direct("invert_alpha", "invert-alpha", ["Ctrl+Alt+I"], []),
+                Info::direct("invert_alpha", "invert-alpha", 60, ["Ctrl+Alt+I"], []),
                 UiSchema::default(),
                 |_, src, out| map(src, out, adjustments::invert_alpha),
             )),
@@ -107,6 +111,7 @@ impl OperationProvider for Adjustments {
                 Info::direct(
                     "invert_colors",
                     "invert-colors",
+                    70,
                     ["Ctrl+Shift+I"],
                     ["Ctrl+I"],
                 ),
@@ -117,6 +122,7 @@ impl OperationProvider for Adjustments {
                 descriptor: Info::native(
                     "levels",
                     "levels",
+                    80,
                     NativeDialog::Levels,
                     ["Ctrl+L"],
                     ["Ctrl+L"],
@@ -125,7 +131,7 @@ impl OperationProvider for Adjustments {
                 schema: levels::schema(),
             }),
             Arc::new(Adjustment::new(
-                Info::dialog("posterize", "posterize", ["Ctrl+Shift+P"], []),
+                Info::dialog("posterize", "posterize", 90, ["Ctrl+Shift+P"], []),
                 posterize_schema(),
                 |params, src, out| {
                     let tables = POSTERIZE_CHANNELS.map(|channel| {
@@ -142,7 +148,7 @@ impl OperationProvider for Adjustments {
                 },
             )),
             Arc::new(Adjustment::new(
-                Info::dialog("sepia", "sepia", ["Ctrl+Shift+E"], []),
+                Info::dialog("sepia", "sepia", 100, ["Ctrl+Shift+E"], []),
                 UiSchema {
                     nodes: vec![int("intensity", "intensity", 0, 100, 50)],
                 },
@@ -152,7 +158,7 @@ impl OperationProvider for Adjustments {
                 },
             )),
             Arc::new(Adjustment::new(
-                Info::dialog("temperature_tint", "temperature-tint", [], []),
+                Info::dialog("temperature_tint", "temperature-tint", 110, [], []),
                 UiSchema {
                     nodes: vec![
                         int("temperature", "temperature", -100, 100, 0),
@@ -233,6 +239,7 @@ fn int(key: &'static str, label_key: &'static str, min: i32, max: i32, default: 
 struct Info {
     name: &'static str,
     label_key: &'static str,
+    order: u32,
     dialog: DialogKind,
     paint_net: Vec<&'static str>,
     adobe: Vec<&'static str>,
@@ -242,12 +249,14 @@ impl Info {
     fn direct<const P: usize, const A: usize>(
         name: &'static str,
         label_key: &'static str,
+        order: u32,
         paint_net: [&'static str; P],
         adobe: [&'static str; A],
     ) -> Self {
         Self {
             name,
             label_key,
+            order,
             dialog: DialogKind::None,
             paint_net: paint_net.to_vec(),
             adobe: adobe.to_vec(),
@@ -257,12 +266,13 @@ impl Info {
     fn dialog<const P: usize, const A: usize>(
         name: &'static str,
         label_key: &'static str,
+        order: u32,
         paint_net: [&'static str; P],
         adobe: [&'static str; A],
     ) -> Self {
         Self {
             dialog: DialogKind::Schema,
-            ..Self::direct(name, label_key, paint_net, adobe)
+            ..Self::direct(name, label_key, order, paint_net, adobe)
         }
     }
 
@@ -270,13 +280,14 @@ impl Info {
     fn native<const P: usize, const A: usize>(
         name: &'static str,
         label_key: &'static str,
+        order: u32,
         dialog: NativeDialog,
         paint_net: [&'static str; P],
         adobe: [&'static str; A],
     ) -> Self {
         Self {
             dialog: DialogKind::Native(dialog),
-            ..Self::direct(name, label_key, paint_net, adobe)
+            ..Self::direct(name, label_key, order, paint_net, adobe)
         }
     }
 
@@ -293,6 +304,7 @@ impl Info {
             },
             dialog: self.dialog,
             supports_repeat: true,
+            order: self.order,
         }
     }
 }
@@ -331,6 +343,7 @@ impl<F: Fn(&ParamBag, &TileView<'_>, &mut [Pixel]) + Send + Sync> Operation for 
         _: Option<&[u8]>,
         src: &TileView<'_>,
         out: &mut [Pixel],
+        _cancel: &CancelToken,
     ) -> io::Result<()> {
         (self.render)(params, src, out);
         Ok(())

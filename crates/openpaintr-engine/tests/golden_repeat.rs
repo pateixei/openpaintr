@@ -151,6 +151,8 @@ fn operation_session_produces_same_pixels_and_validated_params_as_repeat() -> io
     let source = layer_zero_pixels();
     let ctx = OperationContext {
         size: SIZE,
+        dpi_x: 96.0,
+        dpi_y: 96.0,
         primary: Pixel([10, 20, 30, 255]),
         secondary: Pixel([240, 230, 220, 255]),
         selection_bounds: None,

@@ -337,6 +337,7 @@ mod tests {
                     shortcuts: DefaultShortcuts::default(),
                     dialog: DialogKind::Schema,
                     supports_repeat: true,
+                    order: 0,
                 },
                 schema: UiSchema {
                     nodes: vec![UiNode::Control(ControlSpec {
@@ -365,7 +366,12 @@ mod tests {
             &self.schema
         }
 
-        fn plan(&self, _ctx: &OperationContext, _params: &ParamBag) -> io::Result<RenderPlan> {
+        fn plan(
+            &self,
+            _ctx: &OperationContext,
+            _params: &ParamBag,
+            _cancel: &CancelToken,
+        ) -> io::Result<RenderPlan> {
             Ok(RenderPlan::default())
         }
 
@@ -376,6 +382,7 @@ mod tests {
             _reduction: Option<&[u8]>,
             src: &TileView<'_>,
             out: &mut [Pixel],
+            _cancel: &CancelToken,
         ) -> io::Result<()> {
             self.started.store(true, Ordering::Release);
             if !self.delay.is_zero() {
@@ -396,6 +403,8 @@ mod tests {
         let source = vec![Pixel([1, 2, 3, 255]); 16];
         let ctx = OperationContext {
             size,
+            dpi_x: 96.0,
+            dpi_y: 96.0,
             primary: Pixel::default(),
             secondary: Pixel::default(),
             selection_bounds: Some(((1, 1), (2, 2))),

@@ -4,6 +4,8 @@
 
 use std::{io, sync::Arc, time::Duration};
 
+use openpaintr_core::CancelToken;
+
 use super::driver::{TestDriver, text_rects};
 use super::*;
 use crate::operations::{
@@ -40,6 +42,7 @@ impl Tint {
                 },
                 dialog: DialogKind::Schema,
                 supports_repeat: true,
+                order: 0,
             },
             schema: UiSchema {
                 nodes: vec![UiNode::Control(ControlSpec {
@@ -74,6 +77,7 @@ impl Operation for Tint {
         _: Option<&[u8]>,
         src: &TileView<'_>,
         out: &mut [Pixel],
+        _: &CancelToken,
     ) -> io::Result<()> {
         let red = (params.float("amount").unwrap_or(0.0) * 255.0).round() as u8;
         for (out, pixel) in out.iter_mut().zip(src.pixels) {
