@@ -472,7 +472,7 @@ pub(super) fn link(children: &[UiNode], before: &ParamBag, params: &mut ParamBag
         .filter(|control| {
             matches!(
                 control.kind,
-                ControlKind::Int { .. } | ControlKind::Float { .. }
+                ControlKind::Int { .. } | ControlKind::Float { .. } | ControlKind::Angle { .. }
             )
         })
         .map(|control| control.key.clone())
@@ -501,13 +501,18 @@ fn number_row(
     default: ParamValue,
 ) -> Option<bool> {
     let before = *value;
-    let label = tr(&control.label_key);
+    let label = match &control.kind {
+        ControlKind::Angle { .. } if !control.label_key.is_empty() => {
+            i18n::format("angle-label", &[&i18n::logical_text(&control.label_key)])
+        }
+        _ => tr(&control.label_key).to_owned(),
+    };
     let row = |ui: &mut egui::Ui, add_value: &mut dyn FnMut(&mut egui::Ui)| {
         ui.allocate_ui_with_layout(
             egui::vec2(NUMBER_ROW_WIDTH, ui.spacing().interact_size.y),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                ui.label(egui::RichText::new(label).strong());
+                ui.label(egui::RichText::new(label.as_str()).strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add_value);
             },
         );
@@ -518,6 +523,9 @@ fn number_row(
             (
                 ControlKind::Float {
                     min, max, decimals, ..
+                }
+                | ControlKind::Angle {
+                    min, max, decimals, ..
                 },
                 ParamValue::Float(number),
             ) => {
@@ -526,14 +534,17 @@ fn number_row(
                     ParamValue::Float(default) => default,
                     _ => *number,
                 };
+                let is_angle = matches!(control.kind, ControlKind::Angle { .. });
                 row(ui, &mut |ui| {
                     reset_button(ui, number, default);
-                    ui.add(
-                        egui::DragValue::new(number)
-                            .range(*min..=*max)
-                            .fixed_decimals(decimals)
-                            .speed((f64::from(*max) - f64::from(*min)) / 300.0),
-                    );
+                    let mut drag = egui::DragValue::new(number)
+                        .range(*min..=*max)
+                        .fixed_decimals(decimals)
+                        .speed((f64::from(*max) - f64::from(*min)) / 300.0);
+                    if is_angle {
+                        drag = drag.suffix(tr("unit-deg"));
+                    }
+                    ui.add(drag);
                 });
                 slider_width(ui);
                 ui.add(
@@ -625,6 +636,28 @@ fn control_ui(ui: &mut egui::Ui, control: &ControlSpec, params: &mut ParamBag) -
                     if ui.button(tr("reseed")).clicked() {
                         *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
                     }
+                }
+                (ControlKind::CenterOffset { min, max, .. }, ParamValue::Pair(x, y)) => {
+                    let speed_x = (f64::from(max.0) - f64::from(min.0)) / 300.0;
+                    let speed_y = (f64::from(max.1) - f64::from(min.1)) / 300.0;
+                    ui.label(tr("center-offset-x"));
+                    ui.push_id("x", |ui| {
+                        ui.add(
+                            egui::DragValue::new(x)
+                                .range(min.0..=max.0)
+                                .fixed_decimals(2)
+                                .speed(speed_x),
+                        );
+                    });
+                    ui.label(tr("center-offset-y"));
+                    ui.push_id("y", |ui| {
+                        ui.add(
+                            egui::DragValue::new(y)
+                                .range(min.1..=max.1)
+                                .fixed_decimals(2)
+                                .speed(speed_y),
+                        );
+                    });
                 }
                 _ => {}
             }

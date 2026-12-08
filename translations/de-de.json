@@ -687,5 +687,9 @@
   "x-mark": "X-Markierung",
   "unit-px": "px",
   "unit-in": "Zoll",
-  "unit-cm": "cm"
+  "unit-cm": "cm",
+  "unit-deg": "°",
+  "angle-label": "{0} (°)",
+  "center-offset-x": "X",
+  "center-offset-y": "Y"
 }

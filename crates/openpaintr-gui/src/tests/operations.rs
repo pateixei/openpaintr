@@ -762,3 +762,159 @@ fn a_number_shows_its_label_and_value_on_one_row_above_its_slider() {
         "the value is at the right"
     );
 }
+
+struct Directional {
+    descriptor: OperationDescriptor,
+    schema: UiSchema,
+}
+
+impl Directional {
+    fn new() -> Self {
+        Self {
+            descriptor: OperationDescriptor {
+                id: OperationId::new("org.example.directional"),
+                label_key: "test-directional",
+                kind: OperationKind::Effect,
+                category_key: Some("test-category".into()),
+                shortcut_action: None,
+                shortcuts: DefaultShortcuts::default(),
+                dialog: DialogKind::Schema,
+                supports_repeat: true,
+                order: 0,
+            },
+            schema: UiSchema {
+                nodes: vec![
+                    UiNode::Control(ControlSpec {
+                        key: "angle".into(),
+                        label_key: "test-angle".into(),
+                        enabled_if: None,
+                        kind: ControlKind::Angle {
+                            min: -180.0,
+                            max: 180.0,
+                            default: 45.0,
+                            decimals: 1,
+                        },
+                    }),
+                    UiNode::Control(ControlSpec {
+                        key: "center".into(),
+                        label_key: "test-center".into(),
+                        enabled_if: None,
+                        kind: ControlKind::CenterOffset {
+                            min: (-1.0, -2.0),
+                            max: (1.0, 2.0),
+                            default: (0.25, -0.5),
+                        },
+                    }),
+                ],
+            },
+        }
+    }
+}
+
+impl Operation for Directional {
+    fn descriptor(&self) -> &OperationDescriptor {
+        &self.descriptor
+    }
+
+    fn schema(&self) -> &UiSchema {
+        &self.schema
+    }
+
+    fn render_tile(
+        &self,
+        _: &OperationContext,
+        _: &ParamBag,
+        _: Option<&[u8]>,
+        src: &TileView<'_>,
+        out: &mut [Pixel],
+        _: &CancelToken,
+    ) -> io::Result<()> {
+        out.copy_from_slice(src.pixels);
+        Ok(())
+    }
+}
+
+struct DirectionalProvider;
+
+impl OperationProvider for DirectionalProvider {
+    fn entries(&self) -> Vec<Arc<dyn Operation>> {
+        vec![Arc::new(Directional::new())]
+    }
+}
+
+#[test]
+fn angle_and_center_offset_controls_render_and_update_independently() {
+    let mut driver = driver_with(&DirectionalProvider);
+    let ctx = driver.ctx.clone();
+    driver
+        .app
+        .run_operation(&ctx, &OperationId::new("org.example.directional"));
+    wait_for_preview(&mut driver);
+    let output = driver.step();
+
+    let angle_label = i18n::format("angle-label", &[&"test-angle"]);
+    assert!(
+        !text_rects(&output, &angle_label).is_empty(),
+        "angle label {angle_label} is shown"
+    );
+    assert!(
+        !text_rects(&output, "45.0°").is_empty(),
+        "angle value with degree suffix is shown"
+    );
+    assert!(
+        !text_rects(&output, "test-center").is_empty(),
+        "center offset label is shown"
+    );
+
+    let x_label = *text_rects(&output, tr("center-offset-x"))
+        .first()
+        .expect("X label is shown");
+    let x_value = *text_rects(&output, "0.25")
+        .first()
+        .expect("X value is shown");
+    let y_label = *text_rects(&output, tr("center-offset-y"))
+        .first()
+        .expect("Y label is shown");
+    let y_value = *text_rects(&output, "-0.50")
+        .first()
+        .expect("Y value is shown");
+
+    assert!(
+        (x_label.center().y - y_label.center().y).abs() < 4.0
+            && (x_value.center().y - y_value.center().y).abs() < 4.0,
+        "X and Y fields sit on one row: x={x_value:?} y={y_value:?}"
+    );
+    assert!(
+        x_label.right() < x_value.left()
+            && x_value.right() < y_label.left()
+            && y_label.right() < y_value.left(),
+        "X and Y fields sit side by side"
+    );
+
+    let x_center = x_value.center();
+    super::driver::drag_slowly(&mut driver, x_center, x_center + vec2(40.0, 0.0));
+    driver.step();
+    let (x_after_x_drag, y_after_x_drag) = session_params(&driver).pair("center").expect("pair");
+    assert!(
+        x_after_x_drag > 0.25 && x_after_x_drag <= 1.0,
+        "dragging X changed X within bounds: {x_after_x_drag}"
+    );
+    assert_eq!(y_after_x_drag, -0.5, "dragging X left Y unchanged");
+
+    let output = driver.step();
+    let y_value = *text_rects(&output, "-0.50")
+        .first()
+        .expect("Y value is still -0.50");
+    let y_center = y_value.center();
+    super::driver::drag_slowly(&mut driver, y_center, y_center + vec2(40.0, 0.0));
+    driver.step();
+    let (x_after_y_drag, y_after_y_drag) = session_params(&driver).pair("center").expect("pair");
+    assert_eq!(
+        x_after_y_drag, x_after_x_drag,
+        "dragging Y left X unchanged"
+    );
+    assert!(
+        y_after_y_drag > -0.5 && y_after_y_drag <= 2.0,
+        "dragging Y changed Y within bounds: {y_after_y_drag}"
+    );
+}

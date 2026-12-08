@@ -18,6 +18,7 @@ pub enum ParamValue {
     Rgba([u8; 4]),
     Choice(u32),
     Seed(u64),
+    Pair(f32, f32),
 }
 
 /// The values of an operation's parameters, by control key.
@@ -59,6 +60,13 @@ impl ParamBag {
     pub fn bool(&self, key: &str) -> Option<bool> {
         match self.get(key)? {
             ParamValue::Bool(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    pub fn pair(&self, key: &str) -> Option<(f32, f32)> {
+        match self.get(key)? {
+            ParamValue::Pair(x, y) => Some((x, y)),
             _ => None,
         }
     }
@@ -133,6 +141,17 @@ pub enum ControlKind {
     Seed {
         default: u64,
     },
+    Angle {
+        min: f32,
+        max: f32,
+        default: f32,
+        decimals: u8,
+    },
+    CenterOffset {
+        min: (f32, f32),
+        max: (f32, f32),
+        default: (f32, f32),
+    },
 }
 
 impl ControlKind {
@@ -144,17 +163,19 @@ impl ControlKind {
             Self::Choice { default, .. } => ParamValue::Choice(*default),
             Self::Color { default, .. } => ParamValue::Rgba(*default),
             Self::Seed { default } => ParamValue::Seed(*default),
+            Self::Angle { default, .. } => ParamValue::Float(*default),
+            Self::CenterOffset { default, .. } => ParamValue::Pair(default.0, default.1),
         }
     }
 
     /// `text` as a value of this control, as a command line writes it, or
     /// `None` when it is not one or lies outside the range: a number, `true` or
     /// `false`, an option's index or key, `#rrggbb` (or `#rrggbbaa` where alpha
-    /// is allowed), or a seed.
+    /// is allowed), a seed, or a pair `x,y`.
     pub fn parse(&self, text: &str) -> Option<ParamValue> {
         let text = text.trim();
         match self {
-            Self::Float { min, max, .. } => {
+            Self::Float { min, max, .. } | Self::Angle { min, max, .. } => {
                 let value: f32 = text.parse().ok()?;
                 (value.is_finite() && (*min..=*max).contains(&value))
                     .then_some(ParamValue::Float(value))
@@ -194,6 +215,16 @@ impl ControlKind {
                 Some(ParamValue::Rgba(rgba))
             }
             Self::Seed { .. } => text.parse().ok().map(ParamValue::Seed),
+            Self::CenterOffset { min, max, .. } => {
+                let (x_text, y_text) = text.split_once(',')?;
+                let x: f32 = x_text.trim().parse().ok()?;
+                let y: f32 = y_text.trim().parse().ok()?;
+                (x.is_finite()
+                    && y.is_finite()
+                    && (min.0..=max.0).contains(&x)
+                    && (min.1..=max.1).contains(&y))
+                .then_some(ParamValue::Pair(x, y))
+            }
         }
     }
 
@@ -201,9 +232,10 @@ impl ControlKind {
     /// type, is not a number, or names no option.
     fn accept(&self, value: ParamValue) -> Option<ParamValue> {
         match (self, value) {
-            (Self::Float { min, max, .. }, ParamValue::Float(value)) if value.is_finite() => {
-                Some(ParamValue::Float(value.clamp(*min, *max)))
-            }
+            (
+                Self::Float { min, max, .. } | Self::Angle { min, max, .. },
+                ParamValue::Float(value),
+            ) if value.is_finite() => Some(ParamValue::Float(value.clamp(*min, *max))),
             (Self::Int { min, max, .. }, ParamValue::Int(value)) => {
                 Some(ParamValue::Int(value.clamp(*min, *max)))
             }
@@ -216,6 +248,14 @@ impl ControlKind {
             }
             (Self::Color { alpha, .. }, ParamValue::Rgba([r, g, b, a])) => {
                 Some(ParamValue::Rgba([r, g, b, if *alpha { a } else { 255 }]))
+            }
+            (Self::CenterOffset { min, max, .. }, ParamValue::Pair(x, y))
+                if x.is_finite() && y.is_finite() =>
+            {
+                Some(ParamValue::Pair(
+                    x.clamp(min.0, max.0),
+                    y.clamp(min.1, max.1),
+                ))
             }
             _ => None,
         }
@@ -269,12 +309,31 @@ impl UiSchema {
                         max,
                         default,
                         decimals,
+                    }
+                    | ControlKind::Angle {
+                        min,
+                        max,
+                        default,
+                        decimals,
                     } => {
                         min.is_finite()
                             && max.is_finite()
+                            && default.is_finite()
                             && min <= max
                             && (*min..=*max).contains(default)
                             && *decimals <= 6
+                    }
+                    ControlKind::CenterOffset { min, max, default } => {
+                        min.0.is_finite()
+                            && max.0.is_finite()
+                            && default.0.is_finite()
+                            && min.0 <= max.0
+                            && (min.0..=max.0).contains(&default.0)
+                            && min.1.is_finite()
+                            && max.1.is_finite()
+                            && default.1.is_finite()
+                            && min.1 <= max.1
+                            && (min.1..=max.1).contains(&default.1)
                     }
                     ControlKind::Int { min, max, default } => {
                         min <= max && (*min..=*max).contains(default)
@@ -365,7 +424,9 @@ fn linked_numbers_match(nodes: &[UiNode], number_is_int: &mut Option<bool>) -> b
         let ok = match node {
             UiNode::Control(control) => match control.kind {
                 ControlKind::Int { .. } => *number_is_int.get_or_insert(true),
-                ControlKind::Float { .. } => !*number_is_int.get_or_insert(false),
+                ControlKind::Float { .. } | ControlKind::Angle { .. } => {
+                    !*number_is_int.get_or_insert(false)
+                }
                 _ => true,
             },
             UiNode::Section { children, .. } | UiNode::Row(children) => {
@@ -374,7 +435,9 @@ fn linked_numbers_match(nodes: &[UiNode], number_is_int: &mut Option<bool>) -> b
             UiNode::Linked { toggle, children } => {
                 let toggle_ok = match toggle.kind {
                     ControlKind::Int { .. } => *number_is_int.get_or_insert(true),
-                    ControlKind::Float { .. } => !*number_is_int.get_or_insert(false),
+                    ControlKind::Float { .. } | ControlKind::Angle { .. } => {
+                        !*number_is_int.get_or_insert(false)
+                    }
                     _ => true,
                 };
                 toggle_ok && linked_numbers_match(children, number_is_int)
@@ -664,5 +727,273 @@ mod tests {
             }];
         }
         assert!(UiSchema { nodes: deep }.check().is_err());
+    }
+
+    #[test]
+    fn param_bag_pair_returns_pair_values_only() {
+        let bag = ParamBag::new()
+            .with("center", ParamValue::Pair(0.25, -0.5))
+            .with("angle", ParamValue::Float(45.0));
+        assert_eq!(bag.pair("center"), Some((0.25, -0.5)));
+        assert_eq!(bag.pair("angle"), None);
+        assert_eq!(bag.pair("missing"), None);
+    }
+
+    #[test]
+    fn angle_and_center_offset_defaults_clamping_and_rejections() -> io::Result<()> {
+        let schema = UiSchema {
+            nodes: vec![
+                UiNode::Control(ControlSpec {
+                    key: "angle".into(),
+                    label_key: "angle".into(),
+                    enabled_if: None,
+                    kind: ControlKind::Angle {
+                        min: -180.0,
+                        max: 180.0,
+                        default: 45.0,
+                        decimals: 1,
+                    },
+                }),
+                UiNode::Control(ControlSpec {
+                    key: "center".into(),
+                    label_key: "center".into(),
+                    enabled_if: None,
+                    kind: ControlKind::CenterOffset {
+                        min: (-1.0, -2.0),
+                        max: (1.0, 2.0),
+                        default: (0.25, -0.5),
+                    },
+                }),
+            ],
+        };
+        assert!(schema.check().is_ok());
+        assert_eq!(
+            schema.defaults(),
+            ParamBag::new()
+                .with("angle", ParamValue::Float(45.0))
+                .with("center", ParamValue::Pair(0.25, -0.5))
+        );
+        assert_eq!(schema.validate(&ParamBag::new())?, schema.defaults());
+
+        let clamped = schema.validate(
+            &ParamBag::new()
+                .with("angle", ParamValue::Float(-270.0))
+                .with("center", ParamValue::Pair(3.0, -5.0)),
+        )?;
+        assert_eq!(clamped.float("angle"), Some(-180.0));
+        assert_eq!(clamped.pair("center"), Some((1.0, -2.0)));
+
+        let clamped_other_side = schema.validate(
+            &ParamBag::new()
+                .with("angle", ParamValue::Float(270.0))
+                .with("center", ParamValue::Pair(-3.0, 5.0)),
+        )?;
+        assert_eq!(clamped_other_side.float("angle"), Some(180.0));
+        assert_eq!(clamped_other_side.pair("center"), Some((-1.0, 2.0)));
+
+        for bad in [
+            ParamBag::new().with("angle", ParamValue::Float(f32::NAN)),
+            ParamBag::new().with("angle", ParamValue::Float(f32::INFINITY)),
+            ParamBag::new().with("angle", ParamValue::Float(f32::NEG_INFINITY)),
+            ParamBag::new().with("angle", ParamValue::Pair(0.0, 0.0)),
+            ParamBag::new().with("center", ParamValue::Pair(f32::NAN, 0.0)),
+            ParamBag::new().with("center", ParamValue::Pair(0.0, f32::NAN)),
+            ParamBag::new().with("center", ParamValue::Pair(f32::INFINITY, 0.0)),
+            ParamBag::new().with("center", ParamValue::Pair(0.0, f32::NEG_INFINITY)),
+            ParamBag::new().with("center", ParamValue::Float(0.0)),
+        ] {
+            let error = schema.validate(&bad).expect_err("non-finite or wrong type");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn angle_and_center_offset_parse_and_schema_check() {
+        let angle = ControlKind::Angle {
+            min: -180.0,
+            max: 180.0,
+            default: 0.0,
+            decimals: 1,
+        };
+        assert_eq!(angle.parse(" 45.5 "), Some(ParamValue::Float(45.5)));
+        assert_eq!(angle.parse("181"), None);
+        assert_eq!(angle.parse("-181"), None);
+        assert_eq!(angle.parse("NaN"), None);
+        assert_eq!(angle.parse("inf"), None);
+
+        let center = ControlKind::CenterOffset {
+            min: (-1.0, -2.0),
+            max: (1.0, 2.0),
+            default: (0.0, 0.0),
+        };
+        assert_eq!(
+            center.parse(" 0.5 , -1.5 "),
+            Some(ParamValue::Pair(0.5, -1.5))
+        );
+        for bad in [
+            "0.5", "0.5,", ",0.5", "0,0,0", "a,b", "NaN,0", "0,inf", "1.5,0", "0,-2.5",
+        ] {
+            assert_eq!(center.parse(bad), None, "{bad}");
+        }
+
+        let control = |kind| {
+            UiSchema {
+                nodes: vec![UiNode::Control(ControlSpec {
+                    key: "k".into(),
+                    label_key: "k".into(),
+                    enabled_if: None,
+                    kind,
+                })],
+            }
+            .check()
+        };
+        for invalid in [
+            ControlKind::Angle {
+                min: 10.0,
+                max: 0.0,
+                default: 5.0,
+                decimals: 1,
+            },
+            ControlKind::Angle {
+                min: 0.0,
+                max: 10.0,
+                default: 11.0,
+                decimals: 1,
+            },
+            ControlKind::Angle {
+                min: 0.0,
+                max: 10.0,
+                default: -1.0,
+                decimals: 1,
+            },
+            ControlKind::Angle {
+                min: f32::NAN,
+                max: 10.0,
+                default: 0.0,
+                decimals: 1,
+            },
+            ControlKind::Angle {
+                min: 0.0,
+                max: f32::INFINITY,
+                default: 0.0,
+                decimals: 1,
+            },
+            ControlKind::Angle {
+                min: 0.0,
+                max: 10.0,
+                default: f32::NAN,
+                decimals: 1,
+            },
+            ControlKind::Angle {
+                min: 0.0,
+                max: 10.0,
+                default: 5.0,
+                decimals: 7,
+            },
+            ControlKind::CenterOffset {
+                min: (1.0, 0.0),
+                max: (0.0, 1.0),
+                default: (0.5, 0.5),
+            },
+            ControlKind::CenterOffset {
+                min: (0.0, 1.0),
+                max: (1.0, 0.0),
+                default: (0.5, 0.5),
+            },
+            ControlKind::CenterOffset {
+                min: (0.0, 0.0),
+                max: (1.0, 1.0),
+                default: (1.5, 0.5),
+            },
+            ControlKind::CenterOffset {
+                min: (0.0, 0.0),
+                max: (1.0, 1.0),
+                default: (0.5, -0.1),
+            },
+            ControlKind::CenterOffset {
+                min: (f32::NEG_INFINITY, 0.0),
+                max: (1.0, 1.0),
+                default: (0.0, 0.0),
+            },
+            ControlKind::CenterOffset {
+                min: (0.0, 0.0),
+                max: (1.0, f32::NAN),
+                default: (0.0, 0.0),
+            },
+            ControlKind::CenterOffset {
+                min: (0.0, 0.0),
+                max: (1.0, 1.0),
+                default: (f32::NAN, 0.0),
+            },
+            ControlKind::CenterOffset {
+                min: (0.0, 0.0),
+                max: (1.0, 1.0),
+                default: (0.0, f32::INFINITY),
+            },
+        ] {
+            assert!(control(invalid).is_err());
+        }
+
+        let linked_angle_and_float = UiSchema {
+            nodes: vec![UiNode::Linked {
+                toggle: ControlSpec {
+                    key: "linked".into(),
+                    label_key: "".into(),
+                    enabled_if: None,
+                    kind: ControlKind::Checkbox { default: true },
+                },
+                children: vec![
+                    UiNode::Control(ControlSpec {
+                        key: "a".into(),
+                        label_key: "".into(),
+                        enabled_if: None,
+                        kind: angle.clone(),
+                    }),
+                    UiNode::Control(ControlSpec {
+                        key: "b".into(),
+                        label_key: "".into(),
+                        enabled_if: None,
+                        kind: ControlKind::Float {
+                            min: -180.0,
+                            max: 180.0,
+                            default: 0.0,
+                            decimals: 1,
+                        },
+                    }),
+                ],
+            }],
+        };
+        assert!(linked_angle_and_float.check().is_ok());
+
+        let linked_angle_and_int = UiSchema {
+            nodes: vec![UiNode::Linked {
+                toggle: ControlSpec {
+                    key: "linked".into(),
+                    label_key: "".into(),
+                    enabled_if: None,
+                    kind: ControlKind::Checkbox { default: true },
+                },
+                children: vec![
+                    UiNode::Control(ControlSpec {
+                        key: "a".into(),
+                        label_key: "".into(),
+                        enabled_if: None,
+                        kind: angle,
+                    }),
+                    UiNode::Control(ControlSpec {
+                        key: "b".into(),
+                        label_key: "".into(),
+                        enabled_if: None,
+                        kind: ControlKind::Int {
+                            min: 0,
+                            max: 10,
+                            default: 0,
+                        },
+                    }),
+                ],
+            }],
+        };
+        assert!(linked_angle_and_int.check().is_err());
     }
 }

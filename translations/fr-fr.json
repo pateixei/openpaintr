@@ -687,5 +687,9 @@
   "x-mark": "Croix X",
   "unit-px": "px",
   "unit-in": "po",
-  "unit-cm": "cm"
+  "unit-cm": "cm",
+  "unit-deg": "°",
+  "angle-label": "{0} (°)",
+  "center-offset-x": "X",
+  "center-offset-y": "Y"
 }
