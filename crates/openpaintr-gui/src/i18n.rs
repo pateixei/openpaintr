@@ -296,13 +296,25 @@ pub fn blend_name_logical(mode: BlendMode) -> &'static str {
     logical_text(mode.translation_key())
 }
 
+fn format_diagnostic_text(template: &str, args: &[(&'static str, String)]) -> String {
+    let logical = openpaintr_core::Diagnostic::format_template(template, args);
+    display(&logical).into_owned()
+}
+
 pub fn error_message(error: &io::Error) -> String {
     error
         .get_ref()
         .and_then(|source| source.downcast_ref::<openpaintr_core::Diagnostic>())
         .map_or_else(
             || error.to_string(),
-            |diagnostic| text(diagnostic.key()).to_owned(),
+            |diagnostic| {
+                let args = diagnostic.args();
+                if args.is_empty() {
+                    text(diagnostic.key()).to_owned()
+                } else {
+                    format_diagnostic_text(logical_text(diagnostic.key()), args)
+                }
+            },
         )
 }
 
@@ -514,5 +526,53 @@ mod tests {
         std::fs::write(&preference, b"invalid JSON")?;
         assert!(Locale::load_at(&preference).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn diagnostic_substitution_replaces_one_and_two_args() {
+        let one = format_diagnostic_text(
+            "Plugin {package} failed.",
+            &[("package", "org.example.blur".to_owned())],
+        );
+        assert_eq!(one, "Plugin org.example.blur failed.");
+
+        let two = format_diagnostic_text(
+            "{reason} in {package}.",
+            &[
+                ("package", "org.example.blur".to_owned()),
+                ("reason", "Invalid header".to_owned()),
+            ],
+        );
+        assert_eq!(two, "Invalid header in org.example.blur.");
+    }
+
+    #[test]
+    fn diagnostic_substitution_leaves_unknown_placeholder_as_written() {
+        let rendered = format_diagnostic_text(
+            "Plugin {package} failed: {unknown}.",
+            &[("package", "org.example.blur".to_owned())],
+        );
+        assert_eq!(rendered, "Plugin org.example.blur failed: {unknown}.");
+    }
+
+    #[test]
+    fn error_message_without_args_is_unchanged() {
+        let message = openpaintr_core::Message {
+            key: "error.empty-canvas",
+            text: "The canvas is empty.",
+        };
+        let err = openpaintr_core::Diagnostic::io(io::ErrorKind::InvalidData, message);
+        let err_with_args = openpaintr_core::Diagnostic::io_with_args(
+            io::ErrorKind::InvalidData,
+            message,
+            vec![("package", "org.example.blur".to_owned())],
+        );
+        for code in [ENGLISH, "fr-fr"] {
+            Locale(code).with(|| {
+                let expected = text("error.empty-canvas").to_owned();
+                assert_eq!(error_message(&err), expected);
+                assert_eq!(error_message(&err_with_args), expected);
+            });
+        }
     }
 }
