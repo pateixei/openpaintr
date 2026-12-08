@@ -596,7 +596,7 @@ pub trait EffectPlugin {
     fn plan_render(&self, ctx: &OperationContext, params: &Params) -> Result<RenderPlan, String>;
 
     /// Called only when the manifest sets `needs_reduction`.
-    fn reduce_tile(&self, ctx: &OperationContext, params: &Params, region: TileRegion,
+    fn reduce_tile(&self, ctx: &OperationContext, params: &Params,
         src: &TileView, coverage: Option<&[u8]>) -> Result<Vec<u8>, String> { Err("no reduction".into()) }
     fn finish_reduction(&self, ctx: &OperationContext, params: &Params, partials: Vec<Vec<u8>>)
         -> Result<Vec<u8>, String> { Err("no reduction".into()) }
@@ -614,8 +614,10 @@ export_effect!(MyPlugin);
 | `sdk::meta` | Document context (`OperationContext`): size, primary and secondary colors, selection bounds, seed, and DPI. |
 | `sdk::ui` | `UiBuilder`, which writes the `ui.json` file from the same description the plugin's parameter reads use, so the two cannot disagree. Its controls are the 1.0 list of section 6.1. |
 | `sdk::params` | Typed reads by key through `Params` (`f32_or`, `i32_or`, `bool_or`, `color_or`, `seed_or`, `choice_or`, and `pair_or`). |
-| `sdk::tile` | `TileView` with safe `(x, y)` access to the expanded halo, and `TileMut` for output. Pixels are `rgba8` only. |
-| `sdk::math` | Float helpers built on `libm`, so that results are the same on every platform (rule A7). |
-| `sdk::simd` | Lightweight wrappers over `core::arch::wasm32` (`v128`) for four-channel RGBA vectors, built with `simd128`. |
+| `sdk::tile` | `TileView::rgba8(x, y)` reads the expanded input at coordinates relative to the output area's top-left corner (`i32`, valid from `-halo` to the size plus `halo`), and panics outside it. `TileMut::set_rgba8` writes the output. Pixels are `rgba8` only. |
+| `sdk::plan` | `RenderPlan` with `cpu_tiles(halo, border, format)`, and the re-exported `BorderMode` and `PixelFormat` (`Rgba8Unorm` is the only format in 1.0). `passes` stay empty until step 7. |
+| `sdk::effect` | The `EffectPlugin` trait of this section. |
+| `sdk::math` | `exp`, `floor`, `round`, and `sqrt` on `f64`, re-exported from `libm`, so that results are the same on every platform (rule A7). |
+| `sdk::simd` | `Rgba`, four `i32` lanes with `add`, `scale`, and `clamp`. On `wasm32` with `simd128` the lanes are a `v128`; otherwise they are plain arithmetic. Both give the same integers. |
 | `sdk::gpu` | **Later in step 7:** `PlanBuilder` for `render-plan` passes, and the `HostUniforms` struct of section 5.2 as `#[repr(C)]` `Pod`. |
-| `export_effect!` | Macro that generates the WIT exports from one `EffectPlugin` implementation, reductions included. |
+| `export_effect!` | Macro that generates the WIT exports from one `EffectPlugin` implementation, reductions included. The type must implement `Default`; the host calls each export on a fresh value of it. |

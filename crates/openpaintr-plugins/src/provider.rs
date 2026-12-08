@@ -7,7 +7,7 @@ use openpaintr_engine::operations::{Operation, OperationProvider};
 use crate::{
     i18n::parse_translations,
     interface::parse_interface,
-    messages::{capability_error, interface_error},
+    messages::interface_error,
     operation::WasmOperation,
     package::read_package,
     runtime::{PackageRuntime, RuntimeLimits},
@@ -52,15 +52,6 @@ pub fn load_package_with(path: &Path, limits: RuntimeLimits) -> io::Result<WasmP
     let package = read_package(path)?;
     let mut interfaces = parse_interface(&package.ui_json, &package.manifest)?;
     let _translations = parse_translations(&package.translations)?;
-
-    for entry in &package.manifest.entries {
-        if entry.capabilities.needs_reduction {
-            return Err(capability_error(format!(
-                "{}/{}: needs_reduction is not supported",
-                package.manifest.id, entry.key
-            )));
-        }
-    }
 
     let runtime = Arc::new(PackageRuntime::new(
         &package.manifest.id,

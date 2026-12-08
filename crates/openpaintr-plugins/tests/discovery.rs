@@ -35,7 +35,7 @@ fn refusal_keys(discovery: &openpaintr_plugins::discovery::Discovery) -> Vec<&'s
 
 #[test]
 fn a_valid_package_loads_and_a_broken_one_does_not_stop_the_others() -> io::Result<()> {
-    let wasm = common::guest_component("loop");
+    let wasm = b"\0asm".to_vec();
     let system = tempfile::tempdir()?;
     common::package_file(
         system.path(),
@@ -54,7 +54,7 @@ fn a_valid_package_loads_and_a_broken_one_does_not_stop_the_others() -> io::Resu
 
 #[test]
 fn packages_sharing_an_id_in_one_directory_are_all_refused() -> io::Result<()> {
-    let wasm = common::guest_component("loop");
+    let wasm = b"\0asm".to_vec();
     let system = tempfile::tempdir()?;
     common::package_file(
         system.path(),
@@ -82,7 +82,7 @@ fn packages_sharing_an_id_in_one_directory_are_all_refused() -> io::Result<()> {
 
 #[test]
 fn a_newer_user_package_needs_confirmation_and_an_older_one_collides() -> io::Result<()> {
-    let wasm = common::guest_component("loop");
+    let wasm = b"\0asm".to_vec();
     let system = tempfile::tempdir()?;
     let user = tempfile::tempdir()?;
     common::package_file(
@@ -128,7 +128,7 @@ fn a_newer_user_package_needs_confirmation_and_an_older_one_collides() -> io::Re
 
 #[test]
 fn an_explicit_directory_replaces_the_search_list() -> io::Result<()> {
-    let wasm = common::guest_component("loop");
+    let wasm = b"\0asm".to_vec();
     let system = tempfile::tempdir()?;
     let explicit = tempfile::tempdir()?;
     common::package_file(

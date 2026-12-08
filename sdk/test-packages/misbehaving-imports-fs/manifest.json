@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "org.example.fs",
+  "name": "Misbehaving Imports",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "run",
+      "kind": "adjustment",
+      "label": "menu.run",
+      "order": 1000,
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 0,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false
+      }
+    }
+  ]
+}

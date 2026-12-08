@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "box-blur",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "radius",
+          "label": "param.radius",
+          "control": "int",
+          "min": 0,
+          "max": 16,
+          "default": 2
+        }
+      ]
+    }
+  ]
+}

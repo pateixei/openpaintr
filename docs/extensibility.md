@@ -46,7 +46,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 openpdnr-plugin-sdk = { path = "../../sdk/openpdnr-plugin-sdk" } # "1.0" once published
-bytemuck = { version = "1", features = ["derive"] } # Required only for GPU uniforms
 ```
 
 Enable 128-bit WebAssembly SIMD in `.cargo/config.toml`.
@@ -117,17 +116,25 @@ The label is a translation key. `i18n/en-us.json` gives its text, and the interf
 ### `src/lib.rs`
 
 ```rust
+//! Add Noise: the example of docs/extensibility.md, section 2. Deterministic in
+//! the seed, the pixel position, and the input.
+
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, TileMut, TileView,
     export_effect,
 };
 
+#[derive(Default)]
 pub struct AddNoisePlugin;
 
 impl EffectPlugin for AddNoisePlugin {
     fn plan_render(&self, _ctx: &OperationContext, _params: &Params) -> Result<RenderPlan, String> {
         // Each pixel depends only on itself and its (x, y) position, so the halo is zero.
-        Ok(RenderPlan::cpu_tiles(0, BorderMode::Clamp, PixelFormat::Rgba8Unorm))
+        Ok(RenderPlan::cpu_tiles(
+            0,
+            BorderMode::Clamp,
+            PixelFormat::Rgba8Unorm,
+        ))
     }
 
     fn render_tile(
@@ -146,7 +153,7 @@ impl EffectPlugin for AddNoisePlugin {
             for x in 0..dst.width() {
                 let gx = dst.origin_x() + x;
                 let gy = dst.origin_y() + y;
-                let [r, g, b, a] = src.rgba8(x, y);
+                let [r, g, b, a] = src.rgba8(x as i32, y as i32);
 
                 if a == 0 || strength == 0 {
                     dst.set_rgba8(x, y, [r, g, b, a]);
@@ -195,6 +202,7 @@ export_effect!(AddNoisePlugin);
 - Using global coordinates `(dst.origin_x() + x, dst.origin_y() + y)` avoids seams at `256 × 256 px` tile boundaries.
 - The host applies the selection's `TMask` coverage when committing a tile to the layer.
 - `validate_params` and the reduction methods are optional: the SDK provides defaults.
+- The example is the test package `sdk/test-packages/seeded-noise`, which builds with `cargo build --release --target wasm32-wasip2`. Its `#[derive(Default)]` lets `export_effect!` construct the plugin for each call.
 
 ---
 

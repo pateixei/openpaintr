@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "add-noise",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "intensity",
+          "label": "param.intensity",
+          "control": "float",
+          "min": 0,
+          "max": 100,
+          "default": 25
+        },
+        {
+          "key": "mono",
+          "label": "param.mono",
+          "control": "checkbox",
+          "default": false
+        },
+        {
+          "key": "seed",
+          "label": "param.seed",
+          "control": "seed",
+          "default": 42
+        }
+      ]
+    }
+  ]
+}

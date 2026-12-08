@@ -65,6 +65,54 @@ jobs:
       - name: Test the CLI-only build
         run: cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-codecs -p openpaintr-core
 
+  plugin-sdk:
+    name: Plugin SDK and test packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup target add wasm32-wasip2
+
+      - name: Cache Cargo downloads and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            sdk/openpdnr-plugin-sdk/target
+            sdk/test-packages/*/target
+          key: cargo-sdk-${{ runner.os }}-${{ hashFiles('sdk/**/Cargo.lock') }}
+
+      - name: Check formatting of the SDK and the test packages
+        run: |
+          cargo fmt --manifest-path sdk/openpdnr-plugin-sdk/Cargo.toml --check
+          for manifest in sdk/test-packages/*/Cargo.toml; do
+            cargo fmt --manifest-path "$manifest" --check
+          done
+
+      - name: Test the SDK
+        run: cargo test --locked --manifest-path sdk/openpdnr-plugin-sdk/Cargo.toml
+
+      - name: Build the SDK for wasm32-wasip2
+        run: cargo build --locked --release --target wasm32-wasip2 --manifest-path sdk/openpdnr-plugin-sdk/Cargo.toml
+
+      - name: Test and build the test packages
+        run: |
+          for manifest in sdk/test-packages/*/Cargo.toml; do
+            cargo test --locked --manifest-path "$manifest"
+            cargo build --locked --release --target wasm32-wasip2 --manifest-path "$manifest"
+          done
+
+      - name: Test the plugin crate
+        run: cargo test --locked -p openpaintr-plugins
+
   # Runs only when the workflow is started by hand. Timings are recorded, never
   # compared, and this job is not part of `CI passed`. It fails only if the
   # benchmark itself breaks.
@@ -127,7 +175,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [check, deny]
+    needs: [check, deny, plugin-sdk]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job succeeded

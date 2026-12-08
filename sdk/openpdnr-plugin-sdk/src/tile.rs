@@ -1,0 +1,150 @@
+//! Tile buffers: the expanded input a plugin reads, and the output it writes.
+//!
+//! Coordinates are relative to the output area's top-left corner. Input is
+//! `(width + 2 * halo) × (height + 2 * halo)` pixels, so an effect with a halo
+//! of `h` may read from `-h` to `width + h - 1` in each direction.
+
+use alloc::{format, string::String, vec, vec::Vec};
+
+use crate::wit;
+
+/// The input of one tile: the output area plus its halo, straight RGBA8.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileView<'a> {
+    origin_x: u32,
+    origin_y: u32,
+    width: u32,
+    height: u32,
+    halo: u32,
+    pixels: &'a [u8],
+}
+
+impl<'a> TileView<'a> {
+    #[doc(hidden)]
+    pub fn from_wit(region: wit::TileRegion, pixels: &'a [u8]) -> Result<Self, String> {
+        let side_w = u64::from(region.out_w) + 2 * u64::from(region.halo);
+        let side_h = u64::from(region.out_h) + 2 * u64::from(region.halo);
+        let expected = side_w * side_h * 4;
+        if pixels.len() as u64 != expected {
+            return Err(format!(
+                "expected {expected} input bytes for the tile, got {}",
+                pixels.len()
+            ));
+        }
+        Ok(Self {
+            origin_x: region.out_x,
+            origin_y: region.out_y,
+            width: region.out_w,
+            height: region.out_h,
+            halo: region.halo,
+            pixels,
+        })
+    }
+
+    /// The output area's position in the document.
+    pub fn origin_x(&self) -> u32 {
+        self.origin_x
+    }
+
+    pub fn origin_y(&self) -> u32 {
+        self.origin_y
+    }
+
+    /// The output area's size.
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// The halo, in pixels, on each side.
+    pub fn halo(&self) -> u32 {
+        self.halo
+    }
+
+    /// The input pixel at `(x, y)`, relative to the output area's top-left
+    /// corner. Panics outside the tile and its halo.
+    pub fn rgba8(&self, x: i32, y: i32) -> [u8; 4] {
+        let halo = i64::from(self.halo);
+        let (x, y) = (i64::from(x), i64::from(y));
+        let inside = x >= -halo
+            && x < i64::from(self.width) + halo
+            && y >= -halo
+            && y < i64::from(self.height) + halo;
+        assert!(
+            inside,
+            "rgba8({x}, {y}) lies outside the tile and its halo of {} pixels",
+            self.halo
+        );
+        let stride = u64::from(self.width) + 2 * u64::from(self.halo);
+        let column = (x + halo) as u64;
+        let row = (y + halo) as u64;
+        let index = ((row * stride + column) * 4) as usize;
+        [
+            self.pixels[index],
+            self.pixels[index + 1],
+            self.pixels[index + 2],
+            self.pixels[index + 3],
+        ]
+    }
+}
+
+/// The output of one tile: `width × height` straight RGBA8 pixels.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TileMut {
+    origin_x: u32,
+    origin_y: u32,
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+}
+
+impl TileMut {
+    #[doc(hidden)]
+    pub fn new(origin_x: u32, origin_y: u32, width: u32, height: u32) -> Self {
+        let len = (u64::from(width) * u64::from(height) * 4) as usize;
+        Self {
+            origin_x,
+            origin_y,
+            width,
+            height,
+            pixels: vec![0; len],
+        }
+    }
+
+    /// Sets the output pixel at `(x, y)`, relative to the output area's top-left
+    /// corner. Panics outside the tile.
+    pub fn set_rgba8(&mut self, x: u32, y: u32, rgba: [u8; 4]) {
+        assert!(
+            x < self.width && y < self.height,
+            "set_rgba8({x}, {y}) lies outside the {}×{} output",
+            self.width,
+            self.height
+        );
+        let index = ((u64::from(y) * u64::from(self.width) + u64::from(x)) * 4) as usize;
+        self.pixels[index..index + 4].copy_from_slice(&rgba);
+    }
+
+    pub fn origin_x(&self) -> u32 {
+        self.origin_x
+    }
+
+    pub fn origin_y(&self) -> u32 {
+        self.origin_y
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    #[doc(hidden)]
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.pixels
+    }
+}

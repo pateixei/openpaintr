@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "org.example.box-blur",
+  "name": "Box Blur",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "box-blur",
+      "kind": "effect",
+      "label": "menu.box_blur",
+      "category": "blurs",
+      "order": 20,
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 16,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false
+      }
+    }
+  ]
+}

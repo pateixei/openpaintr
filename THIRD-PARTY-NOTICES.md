@@ -274,3 +274,12 @@ THIS SOFTWARE IS PROVIDED ``AS IS'' AND WITHOUT ANY EXPRESS OR
 IMPLIED WARRANTIES, INCLUDING, WITHOUT LIMITATION, THE IMPLIED
 WARRANTIES OF MERCHANTIBILITY AND FITNESS FOR A PARTICULAR PURPOSE.
 ```
+
+## Plugin SDK (`sdk/openpdnr-plugin-sdk`)
+
+The plugin SDK is built from two libraries. Neither is linked into the OpenPaintR program; they are compiled into plugins that the SDK builds. The SDK is outside the OpenPaintR workspace, with its own lock file.
+
+| Crate | Version | License | Text |
+| --- | --- | --- | --- |
+| wit-bindgen | 0.63.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | The `LICENSE-*` files of the crate |
+| libm | 0.2.16 | MIT | `LICENSE.txt` of the crate |

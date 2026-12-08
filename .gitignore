@@ -16,3 +16,6 @@
 /portable
 /data/
 dist/
+
+# Build output of the SDK and its test packages (they have their own workspaces).
+sdk/**/target/

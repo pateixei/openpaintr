@@ -13,7 +13,8 @@ use std::{
 use openpaintr_core::{CancelToken, Pixel};
 use openpaintr_engine::operations::{
     self as ops, BorderMode, DefaultShortcuts, Operation, OperationContext, OperationDescriptor,
-    OperationId, OperationKind, ParamBag, ParamValue, RenderPlan, Text, TileView, UiSchema,
+    OperationId, OperationKind, ParamBag, ParamValue, Reduction, RenderPlan, Text, TileView,
+    UiSchema,
 };
 
 use crate::{
@@ -28,6 +29,7 @@ pub struct WasmOperation {
     descriptor: OperationDescriptor,
     schema: UiSchema,
     max_halo_px: u32,
+    needs_reduction: bool,
     runtime: Arc<PackageRuntime>,
     pool: Mutex<Vec<Instance>>,
 }
@@ -71,6 +73,7 @@ impl WasmOperation {
             descriptor,
             schema: interface.schema,
             max_halo_px: entry.capabilities.max_halo_px,
+            needs_reduction: entry.capabilities.needs_reduction,
             runtime,
             pool: Mutex::new(Vec::new()),
         }
@@ -204,6 +207,10 @@ impl Operation for WasmOperation {
         &self.schema
     }
 
+    fn reduction(&self) -> Option<&dyn Reduction> {
+        self.needs_reduction.then_some(self as &dyn Reduction)
+    }
+
     fn validate(
         &self,
         ctx: &OperationContext,
@@ -276,11 +283,6 @@ impl Operation for WasmOperation {
         cancel: &CancelToken,
     ) -> io::Result<()> {
         cancel.check()?;
-        if reduction.is_some() {
-            return Err(capability_error(
-                "reductions are not supported in this slice",
-            ));
-        }
         let region = wit::TileRegion {
             out_x: src.origin.0,
             out_y: src.origin.1,
@@ -300,7 +302,7 @@ impl Operation for WasmOperation {
                     &wit_params,
                     region,
                     &bytes,
-                    None,
+                    reduction,
                 )
                 .map_err(|err| run_error(self.id_str(), err.to_string()))?
                 .map_err(|msg| run_error(self.id_str(), msg))
@@ -317,5 +319,63 @@ impl Operation for WasmOperation {
         }
         out.copy_from_slice(&Pixel::from_rgba_vec(result)?);
         Ok(())
+    }
+}
+
+/// The reduction bridge: a guest that declares `needs_reduction` is called
+/// through the same pooled instances, with the same cancellation and limits.
+impl Reduction for WasmOperation {
+    fn reduce_tile(
+        &self,
+        ctx: &OperationContext,
+        params: &ParamBag,
+        src: &TileView<'_>,
+        coverage: Option<&[u8]>,
+        cancel: &CancelToken,
+    ) -> io::Result<Vec<u8>> {
+        cancel.check()?;
+        let region = wit::TileRegion {
+            out_x: src.origin.0,
+            out_y: src.origin.1,
+            out_w: src.size.0,
+            out_h: src.size.1,
+            halo: src.halo,
+        };
+        let wit_ctx = context(ctx);
+        let wit_params = params_to_wit(params);
+        let bytes = Pixel::to_rgba_bytes(src.pixels)?;
+        self.with_instance(cancel, |instance| {
+            instance
+                .plugin
+                .call_reduce_tile(
+                    &mut instance.store,
+                    &wit_ctx,
+                    &wit_params,
+                    region,
+                    &bytes,
+                    coverage,
+                )
+                .map_err(|err| run_error(self.id_str(), err.to_string()))?
+                .map_err(|msg| run_error(self.id_str(), msg))
+        })
+    }
+
+    fn finish(
+        &self,
+        ctx: &OperationContext,
+        params: &ParamBag,
+        partials: Vec<Vec<u8>>,
+        cancel: &CancelToken,
+    ) -> io::Result<Vec<u8>> {
+        cancel.check()?;
+        let wit_ctx = context(ctx);
+        let wit_params = params_to_wit(params);
+        self.with_instance(cancel, |instance| {
+            instance
+                .plugin
+                .call_finish_reduction(&mut instance.store, &wit_ctx, &wit_params, &partials)
+                .map_err(|err| run_error(self.id_str(), err.to_string()))?
+                .map_err(|msg| run_error(self.id_str(), msg))
+        })
     }
 }

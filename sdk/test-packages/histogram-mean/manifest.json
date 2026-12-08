@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "org.example.histogram-mean",
+  "name": "Histogram Mean",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "histogram-mean",
+      "kind": "adjustment",
+      "label": "menu.histogram_mean",
+      "order": 30,
+      "capabilities": {
+        "needs_reduction": true,
+        "max_halo_px": 0,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false
+      }
+    }
+  ]
+}

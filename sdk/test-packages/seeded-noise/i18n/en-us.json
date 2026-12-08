@@ -1,0 +1,7 @@
+{
+  "menu.add_noise": "Add Noise",
+  "param.intensity": "Intensity",
+  "param.mono": "Monochrome",
+  "param.seed": "Seed",
+  "noise": "Noise"
+}

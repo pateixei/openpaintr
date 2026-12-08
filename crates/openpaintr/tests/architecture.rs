@@ -280,6 +280,30 @@ fn headless_crates_reach_no_interface_crate() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// The SDK lives outside the workspace (decision D10): no member is inside
+/// `sdk/`, and no member depends on it.
+#[test]
+fn the_sdk_stays_out_of_the_workspace() -> io::Result<()> {
+    let metadata = metadata();
+    let sdk = fs::canonicalize(root().join("sdk"))?;
+    for package in members(&metadata) {
+        let name = text(package, "name");
+        let manifest = fs::canonicalize(text(package, "manifest_path"))?;
+        assert!(
+            !manifest.starts_with(&sdk),
+            "{name} is a member inside sdk/"
+        );
+        for dependency in list(package, "dependencies") {
+            assert_ne!(
+                text(dependency, "name"),
+                "openpdnr-plugin-sdk",
+                "{name} depends on the SDK"
+            );
+        }
+    }
+    Ok(())
+}
+
 fn rust_files(directory: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(directory)? {
         let path = entry?.path();

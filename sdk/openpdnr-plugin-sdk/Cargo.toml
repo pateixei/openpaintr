@@ -1,0 +1,17 @@
+[package]
+name = "openpdnr-plugin-sdk"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+description = "Minimal SDK for OpenPaintR .openpdnr-plugin packages (contract openpdnr:plugin@1.0.0)"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+wit-bindgen = "=0.63.0"
+libm = "0.2"
+
+# Outside the OpenPaintR workspace (decision D10 of the plugin engine plan).
+[workspace]

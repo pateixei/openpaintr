@@ -1,0 +1,14 @@
+[package]
+name = "misbehaving-trap"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+openpdnr-plugin-sdk = { path = "../../openpdnr-plugin-sdk" }
+
+# Its own workspace: the test packages are not part of the OpenPaintR workspace (decision D10).
+[workspace]

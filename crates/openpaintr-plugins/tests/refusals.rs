@@ -135,19 +135,3 @@ fn interface_with_non_v1_control_is_refused() {
     let err = load_package(&path).err().expect("refused");
     assert_eq!(diagnostic_key(&err), "plugin-error-interface");
 }
-
-#[test]
-fn manifest_with_needs_reduction_true_is_refused() {
-    let manifest = common::valid_manifest_json(true);
-    let (_dir, path) = common::write_zip_package(
-        "needs-reduction.openpdnr-plugin",
-        &[
-            ("manifest.json", manifest.as_bytes()),
-            ("ui.json", common::valid_ui_json().as_bytes()),
-            ("plugin.wasm", b"\0asm"),
-            ("i18n/en-us.json", common::valid_english_json().as_bytes()),
-        ],
-    );
-    let err = load_package(&path).err().expect("refused");
-    assert_eq!(diagnostic_key(&err), "plugin-error-capability");
-}
