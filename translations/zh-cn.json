@@ -692,5 +692,13 @@
   "unit-deg": "°",
   "angle-label": "{0} (°)",
   "center-offset-x": "X",
-  "center-offset-y": "Y"
+  "center-offset-y": "Y",
+  "plugin-error-package": "无法读取插件包：{0}",
+  "plugin-error-path": "插件包包含无效路径：{0}",
+  "plugin-error-manifest": "插件清单无效：{0}",
+  "plugin-error-field": "插件清单包含无效字段：{0}",
+  "plugin-error-interface": "插件界面文件无效：{0}",
+  "plugin-error-translation": "插件翻译文件无效：{0}",
+  "plugin-error-capability": "插件使用了不受支持的功能：{0}",
+  "plugin-error-run": "插件 {0} 失败：{1}"
 }

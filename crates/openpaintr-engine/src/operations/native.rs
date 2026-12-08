@@ -294,7 +294,7 @@ impl Info {
     fn descriptor(self) -> OperationDescriptor {
         OperationDescriptor {
             id: OperationId::new(format!("{NATIVE_PREFIX}{}", self.name)),
-            label_key: self.label_key,
+            label_key: self.label_key.into(),
             kind: OperationKind::Adjustment,
             category_key: None,
             shortcut_action: Some(format!("adjustments.{}", self.name).into()),

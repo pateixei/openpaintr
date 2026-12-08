@@ -692,5 +692,13 @@
   "unit-deg": "°",
   "angle-label": "{0} (°)",
   "center-offset-x": "X",
-  "center-offset-y": "Y"
+  "center-offset-y": "Y",
+  "plugin-error-package": "Impossibile leggere il pacchetto del plugin: {0}",
+  "plugin-error-path": "Il pacchetto del plugin contiene un percorso non valido: {0}",
+  "plugin-error-manifest": "Il manifesto del plugin non è valido: {0}",
+  "plugin-error-field": "Il manifesto del plugin contiene un campo non valido: {0}",
+  "plugin-error-interface": "Il file di interfaccia del plugin non è valido: {0}",
+  "plugin-error-translation": "Il file di traduzione del plugin non è valido: {0}",
+  "plugin-error-capability": "Il plugin utilizza una funzionalità non supportata: {0}",
+  "plugin-error-run": "Errore del plugin {0}: {1}"
 }

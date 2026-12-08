@@ -373,7 +373,8 @@ pub fn apply_to_editor(
         editor.selection.as_ref(),
         cancel,
     )?;
-    let label = crate::editor::HistoryLabel::operation(descriptor.label_key, descriptor.kind);
+    let label =
+        crate::editor::HistoryLabel::operation(descriptor.label_key.as_ref(), descriptor.kind);
     let changed = editor.commit_layer_preview(after, label)?;
     Ok(
         (changed && descriptor.supports_repeat).then(|| LastOperation {
@@ -588,7 +589,7 @@ mod tests {
             Self {
                 descriptor: OperationDescriptor {
                     id: OperationId::native("test.neighbors"),
-                    label_key: "test",
+                    label_key: "test".into(),
                     kind: OperationKind::Effect,
                     category_key: None,
                     shortcut_action: None,

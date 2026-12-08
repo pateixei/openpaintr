@@ -539,7 +539,7 @@ fn operations_lists_each_entry_and_its_parameters() {
     let entry = EveryKind(
         operations::OperationDescriptor {
             id: operations::OperationId::new("org.example.every"),
-            label_key: "every",
+            label_key: "every".into(),
             kind: operations::OperationKind::Effect,
             category_key: Some("test".into()),
             shortcut_action: None,
@@ -653,7 +653,7 @@ impl Tint {
         Self(
             operations::OperationDescriptor {
                 id: operations::OperationId::new("org.example.tint"),
-                label_key: "tint",
+                label_key: "tint".into(),
                 kind: operations::OperationKind::Effect,
                 category_key: Some("test".into()),
                 shortcut_action: None,
@@ -818,7 +818,7 @@ impl RotateTint {
         Self(
             operations::OperationDescriptor {
                 id: operations::OperationId::new("org.example.rotate_tint"),
-                label_key: "rotate_tint",
+                label_key: "rotate_tint".into(),
                 kind: operations::OperationKind::Effect,
                 category_key: Some("test".into()),
                 shortcut_action: None,
@@ -885,7 +885,7 @@ impl OffsetTint {
         Self(
             operations::OperationDescriptor {
                 id: operations::OperationId::new("org.example.offset_tint"),
-                label_key: "offset_tint",
+                label_key: "offset_tint".into(),
                 kind: operations::OperationKind::Effect,
                 category_key: Some("test".into()),
                 shortcut_action: None,
@@ -1096,7 +1096,7 @@ impl SeedTint {
         Self(
             operations::OperationDescriptor {
                 id: operations::OperationId::new("org.example.seed_tint"),
-                label_key: "seed_tint",
+                label_key: "seed_tint".into(),
                 kind: operations::OperationKind::Effect,
                 category_key: Some("test".into()),
                 shortcut_action: None,

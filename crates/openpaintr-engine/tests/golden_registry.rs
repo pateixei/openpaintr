@@ -18,7 +18,7 @@ fn desc(
 ) -> OperationDescriptor {
     OperationDescriptor {
         id: OperationId::new(id),
-        label_key,
+        label_key: label_key.into(),
         kind: OperationKind::Adjustment,
         category_key: None,
         shortcut_action: Some(shortcut_action.into()),

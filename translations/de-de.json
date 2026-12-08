@@ -692,5 +692,13 @@
   "unit-deg": "°",
   "angle-label": "{0} (°)",
   "center-offset-x": "X",
-  "center-offset-y": "Y"
+  "center-offset-y": "Y",
+  "plugin-error-package": "Das Plugin-Paket konnte nicht gelesen werden: {0}",
+  "plugin-error-path": "Das Plugin-Paket enthält einen ungültigen Pfad: {0}",
+  "plugin-error-manifest": "Das Plugin-Manifest ist ungültig: {0}",
+  "plugin-error-field": "Das Plugin-Manifest enthält ein ungültiges Feld: {0}",
+  "plugin-error-interface": "Die Plugin-Schnittstellendatei ist ungültig: {0}",
+  "plugin-error-translation": "Die Plugin-Übersetzungsdatei ist ungültig: {0}",
+  "plugin-error-capability": "Das Plugin verwendet eine nicht unterstützte Funktion: {0}",
+  "plugin-error-run": "Plugin {0} ist fehlgeschlagen: {1}"
 }

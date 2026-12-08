@@ -99,8 +99,8 @@ impl OperationSession {
         seed_in_params(self.operation.schema(), &self.params).unwrap_or(self.ctx.seed)
     }
 
-    pub fn label_key(&self) -> &'static str {
-        self.operation.descriptor().label_key
+    pub fn label_key(&self) -> &str {
+        &self.operation.descriptor().label_key
     }
 
     pub fn context(&self) -> &OperationContext {
@@ -355,7 +355,7 @@ mod tests {
             Self {
                 descriptor: OperationDescriptor {
                     id: OperationId::new("test.delay"),
-                    label_key: "test-delay",
+                    label_key: "test-delay".into(),
                     kind: OperationKind::Adjustment,
                     category_key: None,
                     shortcut_action: None,
@@ -510,7 +510,7 @@ mod tests {
         let op = Arc::new(SeededOp {
             descriptor: OperationDescriptor {
                 id: OperationId::new("test.seeded"),
-                label_key: "test-seeded",
+                label_key: "test-seeded".into(),
                 kind: OperationKind::Effect,
                 category_key: None,
                 shortcut_action: None,

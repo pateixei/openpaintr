@@ -692,5 +692,13 @@
   "unit-deg": "°",
   "angle-label": "{0} (°)",
   "center-offset-x": "X",
-  "center-offset-y": "Y"
+  "center-offset-y": "Y",
+  "plugin-error-package": "Не удалось прочитать пакет модуля: {0}",
+  "plugin-error-path": "Пакет модуля содержит недопустимый путь: {0}",
+  "plugin-error-manifest": "Манифест модуля недопустим: {0}",
+  "plugin-error-field": "Манифест модуля содержит недопустимое поле: {0}",
+  "plugin-error-interface": "Файл интерфейса модуля недопустим: {0}",
+  "plugin-error-translation": "Файл перевода модуля недопустим: {0}",
+  "plugin-error-capability": "Модуль использует неподдерживаемую возможность: {0}",
+  "plugin-error-run": "Сбой модуля {0}: {1}"
 }

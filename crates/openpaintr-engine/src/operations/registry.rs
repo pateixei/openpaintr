@@ -68,7 +68,7 @@ pub struct DefaultShortcuts {
 pub struct OperationDescriptor {
     pub id: OperationId,
     /// Translation key of the menu label, also the label of its history entry.
-    pub label_key: &'static str,
+    pub label_key: Text,
     pub kind: OperationKind,
     /// Translation key of the submenu; effects always have one.
     pub category_key: Option<Text>,
@@ -275,7 +275,7 @@ mod tests {
                     Arc::new(Fixed(
                         OperationDescriptor {
                             id: OperationId::native(id),
-                            label_key: "test",
+                            label_key: "test".into(),
                             kind: OperationKind::Effect,
                             category_key: Some("test".into()),
                             shortcut_action: None,
@@ -350,7 +350,7 @@ mod tests {
 
         let base = |id: &'static str, kind, category: Option<&'static str>| OperationDescriptor {
             id: OperationId::native(id),
-            label_key: "test",
+            label_key: "test".into(),
             kind,
             category_key: category.map(Into::into),
             shortcut_action: None,
@@ -405,7 +405,7 @@ mod tests {
                         Arc::new(Fixed(
                             OperationDescriptor {
                                 id: OperationId::new(id),
-                                label_key: "test",
+                                label_key: "test".into(),
                                 kind: OperationKind::Adjustment,
                                 category_key: None,
                                 shortcut_action: None,

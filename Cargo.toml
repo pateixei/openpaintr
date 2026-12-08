@@ -16,6 +16,9 @@ openpaintr-codecs = { path = "crates/openpaintr-codecs", default-features = fals
 openpaintr-cli = { path = "crates/openpaintr-cli", default-features = false }
 openpaintr-engine = { path = "crates/openpaintr-engine", default-features = false }
 openpaintr-platform = { path = "crates/openpaintr-platform" }
+wasmtime = { version = "=51.0.0", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
+wasmtime-wasi = { version = "=51.0.0", default-features = false }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 emath = { version = "0.33.3", default-features = false }
 epaint = { version = "0.33.3", default-features = false, features = ["default_fonts"] }
 serde = { version = "1", features = ["derive"] }

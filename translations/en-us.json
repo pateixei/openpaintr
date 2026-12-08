@@ -692,5 +692,13 @@
   "unit-deg": "°",
   "angle-label": "{0} (°)",
   "center-offset-x": "X",
-  "center-offset-y": "Y"
+  "center-offset-y": "Y",
+  "plugin-error-package": "The plugin package could not be read: {0}",
+  "plugin-error-path": "The plugin package contains an invalid path: {0}",
+  "plugin-error-manifest": "The plugin manifest is invalid: {0}",
+  "plugin-error-field": "The plugin manifest has an invalid field: {0}",
+  "plugin-error-interface": "The plugin interface file is invalid: {0}",
+  "plugin-error-translation": "The plugin translation file is invalid: {0}",
+  "plugin-error-capability": "The plugin uses an unsupported capability: {0}",
+  "plugin-error-run": "Plugin {0} failed: {1}"
 }

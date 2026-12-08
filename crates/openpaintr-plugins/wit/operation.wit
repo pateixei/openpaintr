@@ -1,0 +1,95 @@
+// openpdnr:plugin@1.0.0, frozen by the plugin engine item
+// (docs/plugin-architecture.md, section 4). The document and this file must stay identical.
+package openpdnr:plugin@1.0.0;
+
+interface types {
+    enum pixel-format {
+        rgba8-unorm,
+    }
+
+    enum border-mode {
+        clamp,
+        mirror,
+        wrap,
+        transparent,
+    }
+
+    record operation-context {
+        doc-width: u32,
+        doc-height: u32,
+        primary-rgba: list<u8>,
+        secondary-rgba: list<u8>,
+        sel-bounds: option<tuple<u32, u32, u32, u32>>,
+        seed: u64,
+        dpi-x: f64,
+        dpi-y: f64,
+    }
+
+    record tile-region {
+        out-x: u32,
+        out-y: u32,
+        out-w: u32,
+        out-h: u32,
+        halo: u32,
+    }
+
+    variant param-value {
+        float32(f32),
+        int32(s32),
+        boolean(bool),
+        rgba8(list<u8>),
+        choice(u32),
+        seed(u64),
+        pair(tuple<f32, f32>),
+    }
+
+    record param-entry {
+        key: string,
+        val: param-value,
+    }
+
+    record gpu-pass {
+        shader-id: string,
+        entry-point: string,
+        workgroups-per-tile: tuple<u32, u32, u32>,
+        uniform-bytes: list<u8>,
+        reads-previous-pass: bool,
+    }
+
+    record render-plan {
+        halo: u32,
+        border: border-mode,
+        format: pixel-format,
+        passes: list<gpu-pass>,
+    }
+}
+
+world operation-plugin {
+    use types.{operation-context, param-entry, render-plan, tile-region};
+
+    export validate-params: func(ctx: operation-context, params: list<param-entry>) -> result<list<param-entry>, string>;
+    export plan-render: func(ctx: operation-context, params: list<param-entry>) -> result<render-plan, string>;
+
+    // Called only when the manifest declares `capabilities.needs_reduction`;
+    // an entry without a reduction returns an error.
+    export reduce-tile: func(
+        ctx: operation-context,
+        params: list<param-entry>,
+        region: tile-region,
+        src-pixels: list<u8>,
+        coverage: option<list<u8>>,
+    ) -> result<list<u8>, string>;
+    export finish-reduction: func(
+        ctx: operation-context,
+        params: list<param-entry>,
+        partials: list<list<u8>>,
+    ) -> result<list<u8>, string>;
+
+    export render-tile: func(
+        ctx: operation-context,
+        params: list<param-entry>,
+        region: tile-region,
+        src-pixels: list<u8>,
+        reduction: option<list<u8>>,
+    ) -> result<list<u8>, string>;
+}

@@ -59,7 +59,7 @@ impl OperationSession {
         }
     }
 
-    pub fn label_key(&self) -> &'static str {
+    pub fn label_key(&self) -> &str {
         self.inner.label_key()
     }
 
@@ -274,7 +274,8 @@ impl App {
         };
         self.finish_opacity();
         let descriptor = operation.descriptor();
-        let label = super::editor::HistoryLabel::operation(descriptor.label_key, descriptor.kind);
+        let label =
+            super::editor::HistoryLabel::operation(descriptor.label_key.as_ref(), descriptor.kind);
         let result = self.tab_mut().editor.commit_layer_preview(after, label);
         if result.is_ok() {
             self.remember(operation.as_ref(), &validated, seed);
@@ -301,7 +302,7 @@ impl App {
                 let operation = self.operations.get(last.id.as_str())?;
                 Some(i18n::format(
                     "repeat-operation-named",
-                    &[&i18n::logical_text(operation.descriptor().label_key)],
+                    &[&i18n::logical_text(&operation.descriptor().label_key)],
                 ))
             });
             let enabled = label.is_some();
@@ -366,8 +367,8 @@ impl App {
     fn operation_item(&mut self, ui: &mut egui::Ui, operation: &dyn Operation) {
         let descriptor = operation.descriptor();
         let label = match descriptor.dialog {
-            DialogKind::None => tr(descriptor.label_key).to_owned(),
-            DialogKind::Schema | DialogKind::Native(_) => format!("{}…", tr(descriptor.label_key)),
+            DialogKind::None => tr(&descriptor.label_key).to_owned(),
+            DialogKind::Schema | DialogKind::Native(_) => format!("{}…", tr(&descriptor.label_key)),
         };
         let hint = self.shortcuts.operation_hint(&descriptor.id);
         if ui
@@ -409,11 +410,11 @@ impl App {
 
 fn operation_dialog(ctx: &egui::Context, session: &mut OperationSession) -> DialogResponse {
     let schema = session.inner.operation.schema().clone();
-    let label_key = session.label_key();
+    let label_key = session.label_key().to_owned();
     let error = session.error_message();
     let response = modal_over_preview(ctx, "operation_dialog").show(ctx, |ui| {
-        let chrome = Chrome::with_width_salt(ui, "operation_dialog", label_key, 340.0);
-        let close = chrome.header(ui, tr(label_key));
+        let chrome = Chrome::with_width_salt(ui, "operation_dialog", &label_key, 340.0);
+        let close = chrome.header(ui, tr(&label_key));
         let mut changed = match &mut session.levels {
             Some(levels) => levels.ui(ui, &mut session.inner.params),
             None => schema_ui(ui, &schema, &mut session.inner.params),

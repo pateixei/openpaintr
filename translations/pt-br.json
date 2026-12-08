@@ -692,5 +692,13 @@
   "unit-deg": "°",
   "angle-label": "{0} (°)",
   "center-offset-x": "X",
-  "center-offset-y": "Y"
+  "center-offset-y": "Y",
+  "plugin-error-package": "Não foi possível ler o pacote do plugin: {0}",
+  "plugin-error-path": "O pacote do plugin contém um caminho inválido: {0}",
+  "plugin-error-manifest": "O manifesto do plugin é inválido: {0}",
+  "plugin-error-field": "O manifesto do plugin tem um campo inválido: {0}",
+  "plugin-error-interface": "O arquivo de interface do plugin é inválido: {0}",
+  "plugin-error-translation": "O arquivo de tradução do plugin é inválido: {0}",
+  "plugin-error-capability": "O plugin usa um recurso sem suporte: {0}",
+  "plugin-error-run": "Falha no plugin {0}: {1}"
 }

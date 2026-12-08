@@ -1,0 +1,285 @@
+//! `Operation` implementation backed by a sandboxed WebAssembly component.
+
+use std::{
+    io,
+    sync::{Arc, Mutex},
+};
+
+use openpaintr_core::{CancelToken, Pixel};
+use openpaintr_engine::operations::{
+    self as ops, BorderMode, DefaultShortcuts, Operation, OperationContext, OperationDescriptor,
+    OperationId, OperationKind, ParamBag, ParamValue, RenderPlan, Text, TileView, UiSchema,
+};
+
+use crate::{
+    interface::EntryInterface,
+    manifest::{EntryKind, Manifest, ManifestEntry},
+    messages::{capability_error, run_error},
+    runtime::{Instance, PackageRuntime, wit},
+};
+
+/// One operation registry entry backed by a WebAssembly component.
+pub struct WasmOperation {
+    descriptor: OperationDescriptor,
+    schema: UiSchema,
+    max_halo_px: u32,
+    runtime: Arc<PackageRuntime>,
+    pool: Mutex<Vec<Instance>>,
+}
+
+impl WasmOperation {
+    pub(crate) fn new(
+        manifest: &Manifest,
+        entry: &ManifestEntry,
+        interface: EntryInterface,
+        runtime: Arc<PackageRuntime>,
+    ) -> Self {
+        let id = OperationId::new(format!("{}/{}", manifest.id, entry.key));
+        let kind = match entry.kind {
+            EntryKind::Adjustment => OperationKind::Adjustment,
+            EntryKind::Effect => OperationKind::Effect,
+        };
+        let (shortcut_action, shortcuts) = match &entry.shortcut {
+            Some(shortcut) => (
+                Some(Text::from(shortcut.action.clone())),
+                DefaultShortcuts {
+                    paint_net: shortcut.paint_net.iter().cloned().map(Text::from).collect(),
+                    adobe: shortcut.adobe.iter().cloned().map(Text::from).collect(),
+                },
+            ),
+            None => (None, DefaultShortcuts::default()),
+        };
+
+        let descriptor = OperationDescriptor {
+            id,
+            label_key: Text::from(entry.label.clone()),
+            kind,
+            category_key: entry.category.clone().map(Text::from),
+            shortcut_action,
+            shortcuts,
+            dialog: interface.dialog,
+            supports_repeat: entry.capabilities.supports_repeat,
+            order: entry.order,
+        };
+
+        Self {
+            descriptor,
+            schema: interface.schema,
+            max_halo_px: entry.capabilities.max_halo_px,
+            runtime,
+            pool: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn id_str(&self) -> &str {
+        self.descriptor.id.as_str()
+    }
+
+    fn with_instance<T>(&self, run: impl FnOnce(&mut Instance) -> io::Result<T>) -> io::Result<T> {
+        let pooled = self
+            .pool
+            .lock()
+            .map_err(|err| run_error(self.id_str(), err.to_string()))?
+            .pop();
+        let mut instance = match pooled {
+            Some(instance) => instance,
+            None => self.runtime.instantiate(self.id_str())?,
+        };
+        instance.reset_deadline();
+        let result = run(&mut instance);
+        // A trapped or failing instance is dropped rather than reused.
+        if result.is_ok() {
+            self.pool
+                .lock()
+                .map_err(|err| run_error(self.id_str(), err.to_string()))?
+                .push(instance);
+        }
+        result
+    }
+}
+
+fn context(ctx: &ops::OperationContext) -> wit::OperationContext {
+    wit::OperationContext {
+        doc_width: ctx.size.0,
+        doc_height: ctx.size.1,
+        primary_rgba: ctx.primary.0.to_vec(),
+        secondary_rgba: ctx.secondary.0.to_vec(),
+        sel_bounds: ctx
+            .selection_bounds
+            .map(|(min, max)| (min.0, min.1, max.0, max.1)),
+        seed: ctx.seed,
+        dpi_x: ctx.dpi_x,
+        dpi_y: ctx.dpi_y,
+    }
+}
+
+fn params_to_wit(params: &ParamBag) -> Vec<wit::ParamEntry> {
+    params
+        .iter()
+        .map(|(key, value)| {
+            let val = match value {
+                ParamValue::Float(v) => wit::ParamValue::Float32(v),
+                ParamValue::Int(v) => wit::ParamValue::Int32(v),
+                ParamValue::Bool(v) => wit::ParamValue::Boolean(v),
+                ParamValue::Rgba(v) => wit::ParamValue::Rgba8(v.to_vec()),
+                ParamValue::Choice(v) => wit::ParamValue::Choice(v),
+                ParamValue::Seed(v) => wit::ParamValue::Seed(v),
+                ParamValue::Pair(x, y) => wit::ParamValue::Pair((x, y)),
+            };
+            wit::ParamEntry {
+                key: key.to_owned(),
+                val,
+            }
+        })
+        .collect()
+}
+
+fn params_from_wit(entry_id: &str, entries: Vec<wit::ParamEntry>) -> io::Result<ParamBag> {
+    let mut bag = ParamBag::new();
+    for entry in entries {
+        let value = match entry.val {
+            wit::ParamValue::Float32(v) => ParamValue::Float(v),
+            wit::ParamValue::Int32(v) => ParamValue::Int(v),
+            wit::ParamValue::Boolean(v) => ParamValue::Bool(v),
+            wit::ParamValue::Rgba8(bytes) => {
+                let rgba: [u8; 4] = bytes.try_into().map_err(|_| {
+                    run_error(
+                        entry_id,
+                        format!("invalid rgba8 length for parameter {}", entry.key),
+                    )
+                })?;
+                ParamValue::Rgba(rgba)
+            }
+            wit::ParamValue::Choice(v) => ParamValue::Choice(v),
+            wit::ParamValue::Seed(v) => ParamValue::Seed(v),
+            wit::ParamValue::Pair((x, y)) => ParamValue::Pair(x, y),
+        };
+        bag.set(entry.key, value);
+    }
+    Ok(bag)
+}
+
+impl Operation for WasmOperation {
+    fn descriptor(&self) -> &OperationDescriptor {
+        &self.descriptor
+    }
+
+    fn schema(&self) -> &UiSchema {
+        &self.schema
+    }
+
+    fn validate(
+        &self,
+        ctx: &OperationContext,
+        params: &ParamBag,
+        cancel: &CancelToken,
+    ) -> io::Result<ParamBag> {
+        cancel.check()?;
+        let normalized = self.schema.validate(params)?;
+        let wit_ctx = context(ctx);
+        let wit_params = params_to_wit(&normalized);
+        let returned = self.with_instance(|instance| {
+            instance
+                .plugin
+                .call_validate_params(&mut instance.store, &wit_ctx, &wit_params)
+                .map_err(|err| run_error(self.id_str(), err.to_string()))?
+                .map_err(|msg| run_error(self.id_str(), msg))
+        })?;
+        let bag = params_from_wit(self.id_str(), returned)?;
+        self.schema
+            .validate(&bag)
+            .map_err(|err| run_error(self.id_str(), err.to_string()))
+    }
+
+    fn plan(
+        &self,
+        ctx: &OperationContext,
+        params: &ParamBag,
+        cancel: &CancelToken,
+    ) -> io::Result<RenderPlan> {
+        cancel.check()?;
+        let wit_ctx = context(ctx);
+        let wit_params = params_to_wit(params);
+        let plan = self.with_instance(|instance| {
+            instance
+                .plugin
+                .call_plan_render(&mut instance.store, &wit_ctx, &wit_params)
+                .map_err(|err| run_error(self.id_str(), err.to_string()))?
+                .map_err(|msg| run_error(self.id_str(), msg))
+        })?;
+        if plan.halo > self.max_halo_px {
+            return Err(capability_error(format!(
+                "halo {} exceeds max_halo_px {}",
+                plan.halo, self.max_halo_px
+            )));
+        }
+        if !plan.passes.is_empty() {
+            return Err(capability_error(
+                "GPU passes are not supported in this slice",
+            ));
+        }
+        let border = match plan.border {
+            wit::BorderMode::Clamp => BorderMode::Clamp,
+            wit::BorderMode::Mirror => BorderMode::Mirror,
+            wit::BorderMode::Wrap => BorderMode::Wrap,
+            wit::BorderMode::Transparent => BorderMode::Transparent,
+        };
+        Ok(RenderPlan {
+            halo: plan.halo,
+            border,
+        })
+    }
+
+    fn render_tile(
+        &self,
+        ctx: &OperationContext,
+        params: &ParamBag,
+        reduction: Option<&[u8]>,
+        src: &TileView<'_>,
+        out: &mut [Pixel],
+        cancel: &CancelToken,
+    ) -> io::Result<()> {
+        cancel.check()?;
+        if reduction.is_some() {
+            return Err(capability_error(
+                "reductions are not supported in this slice",
+            ));
+        }
+        let region = wit::TileRegion {
+            out_x: src.origin.0,
+            out_y: src.origin.1,
+            out_w: src.size.0,
+            out_h: src.size.1,
+            halo: src.halo,
+        };
+        let wit_ctx = context(ctx);
+        let wit_params = params_to_wit(params);
+        let bytes = Pixel::to_rgba_bytes(src.pixels)?;
+        let result = self.with_instance(|instance| {
+            instance
+                .plugin
+                .call_render_tile(
+                    &mut instance.store,
+                    &wit_ctx,
+                    &wit_params,
+                    region,
+                    &bytes,
+                    None,
+                )
+                .map_err(|err| run_error(self.id_str(), err.to_string()))?
+                .map_err(|msg| run_error(self.id_str(), msg))
+        })?;
+        if result.len() != out.len() * 4 {
+            return Err(run_error(
+                self.id_str(),
+                format!(
+                    "returned {} bytes for {} output pixels",
+                    result.len(),
+                    out.len()
+                ),
+            ));
+        }
+        out.copy_from_slice(&Pixel::from_rgba_vec(result)?);
+        Ok(())
+    }
+}

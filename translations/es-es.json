@@ -692,5 +692,13 @@
   "unit-deg": "°",
   "angle-label": "{0} (°)",
   "center-offset-x": "X",
-  "center-offset-y": "Y"
+  "center-offset-y": "Y",
+  "plugin-error-package": "No se pudo leer el paquete del complemento: {0}",
+  "plugin-error-path": "El paquete del complemento contiene una ruta no válida: {0}",
+  "plugin-error-manifest": "El manifiesto del complemento no es válido: {0}",
+  "plugin-error-field": "El manifiesto del complemento tiene un campo no válido: {0}",
+  "plugin-error-interface": "El archivo de interfaz del complemento no es válido: {0}",
+  "plugin-error-translation": "El archivo de traducción del complemento no es válido: {0}",
+  "plugin-error-capability": "El complemento usa una capacidad no compatible: {0}",
+  "plugin-error-run": "Error del complemento {0}: {1}"
 }

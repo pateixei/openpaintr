@@ -692,5 +692,13 @@
   "unit-deg": "°",
   "angle-label": "{0} (°)",
   "center-offset-x": "X",
-  "center-offset-y": "Y"
+  "center-offset-y": "Y",
+  "plugin-error-package": "プラグインパッケージを読み取れませんでした: {0}",
+  "plugin-error-path": "プラグインパッケージに無効なパスが含まれています: {0}",
+  "plugin-error-manifest": "プラグインマニフェストが無効です: {0}",
+  "plugin-error-field": "プラグインマニフェストに無効なフィールドがあります: {0}",
+  "plugin-error-interface": "プラグインインターフェイスファイルが無効です: {0}",
+  "plugin-error-translation": "プラグイン翻訳ファイルが無効です: {0}",
+  "plugin-error-capability": "プラグインはサポートされていない機能を使用しています: {0}",
+  "plugin-error-run": "プラグイン {0} が失敗しました: {1}"
 }

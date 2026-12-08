@@ -278,7 +278,7 @@ mod tests {
                 vec![Arc::new(EphemeralEffect(
                     OperationDescriptor {
                         id: OperationId::new("org.example.ephemeral"),
-                        label_key: "test-ephemeral",
+                        label_key: "test-ephemeral".into(),
                         kind: OperationKind::Effect,
                         category_key: Some("test-category".into()),
                         shortcut_action: None,

@@ -25,7 +25,7 @@ impl TestOp {
         Self {
             descriptor: OperationDescriptor {
                 id: OperationId::new(id.to_owned()),
-                label_key: "test",
+                label_key: "test".into(),
                 kind: OperationKind::Adjustment,
                 category_key: None,
                 shortcut_action: None,

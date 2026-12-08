@@ -27,7 +27,7 @@ impl SwapFill {
         Self {
             descriptor: OperationDescriptor {
                 id: OperationId::new(id.to_owned()),
-                label_key: "test-swap-fill",
+                label_key: "test-swap-fill".into(),
                 kind: OperationKind::Effect,
                 category_key: Some("test".into()),
                 shortcut_action: None,

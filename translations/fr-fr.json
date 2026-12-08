@@ -692,5 +692,13 @@
   "unit-deg": "°",
   "angle-label": "{0} (°)",
   "center-offset-x": "X",
-  "center-offset-y": "Y"
+  "center-offset-y": "Y",
+  "plugin-error-package": "Impossible de lire le paquet du greffon : {0}",
+  "plugin-error-path": "Le paquet du greffon contient un chemin non valide : {0}",
+  "plugin-error-manifest": "Le manifeste du greffon n’est pas valide : {0}",
+  "plugin-error-field": "Le manifeste du greffon comporte un champ non valide : {0}",
+  "plugin-error-interface": "Le fichier d’interface du greffon n’est pas valide : {0}",
+  "plugin-error-translation": "Le fichier de traduction du greffon n’est pas valide : {0}",
+  "plugin-error-capability": "Le greffon utilise une capacité non prise en charge : {0}",
+  "plugin-error-run": "Échec du greffon {0} : {1}"
 }

@@ -1,0 +1,23 @@
+[package]
+name = "openpaintr-plugins"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+publish = false
+description = "Plugin package loader and WebAssembly sandbox for OpenPaintR"
+
+[dependencies]
+openpaintr-core.workspace = true
+openpaintr-engine.workspace = true
+openpaintr-platform.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasmtime.workspace = true
+wasmtime-wasi.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

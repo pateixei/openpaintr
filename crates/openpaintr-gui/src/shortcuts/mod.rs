@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     i18n::{self, text as tr},
     mouse_shortcuts,
-    operations::{OperationId, Registry},
+    operations::{OperationId, Registry, Text},
 };
 
 const FILE_NAME: &str = "shortcuts.json";
@@ -428,7 +428,7 @@ pub struct OperationAction {
     /// Stable identifier in `shortcuts.json`.
     pub id: String,
     pub operation: OperationId,
-    pub label_key: &'static str,
+    pub label_key: Text,
     paint_net: Vec<String>,
     adobe: Vec<String>,
 }
@@ -438,14 +438,14 @@ impl OperationAction {
     pub fn new(
         id: impl Into<String>,
         operation: OperationId,
-        label_key: &'static str,
+        label_key: impl Into<Text>,
         paint_net: Vec<String>,
         adobe: Vec<String>,
     ) -> Self {
         Self {
             id: id.into(),
             operation,
-            label_key,
+            label_key: label_key.into(),
             paint_net,
             adobe,
         }
@@ -471,7 +471,7 @@ impl OperationAction {
             actions.push(Self {
                 id: id.to_string(),
                 operation: descriptor.id.clone(),
-                label_key: descriptor.label_key,
+                label_key: descriptor.label_key.clone(),
                 paint_net: descriptor
                     .shortcuts
                     .paint_net

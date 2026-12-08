@@ -692,5 +692,13 @@
   "unit-deg": "°",
   "angle-label": "{0} (°)",
   "center-offset-x": "X",
-  "center-offset-y": "Y"
+  "center-offset-y": "Y",
+  "plugin-error-package": "تعذرت قراءة حزمة الملحق: {0}",
+  "plugin-error-path": "تحتوي حزمة الملحق على مسار غير صالح: {0}",
+  "plugin-error-manifest": "بيان الملحق غير صالح: {0}",
+  "plugin-error-field": "يحتوي بيان الملحق على حقل غير صالح: {0}",
+  "plugin-error-interface": "ملف واجهة الملحق غير صالح: {0}",
+  "plugin-error-translation": "ملف ترجمة الملحق غير صالح: {0}",
+  "plugin-error-capability": "يستخدم الملحق إمكانية غير مدعومة: {0}",
+  "plugin-error-run": "فشل الملحق {0}: {1}"
 }

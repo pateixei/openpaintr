@@ -87,6 +87,16 @@ const RULES: &[Rule] = &[
         headless: true,
     },
     Rule {
+        name: "openpaintr-plugins",
+        internal: &[
+            "openpaintr-core",
+            "openpaintr-engine",
+            "openpaintr-platform",
+        ],
+        external: Some(&["serde", "serde_json", "wasmtime", "wasmtime-wasi", "zip"]),
+        headless: true,
+    },
+    Rule {
         name: "openpaintr-gui",
         internal: &[
             "openpaintr-codecs",

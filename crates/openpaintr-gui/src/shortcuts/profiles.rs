@@ -163,11 +163,11 @@ impl Profile {
         for (index, action) in operations.iter().enumerate() {
             for binding in all_bindings.get(&action.id).into_iter().flatten() {
                 let chord = Chord::parse(binding).ok_or_else(|| {
-                    labeled_value_error("invalid-binding", action.label_key, binding)
+                    labeled_value_error("invalid-binding", &action.label_key, binding)
                 })?;
                 let other = match operation_bindings.get(&chord) {
                     Some(&other) if other == index => continue,
-                    Some(&other) => Some(operations[other].label_key),
+                    Some(&other) => Some(operations[other].label_key.as_ref()),
                     None => mapped
                         .get(&(chord, false))
                         .and_then(|commands| commands.first())
@@ -178,7 +178,7 @@ impl Profile {
                         "binding-conflict",
                         &chord.label(),
                         other,
-                        action.label_key,
+                        &action.label_key,
                     ));
                 }
                 operation_bindings.insert(chord, index);

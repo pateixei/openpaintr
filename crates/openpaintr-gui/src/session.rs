@@ -250,14 +250,14 @@ impl ActiveSession {
         }
     }
 
-    pub fn commit_label(&self) -> &'static str {
+    pub fn commit_label(&self) -> String {
         match self {
-            Self::Gradient(_) => "gradient",
-            Self::LineCurve(_) => "line-curve",
-            Self::Shape(_) => "shape",
-            Self::Text(_) => "text",
-            Self::Operation(operation) => operation.label_key(),
-            Self::Transform(_) | Self::CanvasResize(_) => "",
+            Self::Gradient(_) => "gradient".into(),
+            Self::LineCurve(_) => "line-curve".into(),
+            Self::Shape(_) => "shape".into(),
+            Self::Text(_) => "text".into(),
+            Self::Operation(operation) => operation.label_key().to_owned(),
+            Self::Transform(_) | Self::CanvasResize(_) => String::new(),
         }
     }
 

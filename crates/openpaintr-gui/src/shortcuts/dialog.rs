@@ -120,7 +120,7 @@ impl Shortcuts {
                                             .collect();
                                         binding_editor_row(
                                             ui,
-                                            tr(action.label_key),
+                                            tr(&action.label_key),
                                             &action.id,
                                             175.0,
                                             values,

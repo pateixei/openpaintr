@@ -34,7 +34,7 @@ fn rendered_adjustment_items(
         .of_kind(OperationKind::Adjustment)
         .map(|entry| {
             let desc = entry.descriptor();
-            let plain_label = tr(desc.label_key);
+            let plain_label = tr(&desc.label_key);
             let ellipsis_label = format!("{plain_label}…");
             let plain = text_rects(output, plain_label);
             let ellipsis = text_rects(output, &ellipsis_label);
@@ -109,7 +109,7 @@ impl ExternalAdjustment {
         Self {
             descriptor: OperationDescriptor {
                 id: OperationId::new("com.example.test_adjustment"),
-                label_key: "golden-ext-adjustment",
+                label_key: "golden-ext-adjustment".into(),
                 kind: OperationKind::Adjustment,
                 category_key: None,
                 shortcut_action: None,

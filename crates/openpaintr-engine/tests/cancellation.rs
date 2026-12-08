@@ -33,7 +33,7 @@ impl RowCancellable {
         Self {
             descriptor: OperationDescriptor {
                 id: OperationId::new("com.example.row_cancellable"),
-                label_key: "test-row-cancellable",
+                label_key: "test-row-cancellable".into(),
                 kind: OperationKind::Effect,
                 category_key: Some("test".into()),
                 shortcut_action: None,
@@ -176,7 +176,7 @@ impl StagedOp {
         Self {
             descriptor: OperationDescriptor {
                 id: OperationId::new("com.example.staged"),
-                label_key: "test-staged",
+                label_key: "test-staged".into(),
                 kind: OperationKind::Effect,
                 category_key: Some("test".into()),
                 shortcut_action: None,

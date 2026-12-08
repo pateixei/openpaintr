@@ -32,7 +32,7 @@ impl Tint {
         Self {
             descriptor: OperationDescriptor {
                 id: OperationId::new("org.example.tint"),
-                label_key: "test-tint",
+                label_key: "test-tint".into(),
                 kind: OperationKind::Effect,
                 category_key: Some("test-category".into()),
                 shortcut_action: Some("org.example.tint".into()),
@@ -774,7 +774,7 @@ impl Directional {
         Self {
             descriptor: OperationDescriptor {
                 id: OperationId::new("org.example.directional"),
-                label_key: "test-directional",
+                label_key: "test-directional".into(),
                 kind: OperationKind::Effect,
                 category_key: Some("test-category".into()),
                 shortcut_action: None,
@@ -939,7 +939,7 @@ impl Seeded {
         Self {
             descriptor: OperationDescriptor {
                 id: OperationId::new("org.example.seeded"),
-                label_key: "test-seeded",
+                label_key: "test-seeded".into(),
                 kind: OperationKind::Effect,
                 category_key: Some("test-category".into()),
                 shortcut_action: None,
