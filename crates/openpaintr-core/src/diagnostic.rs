@@ -4,6 +4,7 @@ use std::{fmt, io};
 pub struct Diagnostic {
     key: &'static str,
     message: &'static str,
+    args: Vec<(&'static str, String)>,
 }
 
 /// A stable localization key with its English fallback text, which matches
@@ -63,11 +64,21 @@ pub(crate) mod msg {
 impl Diagnostic {
     /// An I/O error that carries `message`, for the interface to translate.
     pub fn io(kind: io::ErrorKind, message: Message) -> io::Error {
+        Self::io_with_args(kind, message, Vec::new())
+    }
+
+    /// An I/O error that carries `message` and named placeholder arguments.
+    pub fn io_with_args(
+        kind: io::ErrorKind,
+        message: Message,
+        args: Vec<(&'static str, String)>,
+    ) -> io::Error {
         io::Error::new(
             kind,
             Self {
                 key: message.key,
                 message: message.text,
+                args,
             },
         )
     }
@@ -75,17 +86,61 @@ impl Diagnostic {
     pub fn key(&self) -> &'static str {
         self.key
     }
+
+    pub fn args(&self) -> &[(&'static str, String)] {
+        &self.args
+    }
+
+    /// Formats `template` by replacing `{name}` placeholders using `args` in a single pass.
+    pub fn format_template(template: &str, args: &[(&'static str, String)]) -> String {
+        if args.is_empty() {
+            return template.to_owned();
+        }
+        let mut rendered = String::with_capacity(template.len());
+        let _ = write_with_args(&mut rendered, template, args);
+        rendered
+    }
+}
+
+fn write_with_args(
+    out: &mut (impl fmt::Write + ?Sized),
+    template: &str,
+    args: &[(&'static str, String)],
+) -> fmt::Result {
+    let mut remaining = template;
+    while let Some((prefix, rest)) = remaining.split_once('{') {
+        out.write_str(prefix)?;
+        if let Some((name, tail)) = rest.split_once('}')
+            && !name.contains('{')
+            && let Some((_, value)) = args.iter().find(|(key, _)| *key == name)
+        {
+            out.write_str(value)?;
+            remaining = tail;
+        } else {
+            out.write_char('{')?;
+            remaining = rest;
+        }
+    }
+    out.write_str(remaining)
 }
 
 impl fmt::Display for Diagnostic {
     fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt.write_str(self.message)
+        if self.args.is_empty() {
+            fmt.write_str(self.message)
+        } else {
+            write_with_args(fmt, self.message, &self.args)
+        }
     }
 }
 
 impl fmt::Debug for Diagnostic {
     fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(self.message, fmt)
+        if self.args.is_empty() {
+            fmt::Debug::fmt(self.message, fmt)
+        } else {
+            fmt::Debug::fmt(&self.to_string(), fmt)
+        }
     }
 }
 
@@ -93,6 +148,10 @@ impl std::error::Error for Diagnostic {}
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn assert_send_sync<T: Send + Sync>() {}
+
     #[test]
     fn fallback_messages_match_the_english_catalog() {
         let catalog: std::collections::BTreeMap<String, String> =
@@ -106,5 +165,108 @@ mod tests {
                 message.key
             );
         }
+    }
+
+    #[test]
+    fn display_with_no_args_matches_english_text() {
+        let err = Diagnostic::io(io::ErrorKind::InvalidData, msg::EMPTY_CANVAS);
+        let diagnostic = err
+            .get_ref()
+            .and_then(|source| source.downcast_ref::<Diagnostic>())
+            .expect("Diagnostic inside io::Error");
+        assert!(diagnostic.args().is_empty());
+        assert_eq!(diagnostic.to_string(), msg::EMPTY_CANVAS.text);
+        assert_eq!(err.to_string(), msg::EMPTY_CANVAS.text);
+    }
+
+    #[test]
+    fn display_with_two_args_substitutes_both() {
+        let message = Message {
+            key: msg::EMPTY_CANVAS.key,
+            text: "Plugin {package} failed: {reason}",
+        };
+        let err = Diagnostic::io_with_args(
+            io::ErrorKind::Other,
+            message,
+            vec![
+                ("package", "org.example.blur".to_owned()),
+                ("reason", "bad header".to_owned()),
+            ],
+        );
+        let diagnostic = err
+            .get_ref()
+            .and_then(|source| source.downcast_ref::<Diagnostic>())
+            .expect("Diagnostic inside io::Error");
+        assert_eq!(
+            diagnostic.args(),
+            &[
+                ("package", "org.example.blur".to_owned()),
+                ("reason", "bad header".to_owned()),
+            ]
+        );
+        assert_eq!(
+            diagnostic.to_string(),
+            "Plugin org.example.blur failed: bad header"
+        );
+        assert_eq!(
+            err.to_string(),
+            "Plugin org.example.blur failed: bad header"
+        );
+    }
+
+    #[test]
+    fn unknown_placeholder_stays_as_written() {
+        let message = Message {
+            key: msg::EMPTY_CANVAS.key,
+            text: "Plugin {package} {missing} { {package} {other}",
+        };
+        let err = Diagnostic::io_with_args(
+            io::ErrorKind::Other,
+            message,
+            vec![
+                ("package", "{other}".to_owned()),
+                ("other", "expanded".to_owned()),
+            ],
+        );
+        assert_eq!(
+            err.to_string(),
+            "Plugin {other} {missing} { {other} expanded"
+        );
+    }
+
+    #[test]
+    fn debug_without_args_is_unchanged() {
+        let err = Diagnostic::io(io::ErrorKind::InvalidData, msg::EMPTY_CANVAS);
+        let diagnostic = err
+            .get_ref()
+            .and_then(|source| source.downcast_ref::<Diagnostic>())
+            .expect("Diagnostic inside io::Error");
+        assert_eq!(
+            format!("{diagnostic:?}"),
+            format!("{:?}", msg::EMPTY_CANVAS.text)
+        );
+    }
+
+    #[test]
+    fn io_error_carries_diagnostic_key_and_is_send_sync() {
+        assert_send_sync::<Diagnostic>();
+
+        let plain = Diagnostic::io(io::ErrorKind::InvalidData, msg::EMPTY_CANVAS);
+        let plain_diag = plain
+            .get_ref()
+            .and_then(|source| source.downcast_ref::<Diagnostic>())
+            .expect("Diagnostic inside io::Error");
+        assert_eq!(plain_diag.key(), msg::EMPTY_CANVAS.key);
+
+        let with_args = Diagnostic::io_with_args(
+            io::ErrorKind::InvalidData,
+            msg::EMPTY_CANVAS,
+            vec![("package", "org.example.blur".to_owned())],
+        );
+        let args_diag = with_args
+            .get_ref()
+            .and_then(|source| source.downcast_ref::<Diagnostic>())
+            .expect("Diagnostic inside io::Error");
+        assert_eq!(args_diag.key(), msg::EMPTY_CANVAS.key);
     }
 }
