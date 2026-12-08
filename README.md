@@ -47,7 +47,7 @@ The [roadmap](docs/roadmap.md) holds the acceptance criteria for every item. In 
 | 3. Tools and colors | Painting tools, color panel, configurable shortcuts, localization | Done |
 | 4. Formats and color | Format registry and common formats are done; color profiles, WebP/AVIF/HEIC and other formats, PSD, printing and scanning, touch, and performance remain | In progress |
 | 5A. Adjustments | The 13 Paint.NET adjustments (all but Highlights / Shadows and Curves are done) | In progress |
-| 5. Plugins and effects | Portable `.rpdn-plugin` packages (WebAssembly, WGSL, declarative UI) and the 48 Paint.NET effects | Next |
+| 5. Plugins and effects | Portable `.openpdnr-plugin` packages (WebAssembly, WGSL, declarative UI) and the 48 Paint.NET effects | Next |
 | Usability study | SUS sessions and workspace redesign | Planned |
 | MCP server | Let AI agents edit images through the same engine | Planned |
 

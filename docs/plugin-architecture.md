@@ -1,14 +1,14 @@
-# OpenPaintR Plugin Architecture (`.rpdn-plugin`)
+# OpenPaintR Plugin Architecture (`.openpdnr-plugin`)
 
 This document specifies the planned portable package format, hybrid execution model (**WebAssembly and WGSL shaders**), and declarative UI for OpenPaintR extensions.
 
-> **Project rule** — Implement every effect in the **Effects** menu as a `.rpdn-plugin`, using the public API and minimal `rustpdn-plugin-sdk` available to third-party developers.
+> **Project rule** — Implement every effect in the **Effects** menu as a `.openpdnr-plugin`, using the public API and minimal `openpdnr-plugin-sdk` available to third-party developers.
 
 Plugins reach the editor through the **operation registry** ([section 7](#7-operation-registry)), the same registry that holds the native adjustments. A plugin is one provider of registry entries among others: the menus, shortcuts, Repeat, previews, and history treat every entry alike.
 
 ## 1. Cross-platform goals and guarantees
 
-- **One package.** The same `.rpdn-plugin` file runs on **Windows, macOS, and Linux** (`x86_64` and `aarch64`) without recompilation or platform-specific `.dll`, `.so`, or `.dylib` files.
+- **One package.** The same `.openpdnr-plugin` file runs on **Windows, macOS, and Linux** (`x86_64` and `aarch64`) without recompilation or platform-specific `.dll`, `.so`, or `.dylib` files.
 - **Hybrid CPU and GPU execution.**
   - **`plugin.wasm`** (`wasm32-unknown-unknown` with `simd128`) runs in a **`wasmtime`** sandbox. It defines parameters, validates options, plans passes, and processes tiles on the CPU.
   - Optional **`*.wgsl`** compute shaders are validated by **`naga`** and run through **`wgpu`** on Vulkan (Linux and Windows), DirectX 12 (Windows), or Metal (macOS).
@@ -21,7 +21,7 @@ Plugins reach the editor through the **operation registry** ([section 7](#7-oper
 
 ```mermaid
 flowchart LR
-    PKG[".rpdn-plugin package (manifest.json + plugin.wasm + .wgsl)"] --> LOADER["PluginLoader (validation and cache)"]
+    PKG[".openpdnr-plugin package (manifest.json + plugin.wasm + .wgsl)"] --> LOADER["PluginLoader (validation and cache)"]
     LOADER -->|"Wasm provider"| REG["OperationRegistry (engine)"]
     NATIVE["Native adjustments"] -->|"native provider"| REG
     REG -->|"menus, shortcuts, Repeat"| UIHOST["PluginUiHost (egui light or dark theme)"]
@@ -37,10 +37,10 @@ flowchart LR
 
 ## 3. Package layout
 
-A `.rpdn-plugin` is a standard **ZIP** archive with the following layout.
+A `.openpdnr-plugin` is a standard **ZIP** archive with the following layout.
 
 ```text
-my-effect.rpdn-plugin
+my-effect.openpdnr-plugin
 ├── manifest.json          # Metadata, capabilities, and entry points
 ├── plugin.wasm            # Required WebAssembly module
 ├── shaders/               # Optional WGSL compute shaders
@@ -55,7 +55,7 @@ my-effect.rpdn-plugin
 ```json
 {
   "schema_version": 1,
-  "id": "org.rustpdn.effects.gaussian-blur",
+  "id": "org.openpaintr.effects.gaussian-blur",
   "name": "Gaussian Blur",
   "version": "1.0.0",
   "api_version": "1.0",
@@ -103,7 +103,7 @@ my-effect.rpdn-plugin
 ### 3.2. Discovery and precedence
 
 At startup and on reload, `PluginLoader` searches these locations in order.
-1. **Built-in packages.** Official `.rpdn-plugin` packages shipped with OpenPaintR make up the default **Effects** menu.
+1. **Built-in packages.** Official `.openpdnr-plugin` packages shipped with OpenPaintR make up the default **Effects** menu.
 2. **System directory.** The shared application installation.
 3. **User directory.**
    - **Linux** — `$XDG_DATA_HOME/openpaintr/plugins` (defaults to `~/.local/share/openpaintr/plugins`)
@@ -112,14 +112,14 @@ At startup and on reload, `PluginLoader` searches these locations in order.
 
 When IDs collide, a newer SemVer package in the user directory can override an older package only with explicit consent. Official built-in plugins retain integrity verification.
 
-## 4. ABI and WIT contract (`rustpdn:plugin@1.0.0`)
+## 4. ABI and WIT contract (`openpdnr:plugin@1.0.0`)
 
-> **Status** — Revised from the [Invert Colors prototype](#75-invert-colors-prototype) and signed off by the project owner on November 30, 2026. The plugin engine item adds the GPU passes of [section 5.2](#52-gpu-pipeline-with-wgsl-shaders-gpupasses) to `render-plan` as a list that is empty for CPU-only entries, and freezes `rustpdn:plugin@1.0.0` when it ships. With Auto-Level, the owner approved on December 1, 2026 passing the selection coverage to `reduce-tile`.
+> **Status** — Revised from the [Invert Colors prototype](#75-invert-colors-prototype) and signed off by the project owner on November 30, 2026. The plugin engine item adds the GPU passes of [section 5.2](#52-gpu-pipeline-with-wgsl-shaders-gpupasses) to `render-plan` as a list that is empty for CPU-only entries, and freezes `openpdnr:plugin@1.0.0` when it ships. With Auto-Level, the owner approved on December 1, 2026 passing the selection coverage to `reduce-tile`.
 
 The boundary between the host and `plugin.wasm` uses value types and linear buffers for WIT and Component Model compatibility and a stable binary representation. The same contract is in [`prototypes/operation-registry/wit/operation.wit`](../prototypes/operation-registry/wit/operation.wit).
 
 ```wit
-package rustpdn:plugin@1.0.0;
+package openpdnr:plugin@1.0.0;
 
 interface types {
     enum pixel-format {
@@ -351,7 +351,7 @@ The host provides the same behavior to all plugins.
 
 > **Status** — The registry, its host, and the native Invert Colors and Invert Alpha are in `openpaintr-engine` (`operations`). The Invert Colors prototype ran through the Wasm path, and its [findings](#75-invert-colors-prototype) and the revised contract were signed off by the project owner on November 30, 2026. [Roadmap item](roadmap.md#phase-5--plugin-engine-adjustments-effects-catalog-and-extensibility)
 
-Every adjustment and effect is an entry in one registry in `openpaintr-engine`. Providers add entries; nothing else does. The native adjustments are the first provider. The Wasm provider, which turns installed `.rpdn-plugin` packages into entries, follows with the plugin engine and changes neither the menus nor the host.
+Every adjustment and effect is an entry in one registry in `openpaintr-engine`. Providers add entries; nothing else does. The native adjustments are the first provider. The Wasm provider, which turns installed `.openpdnr-plugin` packages into entries, follows with the plugin engine and changes neither the menus nor the host.
 
 The interface builds the **Adjustments** and **Effects** menus, the shortcut registrations, and Repeat from the registry, never from a fixed list. The command line lists and runs entries through the same registry, so both front ends call one implementation (architecture rule B1).
 
@@ -446,12 +446,12 @@ One host in the engine runs every entry, whatever its provider. It validates par
 
 ### 7.4. Draft changes to the WIT contract
 
-> **Adopted** — The prototype confirmed these changes with the revisions in [section 7.5](#75-invert-colors-prototype); [section 4](#4-abi-and-wit-contract-rustpdnplugin100) holds the result. The draft below is kept as the record of what was tested.
+> **Adopted** — The prototype confirmed these changes with the revisions in [section 7.5](#75-invert-colors-prototype); [section 4](#4-abi-and-wit-contract-openpdnrplugin100) holds the result. The draft below is kept as the record of what was tested.
 
-The prototype must confirm or revise these changes before `rustpdn:plugin@1.0.0` is frozen.
+The prototype must confirm or revise these changes before `openpdnr:plugin@1.0.0` is frozen.
 
 ```wit
-// Proposed additions to rustpdn:plugin@1.0.0 (draft).
+// Proposed additions to openpdnr:plugin@1.0.0 (draft).
 world operation-plugin {
     use types.{effect-context, param-entry, render-plan, tile-region};
 
@@ -491,7 +491,7 @@ Open questions for the prototype:
 ### 7.5. Invert Colors prototype
 
 Before the registry interface is frozen, Invert Colors runs through the Wasm path:
-1. A module built against a draft of `rustpdn-plugin-sdk`, exporting the draft world above.
+1. A module built against a draft of `openpdnr-plugin-sdk`, exporting the draft world above.
 2. A minimal provider that loads it with `wasmtime` and registers it as an ordinary entry next to the native Invert Colors.
 3. A check that both entries produce identical pixels, with and without an antialiased selection, and a measurement of the per-tile overhead.
 
@@ -521,9 +521,9 @@ cargo test --release -p operation-registry-host -- --ignored --nocapture  # meas
 11. **Changes to section 7.1.** The descriptor carries what the menus need without calling the entry: the `dialog` (none, schema, or native), and the default bindings for each shortcut profile. Native errors are `io::Error` carrying a `Diagnostic`, as elsewhere in the engine. The prototype passes guest and runtime errors as untranslated text; the plugin engine wraps them in a `Diagnostic` with a key (rule D2).
 12. **Untrusted descriptions.** The registry refuses an entry whose schema has repeated keys, unordered or non-finite ranges, or defaults outside them, and the host refuses a halo above `MAX_HALO` (1024 px), so that a package cannot make the host panic or allocate without bound. Limits on fuel, time, and memory per call belong to the plugin engine item, as does discarding an instance after a trap, which the prototype already does.
 
-## 8. Minimal plugin SDK (`rustpdn-plugin-sdk`)
+## 8. Minimal plugin SDK (`openpdnr-plugin-sdk`)
 
-The workspace will provide a `#![no_std]` crate with `alloc` at `crates/rustpdn-plugin-sdk`. It handles ABI serialization and raw Wasm pointers for plugin authors.
+The workspace will provide a `#![no_std]` crate with `alloc` at `crates/openpdnr-plugin-sdk`. It handles ABI serialization and raw Wasm pointers for plugin authors.
 
 | Module | Responsibility |
 | --- | --- |

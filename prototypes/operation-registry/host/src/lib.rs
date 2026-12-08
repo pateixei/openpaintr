@@ -20,7 +20,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 wasmtime::component::bindgen!({ path: "../wit", world: "operation-plugin" });
 
-use rustpdn::plugin::types as wit;
+use openpdnr::plugin::types as wit;
 
 /// What each instance owns: an empty WASI context, with no files, network,
 /// environment, or clock beyond what WASI always offers.

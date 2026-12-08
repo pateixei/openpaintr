@@ -77,7 +77,6 @@ pub(crate) fn configure_event_loop(options: &mut eframe::NativeOptions) {
     let explicit = std::env::var("OPENPAINTR_BACKEND")
         .ok()
         .or_else(|| std::env::var("OPENPAINT_BACKEND").ok())
-        .or_else(|| std::env::var("RUSTPDN_BACKEND").ok())
         .or_else(|| std::env::var("WINIT_UNIX_BACKEND").ok());
     let is_wsl = is_wsl();
     let has_x11 = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());

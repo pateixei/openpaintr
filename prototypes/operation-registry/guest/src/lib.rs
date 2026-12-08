@@ -3,7 +3,7 @@
 
 wit_bindgen::generate!({ path: "../wit", world: "operation-plugin" });
 
-use rustpdn::plugin::types::{BorderMode, PixelFormat};
+use openpdnr::plugin::types::{BorderMode, PixelFormat};
 
 struct InvertColors;
 

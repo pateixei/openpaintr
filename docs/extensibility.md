@@ -1,6 +1,6 @@
 # OpenPaintR Extensibility Guide
 
-This guide describes the planned workflow for building, testing, and packaging a portable OpenPaintR **`.rpdn-plugin`**. A package is designed to run on **Linux, Windows, and macOS** (`x86_64` and `aarch64`).
+This guide describes the planned workflow for building, testing, and packaging a portable OpenPaintR **`.openpdnr-plugin`**. A package is designed to run on **Linux, Windows, and macOS** (`x86_64` and `aarch64`).
 
 See the [plugin architecture](plugin-architecture.md) for the format and API specification. The runtime, SDK, and packaging commands are planned for phase 5. A package declares `"kind": "effect"` to appear under **Effects** or `"kind": "adjustment"` to appear under **Adjustments**; both reach the editor through the [operation registry](plugin-architecture.md#7-operation-registry).
 
@@ -39,7 +39,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-rustpdn-plugin-sdk = "1.0"
+openpdnr-plugin-sdk = "1.0"
 bytemuck = { version = "1", features = ["derive"] } # Required only for WGSL uniforms
 ```
 
@@ -90,7 +90,7 @@ This example implements deterministic **Add Noise** with three declarative contr
 ### `src/lib.rs`
 
 ```rust
-use rustpdn_plugin_sdk::{
+use openpdnr_plugin_sdk::{
     BorderMode, EffectContext, EffectPlugin, Params, PixelFormat, RenderPlan, TileMut, TileView,
     UiBuilder, UiSchema, export_effect,
 };
@@ -238,7 +238,7 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 ```rust
 use bytemuck::{Pod, Zeroable};
-use rustpdn_plugin_sdk::{
+use openpdnr_plugin_sdk::{
     BorderMode, EffectContext, EffectPlugin, GpuPlanBuilder, Params, PixelFormat, RenderPlan,
     TileMut, TileView, UiBuilder, UiSchema, export_effect,
 };
@@ -338,16 +338,16 @@ Package and validate with the OpenPaintR CLI planned for phase 5.
 # Validate the manifest, WIT exports, and WGSL shaders through naga
 openpaintr plugin check .
 
-# Build the portable my-effect.rpdn-plugin package
-openpaintr plugin pack . -o my-effect.rpdn-plugin
+# Build the portable my-effect.openpdnr-plugin package
+openpaintr plugin pack . -o my-effect.openpdnr-plugin
 
 # Run headless checks for preview, antialiased selection, alpha edges, and CPU/GPU parity
-openpaintr plugin test my-effect.rpdn-plugin
+openpaintr plugin test my-effect.openpdnr-plugin
 ```
 
-### Where to install `.rpdn-plugin` packages
+### Where to install `.openpdnr-plugin` packages
 
-To test a package in the editor, copy the `.rpdn-plugin` file to the user directory for your operating system.
+To test a package in the editor, copy the `.openpdnr-plugin` file to the user directory for your operating system.
 
 - **Linux** — `~/.local/share/openpaintr/plugins/`
 - **Windows** — `%APPDATA%\OpenPaintR\plugins\`

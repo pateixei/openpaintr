@@ -1,6 +1,6 @@
-// rustpdn:plugin@1.0.0 as revised by the operation registry prototype and
+// openpdnr:plugin@1.0.0 as revised by the operation registry prototype and
 // signed off on November 30, 2026 (docs/plugin-architecture.md, section 4).
-package rustpdn:plugin@1.0.0;
+package openpdnr:plugin@1.0.0;
 
 interface types {
     enum pixel-format {

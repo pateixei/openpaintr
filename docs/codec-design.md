@@ -169,7 +169,7 @@ The distinction follows capabilities instead of format names: a format that keep
 
 ### Plugin codecs (phase 5E)
 
-The registry holds codecs behind the trait, so a provider that wraps `.rpdn-plugin` packages can add entries at startup, as the operation registry does for effects. The design keeps that possible: identifiers are strings with a reserved prefix, descriptors and options are plain data, and codecs receive bytes rather than paths. The plugin interface itself (WIT, sandbox limits) is not part of this item.
+The registry holds codecs behind the trait, so a provider that wraps `.openpdnr-plugin` packages can add entries at startup, as the operation registry does for effects. The design keeps that possible: identifiers are strings with a reserved prefix, descriptors and options are plain data, and codecs receive bytes rather than paths. The plugin interface itself (WIT, sandbox limits) is not part of this item.
 
 ## Checked against future formats
 

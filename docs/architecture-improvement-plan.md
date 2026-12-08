@@ -380,7 +380,7 @@ crates/openpaintr-cli      # argument parsing and command implementations; no eg
 crates/openpaintr-gui      # egui application, shortcuts, i18n, clipboard, dialogs
 crates/openpaintr          # thin binary: main() dispatches to the CLI or, with the
                            # `gui` feature, to the GUI
-# phase 5: crates/rustpdn-plugin-sdk, crates/openpaintr-plugin-host
+# phase 5: crates/openpdnr-plugin-sdk, crates/openpaintr-plugin-host
 ```
 
 - **Dependency direction:** `core` ← `engine` ← `cli` and `gui` ← `openpaintr`. `cli` and `gui` never depend on each other, and only `gui` depends on egui, eframe, winit, rfd, arboard, and the Wayland crates.
