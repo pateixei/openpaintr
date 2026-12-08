@@ -46,6 +46,8 @@ fn ctx(size: (u32, u32), selection: Option<&Selection>) -> OperationContext {
         secondary: Pixel([255, 255, 255, 255]),
         selection_bounds: selection.and_then(|selection| selection.bounds(size)),
         seed: 0,
+        dpi_x: 96.0,
+        dpi_y: 96.0,
     }
 }
 
@@ -168,11 +170,12 @@ fn measure_one_tile_call() -> io::Result<()> {
     for id in ["openpaintr.invert_colors", "org.example.invert-colors"] {
         let entry = registry.get(id).expect("entry");
         let context = ctx(size, None);
-        entry.render_tile(&context, &ParamBag::new(), None, &view, &mut out)?;
+        let cancel = CancelToken::new();
+        entry.render_tile(&context, &ParamBag::new(), None, &view, &mut out, &cancel)?;
         let calls = 2000;
         let start = Instant::now();
         for _ in 0..calls {
-            entry.render_tile(&context, &ParamBag::new(), None, &view, &mut out)?;
+            entry.render_tile(&context, &ParamBag::new(), None, &view, &mut out, &cancel)?;
         }
         println!(
             "{id}: {:.1} µs per render_tile call",

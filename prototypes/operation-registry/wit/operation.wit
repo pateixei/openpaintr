@@ -1,11 +1,10 @@
-// openpdnr:plugin@1.0.0 as revised by the operation registry prototype and
-// signed off on November 30, 2026 (docs/plugin-architecture.md, section 4).
+// openpdnr:plugin@1.0.0, frozen by the plugin engine item
+// (docs/plugin-architecture.md, section 4). The document and this file must stay identical.
 package openpdnr:plugin@1.0.0;
 
 interface types {
     enum pixel-format {
         rgba8-unorm,
-        rgba32-float,
     }
 
     enum border-mode {
@@ -22,6 +21,8 @@ interface types {
         secondary-rgba: list<u8>,
         sel-bounds: option<tuple<u32, u32, u32, u32>>,
         seed: u64,
+        dpi-x: f64,
+        dpi-y: f64,
     }
 
     record tile-region {
@@ -39,6 +40,7 @@ interface types {
         rgba8(list<u8>),
         choice(u32),
         seed(u64),
+        pair(tuple<f32, f32>),
     }
 
     record param-entry {
@@ -46,17 +48,25 @@ interface types {
         val: param-value,
     }
 
+    record gpu-pass {
+        shader-id: string,
+        entry-point: string,
+        workgroups-per-tile: tuple<u32, u32, u32>,
+        uniform-bytes: list<u8>,
+        reads-previous-pass: bool,
+    }
+
     record render-plan {
         halo: u32,
         border: border-mode,
         format: pixel-format,
+        passes: list<gpu-pass>,
     }
 }
 
 world operation-plugin {
     use types.{operation-context, param-entry, render-plan, tile-region};
 
-    export describe-ui: func() -> list<u8>;
     export validate-params: func(ctx: operation-context, params: list<param-entry>) -> result<list<param-entry>, string>;
     export plan-render: func(ctx: operation-context, params: list<param-entry>) -> result<render-plan, string>;
 

@@ -1,4 +1,4 @@
-//! Invert Colors written against the draft SDK contract. Built for
+//! Invert Colors written against the openpdnr:plugin@1.0.0 contract. Built for
 //! `wasm32-wasip2`, which produces a component.
 
 wit_bindgen::generate!({ path: "../wit", world: "operation-plugin" });
@@ -8,10 +8,6 @@ use openpdnr::plugin::types::{BorderMode, PixelFormat};
 struct InvertColors;
 
 impl Guest for InvertColors {
-    fn describe_ui() -> Vec<u8> {
-        Vec::new()
-    }
-
     fn validate_params(
         _: OperationContext,
         params: Vec<ParamEntry>,
@@ -28,6 +24,8 @@ impl Guest for InvertColors {
             halo: 0,
             border: BorderMode::Clamp,
             format: PixelFormat::Rgba8Unorm,
+            // Invert Colors is a per-pixel map: it has no GPU passes.
+            passes: Vec::new(),
         })
     }
 

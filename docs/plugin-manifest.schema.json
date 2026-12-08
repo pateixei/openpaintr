@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenPaintR plugin manifest (manifest.json), schema version 1, API 1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "name", "version", "api_version", "author", "license", "wasm", "entries"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9._-]+$", "maxLength": 128 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
+    "api_version": { "const": "1.0" },
+    "author": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "license": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "wasm": { "type": "string", "pattern": "^(?!/)(?!.*\\.\\.)[^\\\\:]+\\.wasm$" },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/entry" }
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "kind", "label", "order", "capabilities"],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z0-9-]+$", "maxLength": 64 },
+        "kind": { "enum": ["effect", "adjustment"] },
+        "label": { "$comment": "A translation key, never text.", "type": "string", "pattern": "^[a-z0-9._-]+$", "maxLength": 128 },
+        "category": { "type": "string", "pattern": "^[a-z0-9._-]+$", "maxLength": 64 },
+        "order": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "shortcut": { "$ref": "#/$defs/shortcut" },
+        "capabilities": { "$ref": "#/$defs/capabilities" },
+        "shaders": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/shader" }
+        }
+      },
+      "if": { "properties": { "kind": { "const": "effect" } }, "required": ["kind"] },
+      "then": { "required": ["category"] }
+    },
+    "shortcut": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": { "type": "string", "pattern": "^plugin\\.[a-z0-9._-]+$", "maxLength": 128 },
+        "paint_net": { "$ref": "#/$defs/bindings" },
+        "adobe": { "$ref": "#/$defs/bindings" }
+      }
+    },
+    "bindings": {
+      "type": "array",
+      "maxItems": 8,
+      "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["needs_reduction", "max_halo_px", "needs_seed", "supports_repeat", "gpu_wgsl"],
+      "properties": {
+        "needs_reduction": { "type": "boolean" },
+        "max_halo_px": { "type": "integer", "minimum": 0, "maximum": 1024 },
+        "needs_seed": { "type": "boolean" },
+        "supports_repeat": { "type": "boolean" },
+        "gpu_wgsl": { "type": "boolean" }
+      }
+    },
+    "shader": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "path", "entry"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "maxLength": 64 },
+        "path": { "type": "string", "pattern": "^(?!/)(?!.*\\.\\.)[^\\\\:]+\\.wgsl$" },
+        "entry": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "maxLength": 64 }
+      }
+    }
+  }
+}

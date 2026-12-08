@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use openpaintr_core::Pixel;
+use openpaintr_core::{CancelToken, Pixel};
 use openpaintr_engine::operations::{
     self as ops, DefaultShortcuts, DialogKind, Operation, OperationDescriptor, OperationId,
     OperationKind, OperationProvider, ParamBag, TileView, UiSchema,
@@ -80,6 +80,9 @@ impl WasmOperation {
                 shortcuts: DefaultShortcuts::default(),
                 dialog: DialogKind::None,
                 supports_repeat: true,
+                // Entries sort by `order`; the prototype lists its package after the
+                // native adjustments, which use smaller values.
+                order: 1000,
             },
             schema: UiSchema::default(),
             engine,
@@ -126,6 +129,8 @@ fn context(ctx: &ops::OperationContext) -> wit::OperationContext {
             .selection_bounds
             .map(|(min, max)| (min.0, min.1, max.0, max.1)),
         seed: ctx.seed,
+        dpi_x: ctx.dpi_x,
+        dpi_y: ctx.dpi_y,
     }
 }
 
@@ -145,6 +150,7 @@ impl Operation for WasmOperation {
         reduction: Option<&[u8]>,
         src: &TileView<'_>,
         out: &mut [Pixel],
+        _cancel: &CancelToken,
     ) -> io::Result<()> {
         let region = wit::TileRegion {
             out_x: src.origin.0,
