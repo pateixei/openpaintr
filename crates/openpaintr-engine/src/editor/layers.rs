@@ -2,7 +2,10 @@ use std::io;
 
 use openpaintr_core::{Document, LayerMeta, LayerProps, try_vec_with_capacity};
 
-use super::{Editor, blit_onto_blank, history::Edit};
+use super::{
+    Editor, blit_onto_blank,
+    history::{Edit, HistoryLabel},
+};
 use crate::geometry;
 
 impl Editor {
@@ -21,18 +24,25 @@ impl Editor {
         Ok(())
     }
 
-    pub fn record_layer_meta(&mut self, layer: usize, before: LayerMeta, label: &'static str) {
+    pub fn record_layer_meta(
+        &mut self,
+        layer: usize,
+        before: LayerMeta,
+        label: impl Into<HistoryLabel>,
+    ) {
         self.finish_stroke();
         let Some(after) = self.document.layer_meta(layer) else {
             return;
         };
         if before != after {
-            self.record(Edit::LayerMetadata {
+            self.record(
                 label,
-                layer,
-                before,
-                after,
-            });
+                Edit::LayerMetadata {
+                    layer,
+                    before,
+                    after,
+                },
+            );
         }
     }
 
@@ -55,12 +65,14 @@ impl Editor {
         let removed = self.document.remove_layer(index)?;
         self.selected = index.min(self.document.layer_count() - 1);
         self.mark_full_refresh();
-        self.record(Edit::LayerRemoved {
-            label: "delete-layer",
-            index,
-            data: Some(removed),
-            prev_selected,
-        });
+        self.record(
+            "delete-layer",
+            Edit::LayerRemoved {
+                index,
+                data: Some(removed),
+                prev_selected,
+            },
+        );
         Ok(())
     }
 
@@ -85,16 +97,24 @@ impl Editor {
         let (top, bottom_before) = self.document.merge_layer_down(index)?;
         self.selected = index - 1;
         self.mark_full_refresh();
-        self.record(Edit::LayerMergedDown {
-            top_index: index,
-            top: Some(top),
-            bottom_before: Some(bottom_before),
-            prev_selected,
-        });
+        self.record(
+            "merge-layer-down",
+            Edit::LayerMergedDown {
+                top_index: index,
+                top: Some(top),
+                bottom_before: Some(bottom_before),
+                prev_selected,
+            },
+        );
         Ok(())
     }
 
-    pub fn move_layer(&mut self, from: usize, to: usize, label: &'static str) -> io::Result<()> {
+    pub fn move_layer(
+        &mut self,
+        from: usize,
+        to: usize,
+        label: impl Into<HistoryLabel>,
+    ) -> io::Result<()> {
         if from == to {
             return Ok(());
         }
@@ -103,12 +123,14 @@ impl Editor {
         self.document.move_layer(from, to)?;
         self.selected = to;
         self.mark_full_refresh();
-        self.record(Edit::LayerMoved {
+        self.record(
             label,
-            from,
-            to,
-            prev_selected,
-        });
+            Edit::LayerMoved {
+                from,
+                to,
+                prev_selected,
+            },
+        );
         Ok(())
     }
 

@@ -5,6 +5,7 @@ mod stroke;
 #[cfg(test)]
 mod tests;
 
+pub use history::HistoryLabel;
 pub use stroke::StrokeSpec;
 
 use std::{

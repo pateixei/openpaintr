@@ -1,7 +1,8 @@
 //! The history panel, the icons of its entries, and stepping through history.
 
+use crate::editor::{Editor, HistoryLabel};
 use crate::i18n::text as tr;
-use crate::operations::{self, OperationKind};
+use crate::operations::OperationKind;
 use crate::panels::dock::{self, DockMode};
 use crate::selection::Shape;
 use crate::theme::Theme;
@@ -34,11 +35,16 @@ impl HistoryGlyph {
     }
 }
 
-/// The glyph of the history entry `label`: its tool or command when it has
-/// one, a sun for adjustments, a sparkle for effects, and a generic mark for
-/// the rest.
-pub(crate) fn history_glyph(label: &str, registry: &operations::Registry) -> HistoryGlyph {
+/// The glyph of a history entry: its operation kind when recorded, its tool or
+/// command when it has one, and a generic mark for the rest.
+pub(crate) fn history_glyph(entry: &HistoryLabel) -> HistoryGlyph {
     use HistoryGlyph::{Action, Tool as T};
+    match entry.kind {
+        Some(OperationKind::Adjustment) => return Action(ActionIcon::Sun),
+        Some(OperationKind::Effect) => return Action(ActionIcon::Sparkle),
+        None => {}
+    }
+    let label = entry.as_str();
     match label {
         "new-image" => Action(ActionIcon::NewDoc),
         "brush" | "stroke" => T(Tool::Brush),
@@ -71,16 +77,34 @@ pub(crate) fn history_glyph(label: &str, registry: &operations::Registry) -> His
         _ if label.starts_with("flip") || label.starts_with("rotate") => {
             Action(ActionIcon::LayerGeometry)
         }
-        _ => match registry
-            .entries()
-            .find(|entry| entry.descriptor().label_key == label)
-            .map(|entry| entry.descriptor().kind)
-        {
-            Some(OperationKind::Adjustment) => Action(ActionIcon::Sun),
-            Some(OperationKind::Effect) => Action(ActionIcon::Sparkle),
-            None => Action(ActionIcon::Generic),
-        },
+        _ => Action(ActionIcon::Generic),
     }
+}
+
+/// Rendered row data for a single history entry, independent of the live
+/// operation registry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HistoryRow {
+    pub(crate) state: usize,
+    pub(crate) glyph: HistoryGlyph,
+    pub(crate) text: String,
+}
+
+pub(crate) fn history_rows(editor: &Editor) -> Vec<HistoryRow> {
+    let mut entries = Vec::with_capacity(1 + editor.undo_len() + editor.redo_entries().len());
+    entries.push(HistoryLabel::new("new-image"));
+    entries.extend(editor.history_entries().cloned());
+    entries.extend(editor.redo_entries().rev().cloned());
+    entries
+        .iter()
+        .enumerate()
+        .map(|(state, entry)| HistoryRow {
+            state,
+            glyph: history_glyph(entry),
+            text: i18n::display(&format!("{state}. {}", i18n::logical_text(&entry.label)))
+                .into_owned(),
+        })
+        .collect()
 }
 
 impl App {
@@ -109,10 +133,7 @@ impl App {
         let undo_len = self.tab().editor.undo_len();
         let mut target_state: Option<usize> = None;
         let mut request = None;
-        let mut entries: Vec<String> = vec!["new-image".to_owned()];
-        entries.extend(self.tab().editor.history().map(str::to_owned));
-        entries.extend(self.tab().editor.redo_history().rev().map(str::to_owned));
-        let operations = self.operations.clone();
+        let rows = history_rows(&self.tab().editor);
 
         theme.glass_card(
             ui,
@@ -125,9 +146,9 @@ impl App {
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
-                        for (state, label) in entries.iter().enumerate() {
-                            let current = state == undo_len;
-                            let redo = state > undo_len;
+                        for row in &rows {
+                            let current = row.state == undo_len;
+                            let redo = row.state > undo_len;
                             let pill = theme.pill_frame(current, 8, egui::Margin::symmetric(6, 3));
                             let response = pill.show(ui, |ui| {
                                 ui.set_min_width(ui.available_width());
@@ -136,13 +157,7 @@ impl App {
                                         Vec2::splat(20.0),
                                         egui::Sense::hover(),
                                     );
-                                    history_glyph(label, &operations).paint(
-                                        ui.painter(),
-                                        glyph,
-                                        theme,
-                                        !redo,
-                                        current,
-                                    );
+                                    row.glyph.paint(ui.painter(), glyph, theme, !redo, current);
                                     let color = if current {
                                         theme.pill_active_fg()
                                     } else if redo {
@@ -150,14 +165,9 @@ impl App {
                                     } else {
                                         theme.text_primary()
                                     };
-                                    let text = i18n::display(&format!(
-                                        "{state}. {}",
-                                        i18n::logical_text(label)
-                                    ))
-                                    .into_owned();
                                     ui.add(
                                         egui::Label::new(
-                                            RichText::new(text).size(12.0).color(color),
+                                            RichText::new(&row.text).size(12.0).color(color),
                                         )
                                         .selectable(false),
                                     );
@@ -169,7 +179,7 @@ impl App {
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .clicked()
                             {
-                                target_state = Some(state);
+                                target_state = Some(row.state);
                             }
                         }
                     });
@@ -192,36 +202,124 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use std::{io, sync::Arc};
+
+    use openpaintr_core::{CancelToken, Document, Pixel};
+
     use super::*;
+    use crate::operations::{
+        DefaultShortcuts, DialogKind, Operation, OperationContext, OperationDescriptor,
+        OperationId, OperationProvider, Origin, ParamBag, Registry, TileView, UiSchema,
+        apply_to_editor,
+    };
 
     #[test]
     fn history_entries_get_the_icons_of_their_tools_and_kinds() {
-        let registry = operations::Registry::builtin();
         assert_eq!(
-            history_glyph("new-image", &registry),
+            history_glyph(&HistoryLabel::new("new-image")),
             HistoryGlyph::Action(ActionIcon::NewDoc)
         );
         assert_eq!(
-            history_glyph("brush", &registry),
+            history_glyph(&HistoryLabel::new("brush")),
             HistoryGlyph::Tool(Tool::Brush)
         );
         assert_eq!(
-            history_glyph("crop-selection", &registry),
+            history_glyph(&HistoryLabel::new("crop-selection")),
             HistoryGlyph::Action(ActionIcon::Crop)
         );
-        let exposure = registry
-            .entries()
-            .find(|entry| entry.descriptor().id.as_str() == "openpaintr.exposure")
-            .unwrap()
-            .descriptor()
-            .label_key;
         assert_eq!(
-            history_glyph(exposure, &registry),
+            history_glyph(&HistoryLabel::operation(
+                "exposure",
+                OperationKind::Adjustment
+            )),
             HistoryGlyph::Action(ActionIcon::Sun)
         );
         assert_eq!(
-            history_glyph("something-new", &registry),
+            history_glyph(&HistoryLabel::operation("brush", OperationKind::Effect)),
+            HistoryGlyph::Action(ActionIcon::Sparkle)
+        );
+        assert_eq!(
+            history_glyph(&HistoryLabel::new("something-new")),
             HistoryGlyph::Action(ActionIcon::Generic)
         );
+    }
+
+    #[test]
+    fn history_rows_keep_label_and_icon_after_registry_rebuild() -> io::Result<()> {
+        struct EphemeralEffect(OperationDescriptor, UiSchema);
+
+        impl Operation for EphemeralEffect {
+            fn descriptor(&self) -> &OperationDescriptor {
+                &self.0
+            }
+
+            fn schema(&self) -> &UiSchema {
+                &self.1
+            }
+
+            fn render_tile(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: Option<&[u8]>,
+                _: &TileView<'_>,
+                out: &mut [Pixel],
+                _: &CancelToken,
+            ) -> io::Result<()> {
+                out.fill(Pixel([9, 8, 7, 255]));
+                Ok(())
+            }
+        }
+
+        struct EphemeralProvider;
+
+        impl OperationProvider for EphemeralProvider {
+            fn entries(&self) -> Vec<Arc<dyn Operation>> {
+                vec![Arc::new(EphemeralEffect(
+                    OperationDescriptor {
+                        id: OperationId::new("org.example.ephemeral"),
+                        label_key: "test-ephemeral",
+                        kind: OperationKind::Effect,
+                        category_key: Some("test-category".into()),
+                        shortcut_action: None,
+                        shortcuts: DefaultShortcuts::default(),
+                        dialog: DialogKind::None,
+                        supports_repeat: true,
+                        order: 0,
+                    },
+                    UiSchema::default(),
+                ))]
+            }
+        }
+
+        let (registry_a, rejected_a) =
+            Registry::from_providers(&[(&EphemeralProvider, Origin::External)]);
+        assert!(rejected_a.is_empty());
+
+        let mut editor = Editor::new(Document::new(4, 4)?);
+        let op = registry_a
+            .get("org.example.ephemeral")
+            .expect("ephemeral entry present")
+            .clone();
+        apply_to_editor(
+            &mut editor,
+            op.as_ref(),
+            (Pixel::default(), Pixel::default(), 0),
+            &ParamBag::new(),
+            &CancelToken::default(),
+        )?;
+
+        let before = history_rows(&editor);
+        assert_eq!(before.len(), 2);
+        assert_eq!(before[1].glyph, HistoryGlyph::Action(ActionIcon::Sparkle));
+        assert_eq!(before[1].text, "1. test-ephemeral");
+
+        let (registry_b, rejected_b) = Registry::from_providers(&[]);
+        assert!(rejected_b.is_empty());
+        drop(registry_a);
+        assert!(registry_b.get("org.example.ephemeral").is_none());
+
+        assert_eq!(history_rows(&editor), before);
+        Ok(())
     }
 }

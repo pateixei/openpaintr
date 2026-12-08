@@ -352,7 +352,8 @@ pub fn apply_to_editor(
         editor.selection.as_ref(),
         cancel,
     )?;
-    let changed = editor.commit_layer_preview(after, descriptor.label_key)?;
+    let label = crate::editor::HistoryLabel::operation(descriptor.label_key, descriptor.kind);
+    let changed = editor.commit_layer_preview(after, label)?;
     Ok(
         (changed && descriptor.supports_repeat).then(|| LastOperation {
             id: descriptor.id.clone(),

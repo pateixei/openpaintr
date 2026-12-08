@@ -8,7 +8,7 @@
 
 use crate::glass::{self, Backdrop, Silhouette};
 use crate::i18n::text as tr;
-use crate::panels::history::history_glyph;
+use crate::panels::history::history_rows;
 use crate::theme::Theme;
 use crate::tool_icons::{self, ActionIcon};
 use crate::widgets::paint_thumbnail;
@@ -476,9 +476,7 @@ impl App {
         let theme = self.settings.theme;
         let editor = &self.tab().editor;
         let undo_len = editor.undo_len();
-        let mut entries: Vec<String> = vec!["new-image".to_owned()];
-        entries.extend(editor.history().map(str::to_owned));
-        entries.extend(editor.redo_history().rev().map(str::to_owned));
+        let rows = history_rows(editor);
         let mut target = None;
         egui::ScrollArea::vertical()
             .id_salt("dock_minimal_history")
@@ -486,11 +484,11 @@ impl App {
             .stick_to_bottom(true)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
-                for (state, label) in entries.iter().enumerate() {
+                for row in &rows {
                     let (cell, response) =
                         ui.allocate_exact_size(vec2(ui.available_width(), CELL), Sense::click());
                     let spot = Rect::from_center_size(cell.center(), Vec2::splat(CELL - 6.0));
-                    let current = state == undo_len;
+                    let current = row.state == undo_len;
                     if current {
                         ui.painter()
                             .rect_filled(spot, 9.0, theme.pill_active_fill());
@@ -498,26 +496,18 @@ impl App {
                         ui.painter().rect_filled(spot, 9.0, theme.hover_fill());
                     }
                     let glyph = Rect::from_center_size(cell.center(), Vec2::splat(22.0));
-                    let redo = state > undo_len;
-                    history_glyph(label, &self.operations).paint(
-                        ui.painter(),
-                        glyph,
-                        theme,
-                        !redo,
-                        current,
-                    );
-                    let text = i18n::display(&format!("{state}. {}", i18n::logical_text(label)))
-                        .into_owned();
+                    let redo = row.state > undo_len;
+                    row.glyph.paint(ui.painter(), glyph, theme, !redo, current);
                     response.widget_info(|| {
                         egui::WidgetInfo::selected(
                             egui::WidgetType::SelectableLabel,
                             true,
                             current,
-                            &text,
+                            &row.text,
                         )
                     });
-                    if response.on_hover_text(text).clicked() {
-                        target = Some(state);
+                    if response.on_hover_text(&row.text).clicked() {
+                        target = Some(row.state);
                     }
                 }
             });

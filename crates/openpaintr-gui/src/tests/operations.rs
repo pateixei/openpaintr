@@ -918,3 +918,122 @@ fn angle_and_center_offset_controls_render_and_update_independently() {
         "dragging Y changed Y within bounds: {y_after_y_drag}"
     );
 }
+
+#[test]
+fn history_panel_keeps_entry_label_and_icon_after_registry_swap() {
+    let mut driver = TestDriver::new(gray_document());
+    assert!(
+        driver
+            .app
+            .rebuild_operations(&[(&TestProvider, Origin::External)])
+            .is_empty()
+    );
+    driver.step();
+
+    let ctx = driver.ctx.clone();
+    driver
+        .app
+        .run_operation(&ctx, &OperationId::new("org.example.tint"));
+    wait_for_preview(&mut driver);
+    click_text(&mut driver, tr("ok"));
+    driver.step();
+
+    driver.app.dock.show(DockMode::History);
+    let output_before = driver.step();
+    let rows_before = crate::panels::history::history_rows(&driver.app.tab().editor);
+    assert_eq!(rows_before.len(), 2);
+    assert_eq!(
+        rows_before[1].glyph,
+        crate::panels::history::HistoryGlyph::Action(crate::tool_icons::ActionIcon::Sparkle)
+    );
+    assert!(!text_rects(&output_before, "1. test-tint").is_empty());
+
+    assert!(driver.app.rebuild_operations(&[]).is_empty());
+    let output_after = driver.step();
+    assert!(driver.app.operations.get("org.example.tint").is_none());
+    assert_eq!(
+        crate::panels::history::history_rows(&driver.app.tab().editor),
+        rows_before
+    );
+    assert!(!text_rects(&output_after, "1. test-tint").is_empty());
+}
+
+#[test]
+fn registry_swap_happens_between_frames_and_keeps_open_dialog_working() {
+    let mut driver = TestDriver::new(gray_document());
+    assert!(
+        driver
+            .app
+            .rebuild_operations(&[(&TestProvider, Origin::External)])
+            .is_empty()
+    );
+    driver.step();
+
+    driver.app.tab_mut().editor.add_layer().expect("layer");
+    driver.app.tab_mut().editor.selected = 0;
+
+    click_text(&mut driver, tr("effects"));
+    let effects_before = driver.step();
+    assert!(!text_rects(&effects_before, "test-category").is_empty());
+    driver.press_key(egui::Key::Escape);
+    driver.step();
+
+    let ctx = driver.ctx.clone();
+    driver
+        .app
+        .run_operation(&ctx, &OperationId::new("org.example.tint"));
+    wait_for_preview(&mut driver);
+
+    assert!(driver.app.rebuild_operations(&[]).is_empty());
+    assert!(
+        driver.app.operations.get("org.example.tint").is_some(),
+        "registry swap must wait until the start of the next frame"
+    );
+
+    driver.step();
+    assert!(
+        driver.app.operations.get("org.example.tint").is_none(),
+        "next frame swaps in the rebuilt registry"
+    );
+    assert_eq!(driver.app.tab().editor.document.layer_count(), 2);
+    assert_eq!(
+        driver.app.tab().editor.history().collect::<Vec<_>>(),
+        ["add-layer"]
+    );
+
+    let Some(ActiveSession::Operation(session)) = &mut driver.app.tab_mut().session else {
+        panic!("open dialog session must survive the registry swap");
+    };
+    session.params.set("amount", ParamValue::Float(1.0));
+    session.start_render(&ctx);
+    wait_for_preview(&mut driver);
+    let Some(ActiveSession::Operation(session)) = &driver.app.tab().session else {
+        panic!("no operation session");
+    };
+    assert_eq!(
+        session.region((64, 48), ((0, 0), (0, 0))).unwrap(),
+        [Pixel([255, 80, 120, 255])]
+    );
+
+    click_text(&mut driver, tr("ok"));
+    driver.step();
+    assert!(driver.app.tab().session.is_none());
+    assert_eq!(first_pixel(&driver), Pixel([255, 80, 120, 255]));
+    assert_eq!(
+        driver
+            .app
+            .tab()
+            .editor
+            .history_entries()
+            .cloned()
+            .collect::<Vec<_>>(),
+        [
+            crate::editor::HistoryLabel::new("add-layer"),
+            crate::editor::HistoryLabel::operation("test-tint", OperationKind::Effect),
+        ]
+    );
+
+    click_text(&mut driver, tr("effects"));
+    let effects_after = driver.step();
+    assert!(text_rects(&effects_after, "test-category").is_empty());
+}
