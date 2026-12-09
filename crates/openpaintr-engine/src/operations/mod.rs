@@ -12,7 +12,8 @@ pub mod schema;
 pub mod session;
 
 pub use host::{
-    BorderMode, LastOperation, OperationContext, Prepared, RenderPlan, TILE, TileView, apply,
+    BorderMode, LastOperation, MAX_CARRY_BYTES, MAX_SOURCE_PX, MAX_SOURCE_RECTS, OperationContext,
+    Prepared, RenderPlan, Schedule, SourceBlock, SourceRect, TILE, TileView, apply,
     apply_to_document, apply_to_editor, prepare,
 };
 pub use registry::{

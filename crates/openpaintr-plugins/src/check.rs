@@ -16,9 +16,11 @@ use crate::{
 pub const REQUIRED_EXPORTS: &[&str] = &[
     "validate-params",
     "plan-render",
+    "source-regions",
     "reduce-tile",
     "finish-reduction",
     "render-tile",
+    "render-strip",
 ];
 
 /// One problem, and the file in the package it is about.

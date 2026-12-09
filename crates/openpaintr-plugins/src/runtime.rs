@@ -17,11 +17,15 @@ use wasmtime::{
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::imports::{ALLOWED_IMPORTS, component_imports};
-use crate::messages::{compile_error, import_error, run_error};
+use crate::messages::{compile_error, earlier_contract_error, import_error, run_error};
 
-wasmtime::component::bindgen!({ path: "wit", world: "operation-plugin" });
+#[allow(clippy::too_many_arguments)]
+mod bindings {
+    wasmtime::component::bindgen!({ path: "wit", world: "operation-plugin" });
+}
 
-pub(crate) use openpdnr::plugin::types as wit;
+use bindings::OperationPlugin;
+pub(crate) use bindings::openpdnr::plugin::types as wit;
 
 /// The engine settings every component is compiled with (decision D9).
 fn engine_config() -> Config {
@@ -200,6 +204,15 @@ impl PackageRuntime {
 
     pub fn instantiate(&self, entry_id: &str) -> io::Result<Instance> {
         let component = self.component(entry_id)?;
+        let has_export = |expected: &str| {
+            component
+                .component_type()
+                .exports(&self.engine)
+                .any(|(name, _)| name == expected)
+        };
+        if !has_export("render-strip") || !has_export("source-regions") {
+            return Err(earlier_contract_error(&self.id));
+        }
         let state = State {
             wasi: WasiCtx::builder().build(),
             table: ResourceTable::new(),

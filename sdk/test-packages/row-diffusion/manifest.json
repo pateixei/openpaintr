@@ -1,0 +1,27 @@
+{
+  "schema_version": 2,
+  "id": "org.example.row-diffusion",
+  "name": "Row Diffusion",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "row-diffusion",
+      "kind": "effect",
+      "label": "menu.row_diffusion",
+      "category": "stylize",
+      "order": 40,
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 0,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

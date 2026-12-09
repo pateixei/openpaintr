@@ -71,3 +71,24 @@ fn a_directory_with_a_broken_interface_is_not_packed() {
             .any(|problem| problem.location == "ui.json")
     );
 }
+
+#[test]
+fn far_mirror_and_row_diffusion_check_and_pack_cleanly() {
+    for (name, expected_file) in [
+        ("far-mirror", "org.example.far-mirror-1.0.0.openpdnr-plugin"),
+        (
+            "row-diffusion",
+            "org.example.row-diffusion-1.0.0.openpdnr-plugin",
+        ),
+    ] {
+        let (_dir, root) = common::sdk_directory(name);
+        assert_eq!(check_directory(&root), Vec::new(), "{name} check_directory");
+        let packed = pack_directory(&root).expect("packs");
+        assert_eq!(packed.file_name, expected_file);
+
+        let out = tempfile::tempdir().expect("tempdir");
+        let path = out.path().join(&packed.file_name);
+        std::fs::write(&path, &packed.bytes).expect("write archive");
+        assert_eq!(check_file(&path), Vec::new(), "{name} check_file");
+    }
+}

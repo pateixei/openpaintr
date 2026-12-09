@@ -716,5 +716,8 @@
   "category-render": "Render",
   "category-stylize": "Estilizar",
   "plugin-load-error": "No se cargó el complemento {0}: {1}",
-  "plugin-entry-rejected": "No se añadió la entrada del complemento {0}: {1}"
+  "plugin-entry-rejected": "No se añadió la entrada del complemento {0}: {1}",
+  "operation-carry-too-large": "La operación pasó más datos entre franjas de lo permitido",
+  "operation-source-too-large": "La operación pidió leer más de la imagen de lo que permite una llamada",
+  "plugin-error-earlier-contract": "El plugin {0} se compiló para un borrador anterior del contrato de plugins; vuelva a compilarlo con el SDK actual"
 }

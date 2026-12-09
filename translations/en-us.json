@@ -716,5 +716,8 @@
   "category-render": "Render",
   "category-stylize": "Stylize",
   "plugin-load-error": "Plugin {0} was not loaded: {1}",
-  "plugin-entry-rejected": "Plugin entry {0} was not added: {1}"
+  "plugin-entry-rejected": "Plugin entry {0} was not added: {1}",
+  "operation-carry-too-large": "The operation passed more data between strips than allowed",
+  "operation-source-too-large": "The operation asked to read more of the image than one call may read",
+  "plugin-error-earlier-contract": "Plugin {0} was built for an earlier draft of the plugin contract; rebuild it with the current SDK"
 }

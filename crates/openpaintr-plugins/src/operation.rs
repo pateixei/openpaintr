@@ -13,8 +13,8 @@ use std::{
 use openpaintr_core::{CancelToken, Pixel};
 use openpaintr_engine::operations::{
     self as ops, BorderMode, DefaultShortcuts, Operation, OperationContext, OperationDescriptor,
-    OperationId, OperationKind, ParamBag, ParamValue, Reduction, RenderPlan, Text, TileView,
-    UiSchema,
+    OperationId, OperationKind, ParamBag, ParamValue, Reduction, RenderPlan, Schedule, SourceBlock,
+    SourceRect, Text, TileView, UiSchema,
 };
 
 use crate::{
@@ -30,6 +30,7 @@ pub struct WasmOperation {
     schema: UiSchema,
     max_halo_px: u32,
     needs_reduction: bool,
+    source_regions: bool,
     runtime: Arc<PackageRuntime>,
     pool: Mutex<Vec<Instance>>,
 }
@@ -74,6 +75,7 @@ impl WasmOperation {
             schema: interface.schema,
             max_halo_px: entry.capabilities.max_halo_px,
             needs_reduction: entry.capabilities.needs_reduction,
+            source_regions: entry.capabilities.source_regions,
             runtime,
             pool: Mutex::new(Vec::new()),
         }
@@ -198,6 +200,23 @@ fn params_from_wit(entry_id: &str, entries: Vec<wit::ParamEntry>) -> io::Result<
     Ok(bag)
 }
 
+fn sources_to_wit(sources: &[SourceBlock]) -> io::Result<Vec<wit::SourceBlock>> {
+    sources
+        .iter()
+        .map(|block| {
+            Ok(wit::SourceBlock {
+                rect: wit::SourceRect {
+                    x: block.rect.x,
+                    y: block.rect.y,
+                    w: block.rect.w,
+                    h: block.rect.h,
+                },
+                pixels: Pixel::to_rgba_bytes(&block.pixels)?,
+            })
+        })
+        .collect()
+}
+
 impl Operation for WasmOperation {
     fn descriptor(&self) -> &OperationDescriptor {
         &self.descriptor
@@ -256,10 +275,17 @@ impl Operation for WasmOperation {
                 plan.halo, self.max_halo_px
             )));
         }
+        let schedule = match plan.schedule {
+            wit::Schedule::ParallelTiles => Schedule::ParallelTiles,
+            wit::Schedule::OrderedStrips => Schedule::OrderedStrips,
+        };
         if !plan.passes.is_empty() {
-            return Err(capability_error(
-                "GPU passes are not supported in this slice",
-            ));
+            let reason = if schedule == Schedule::OrderedStrips {
+                "GPU passes are not supported with ordered strips"
+            } else {
+                "GPU passes are not supported in this slice"
+            };
+            return Err(capability_error(reason));
         }
         let border = match plan.border {
             wit::BorderMode::Clamp => BorderMode::Clamp,
@@ -270,7 +296,48 @@ impl Operation for WasmOperation {
         Ok(RenderPlan {
             halo: plan.halo,
             border,
+            schedule,
         })
+    }
+
+    fn source_regions(
+        &self,
+        ctx: &OperationContext,
+        params: &ParamBag,
+        origin: (u32, u32),
+        size: (u32, u32),
+        halo: u32,
+        cancel: &CancelToken,
+    ) -> io::Result<Vec<SourceRect>> {
+        if !self.source_regions {
+            return Ok(Vec::new());
+        }
+        cancel.check()?;
+        let wit_ctx = context(ctx);
+        let wit_params = params_to_wit(params);
+        let region = wit::TileRegion {
+            out_x: origin.0,
+            out_y: origin.1,
+            out_w: size.0,
+            out_h: size.1,
+            halo,
+        };
+        let rects = self.with_instance(cancel, |instance| {
+            instance
+                .plugin
+                .call_source_regions(&mut instance.store, &wit_ctx, &wit_params, region)
+                .map_err(|err| run_error(self.id_str(), err.to_string()))?
+                .map_err(|msg| run_error(self.id_str(), msg))
+        })?;
+        Ok(rects
+            .into_iter()
+            .map(|rect| SourceRect {
+                x: rect.x,
+                y: rect.y,
+                w: rect.w,
+                h: rect.h,
+            })
+            .collect())
     }
 
     fn render_tile(
@@ -293,6 +360,7 @@ impl Operation for WasmOperation {
         let wit_ctx = context(ctx);
         let wit_params = params_to_wit(params);
         let bytes = Pixel::to_rgba_bytes(src.pixels)?;
+        let wit_sources = sources_to_wit(src.sources)?;
         let result = self.with_instance(cancel, |instance| {
             instance
                 .plugin
@@ -302,6 +370,7 @@ impl Operation for WasmOperation {
                     &wit_params,
                     region,
                     &bytes,
+                    &wit_sources,
                     reduction,
                 )
                 .map_err(|err| run_error(self.id_str(), err.to_string()))?
@@ -319,6 +388,58 @@ impl Operation for WasmOperation {
         }
         out.copy_from_slice(&Pixel::from_rgba_vec(result)?);
         Ok(())
+    }
+
+    fn render_strip(
+        &self,
+        ctx: &OperationContext,
+        params: &ParamBag,
+        reduction: Option<&[u8]>,
+        src: &TileView<'_>,
+        carry: Option<&[u8]>,
+        out: &mut [Pixel],
+        cancel: &CancelToken,
+    ) -> io::Result<Vec<u8>> {
+        cancel.check()?;
+        let region = wit::TileRegion {
+            out_x: src.origin.0,
+            out_y: src.origin.1,
+            out_w: src.size.0,
+            out_h: src.size.1,
+            halo: src.halo,
+        };
+        let wit_ctx = context(ctx);
+        let wit_params = params_to_wit(params);
+        let bytes = Pixel::to_rgba_bytes(src.pixels)?;
+        let wit_sources = sources_to_wit(src.sources)?;
+        let strip = self.with_instance(cancel, |instance| {
+            instance
+                .plugin
+                .call_render_strip(
+                    &mut instance.store,
+                    &wit_ctx,
+                    &wit_params,
+                    region,
+                    &bytes,
+                    &wit_sources,
+                    reduction,
+                    carry,
+                )
+                .map_err(|err| run_error(self.id_str(), err.to_string()))?
+                .map_err(|msg| run_error(self.id_str(), msg))
+        })?;
+        if strip.pixels.len() != out.len() * 4 {
+            return Err(run_error(
+                self.id_str(),
+                format!(
+                    "returned {} bytes for {} output pixels",
+                    strip.pixels.len(),
+                    out.len()
+                ),
+            ));
+        }
+        out.copy_from_slice(&Pixel::from_rgba_vec(strip.pixels)?);
+        Ok(strip.carry)
     }
 }
 

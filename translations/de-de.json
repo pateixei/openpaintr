@@ -716,5 +716,8 @@
   "category-render": "Rendern",
   "category-stylize": "Stilisieren",
   "plugin-load-error": "Plugin {0} wurde nicht geladen: {1}",
-  "plugin-entry-rejected": "Plugin-Eintrag {0} wurde nicht hinzugefügt: {1}"
+  "plugin-entry-rejected": "Plugin-Eintrag {0} wurde nicht hinzugefügt: {1}",
+  "operation-carry-too-large": "Die Operation hat mehr Daten zwischen Streifen weitergegeben als erlaubt",
+  "operation-source-too-large": "Die Operation hat mehr vom Bild zum Lesen angefordert, als ein Aufruf lesen darf",
+  "plugin-error-earlier-contract": "Das Plugin {0} wurde für einen früheren Entwurf des Plugin-Vertrags erstellt; erstellen Sie es mit dem aktuellen SDK neu"
 }

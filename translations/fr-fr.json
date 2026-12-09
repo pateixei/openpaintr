@@ -716,5 +716,8 @@
   "category-render": "Rendu",
   "category-stylize": "Stylisation",
   "plugin-load-error": "Le module {0} n’a pas été chargé : {1}",
-  "plugin-entry-rejected": "L’entrée de module {0} n’a pas été ajoutée : {1}"
+  "plugin-entry-rejected": "L’entrée de module {0} n’a pas été ajoutée : {1}",
+  "operation-carry-too-large": "L’opération a transmis plus de données entre bandes que permis",
+  "operation-source-too-large": "L’opération a demandé à lire plus de l’image qu’un appel n’y est autorisé",
+  "plugin-error-earlier-contract": "Le plugin {0} a été compilé pour une version préliminaire du contrat de plugin ; recompilez-le avec le SDK actuel"
 }

@@ -1,6 +1,9 @@
 //! Tile coordinates: input reads may reach the halo; output writes stay inside the tile.
 
-use openpdnr_plugin_sdk::{TileMut, TileView, wit::TileRegion};
+use openpdnr_plugin_sdk::{
+    TileMut, TileView,
+    wit::{SourceBlock, SourceRect, TileRegion},
+};
 
 fn region(out_x: u32, out_y: u32, out_w: u32, out_h: u32, halo: u32) -> TileRegion {
     TileRegion {
@@ -62,4 +65,58 @@ fn writes_land_at_their_output_coordinates() {
 fn a_write_outside_the_tile_panics() {
     let mut out = TileMut::new(0, 0, 3, 2);
     out.set_rgba8(3, 0, [0, 0, 0, 0]);
+}
+
+#[test]
+fn source_lookup_uses_document_coordinates_and_first_matching_block() {
+    let pixels = input();
+    let block_a = SourceBlock {
+        rect: SourceRect {
+            x: -2,
+            y: 10,
+            w: 3,
+            h: 2,
+        },
+        pixels: vec![
+            1, 0, 0, 255, 2, 0, 0, 255, 3, 0, 0, 255, // row 10: x = -2, -1, 0
+            4, 0, 0, 255, 5, 0, 0, 255, 6, 0, 0, 255, // row 11: x = -2, -1, 0
+        ],
+    };
+    let block_b = SourceBlock {
+        rect: SourceRect {
+            x: 0,
+            y: 11,
+            w: 2,
+            h: 1,
+        },
+        pixels: vec![99, 0, 0, 255, 100, 0, 0, 255],
+    };
+    let blocks = [block_a, block_b];
+    let tile = TileView::from_wit_with_sources(region(0, 0, 3, 2, 1), &pixels, &blocks)
+        .expect("valid tile with sources");
+
+    assert_eq!(tile.source(-2, 10), Some([1, 0, 0, 255]));
+    assert_eq!(tile.source(-1, 11), Some([5, 0, 0, 255]));
+    // Overlapping coordinate (0, 11) comes from the first block.
+    assert_eq!(tile.source(0, 11), Some([6, 0, 0, 255]));
+    assert_eq!(tile.source(1, 11), Some([100, 0, 0, 255]));
+    assert_eq!(tile.source(2, 11), None);
+    assert_eq!(tile.source(-3, 10), None);
+}
+
+#[test]
+fn source_block_of_the_wrong_size_is_refused() {
+    let pixels = input();
+    let bad = [SourceBlock {
+        rect: SourceRect {
+            x: 0,
+            y: 0,
+            w: 2,
+            h: 2,
+        },
+        pixels: vec![0u8; 12],
+    }];
+    let err = TileView::from_wit_with_sources(region(0, 0, 3, 2, 1), &pixels, &bad)
+        .expect_err("wrong block size");
+    assert!(err.contains("expected 16 source block bytes"), "{err}");
 }

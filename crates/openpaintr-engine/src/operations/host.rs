@@ -19,7 +19,8 @@ use super::{
 use crate::{
     editor::Editor,
     engine_messages::{
-        INVALID_OPERATION, INVALID_PREVIEW_SIZE, MISSING_ACTIVE_LAYER, failed, invalid_input,
+        CARRY_TOO_LARGE, INVALID_OPERATION, INVALID_PREVIEW_SIZE, MISSING_ACTIVE_LAYER,
+        SOURCE_TOO_LARGE, failed, invalid_input,
     },
     selection::{Bounds, Point, Selection},
 };
@@ -31,6 +32,15 @@ pub const TILE: u32 = 256;
 /// The widest halo an operation may ask for, so that a tile's input stays
 /// bounded whatever the provider says.
 pub const MAX_HALO: u32 = 1024;
+
+/// Maximum pixels across all declared source regions of one tile or strip call.
+pub const MAX_SOURCE_PX: u64 = 4_194_304;
+
+/// Maximum number of declared source rectangles per tile or strip call.
+pub const MAX_SOURCE_RECTS: usize = 4096;
+
+/// Maximum carry bytes passed from one ordered strip to the next.
+pub const MAX_CARRY_BYTES: usize = 64 * 1024 * 1024;
 
 /// What an operation knows of the document.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,14 +94,39 @@ pub enum BorderMode {
     Transparent,
 }
 
+/// How tiles or strips are scheduled across the output area.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Schedule {
+    #[default]
+    ParallelTiles,
+    OrderedStrips,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RenderPlan {
     /// Pixels read beyond each side of a tile.
     pub halo: u32,
     pub border: BorderMode,
+    pub schedule: Schedule,
 }
 
-/// The source pixels of one tile: its output area and a halo around it.
+/// A rectangle in document coordinates declared by an operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// Source pixels for one declared [`SourceRect`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceBlock {
+    pub rect: SourceRect,
+    pub pixels: Vec<Pixel>,
+}
+
+/// The source pixels of one tile: its output area, its halo, and any declared source blocks.
 pub struct TileView<'a> {
     /// Top-left canvas pixel of the output area.
     pub origin: Point,
@@ -100,6 +135,8 @@ pub struct TileView<'a> {
     pub halo: u32,
     /// `(size.0 + 2 * halo) × (size.1 + 2 * halo)` pixels, row by row.
     pub pixels: &'a [Pixel],
+    /// Declared source blocks outside the halo, in declaration order.
+    pub sources: &'a [SourceBlock],
 }
 
 impl TileView<'_> {
@@ -182,6 +219,7 @@ pub fn prepare<'a>(
                     size,
                     halo: plan.halo,
                     pixels: &input,
+                    sources: &[],
                 };
                 coverage.clear();
                 if let Some(selection) = selection {
@@ -223,6 +261,14 @@ impl Prepared<'_> {
         let Some(area) = self.ctx.area().and_then(|own| intersect(area, own)) else {
             return Ok(());
         };
+        if self.plan.schedule == Schedule::OrderedStrips {
+            // Each strip depends on every strip above it, so strips always
+            // cover the operation's whole area, whatever part was asked for.
+            let Some(own) = self.ctx.area() else {
+                return Ok(());
+            };
+            return self.render_strips(source, selection, own, out, cancel);
+        }
         let width = self.ctx.size.0 as usize;
         let abort = AtomicBool::new(false);
         let failure = Mutex::new(None);
@@ -268,6 +314,103 @@ impl Prepared<'_> {
         }
     }
 
+    fn render_strips(
+        &self,
+        source: &[Pixel],
+        selection: Option<&Selection>,
+        area: Bounds,
+        out: &mut [Pixel],
+        cancel: &CancelToken,
+    ) -> io::Result<()> {
+        let width = self.ctx.size.0 as usize;
+        let mut input = Vec::new();
+        let mut result = Vec::new();
+        let mut carry: Option<Vec<u8>> = None;
+        // Strips of `TILE` rows from the top of the area, so that the result
+        // does not depend on where the area sits on the canvas grid.
+        for y0 in (area.0.1..=area.1.1).step_by(TILE as usize) {
+            cancel.check()?;
+            let y1 = area.1.1.min(y0 + TILE - 1);
+            let origin = (area.0.0, y0);
+            let size = (area.1.0 - area.0.0 + 1, y1 - y0 + 1);
+            read_tile(source, self.ctx.size, origin, size, self.plan, &mut input)?;
+            let sources = match self.read_source_regions(source, origin, size, cancel)? {
+                Regions::Ready(sources) => sources,
+                Regions::OverBudget => return Err(invalid_input(SOURCE_TOO_LARGE)),
+            };
+            let view = TileView {
+                origin,
+                size,
+                halo: self.plan.halo,
+                pixels: &input,
+                sources: &sources,
+            };
+            let out_len = size.0 as usize * size.1 as usize;
+            result.clear();
+            result
+                .try_reserve(out_len)
+                .map_err(|_| openpaintr_core::out_of_memory())?;
+            result.resize(out_len, Pixel::default());
+            let next_carry = self.operation.render_strip(
+                &self.ctx,
+                &self.params,
+                self.reduction.as_deref(),
+                &view,
+                carry.as_deref(),
+                &mut result,
+                cancel,
+            )?;
+            if next_carry.len() > MAX_CARRY_BYTES {
+                return Err(invalid_input(CARRY_TOO_LARGE));
+            }
+            carry = Some(next_carry);
+            composite_tile(source, width, selection, origin, size, &result, out, 0);
+        }
+        Ok(())
+    }
+
+    fn read_source_regions(
+        &self,
+        source: &[Pixel],
+        origin: Point,
+        size: Point,
+        cancel: &CancelToken,
+    ) -> io::Result<Regions> {
+        let rects = self.operation.source_regions(
+            &self.ctx,
+            &self.params,
+            origin,
+            size,
+            self.plan.halo,
+            cancel,
+        )?;
+        if rects.is_empty() {
+            return Ok(Regions::Ready(Vec::new()));
+        }
+        if !within_source_budget(&rects) {
+            return Ok(Regions::OverBudget);
+        }
+        let mut blocks = Vec::new();
+        blocks
+            .try_reserve(rects.len())
+            .map_err(|_| openpaintr_core::out_of_memory())?;
+        for rect in rects {
+            let mut pixels = Vec::new();
+            read_rect(
+                source,
+                self.ctx.size,
+                i64::from(rect.x),
+                i64::from(rect.y),
+                i64::from(rect.w),
+                i64::from(rect.h),
+                self.plan.border,
+                &mut pixels,
+            )?;
+            blocks.push(SourceBlock { rect, pixels });
+        }
+        Ok(Regions::Ready(blocks))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn render_tile(
         &self,
@@ -281,15 +424,48 @@ impl Prepared<'_> {
         top: u32,
         cancel: &CancelToken,
     ) -> io::Result<()> {
+        let sources = match self.read_source_regions(source, origin, size, cancel)? {
+            Regions::Ready(sources) => sources,
+            Regions::OverBudget => {
+                if size.0 <= 1 && size.1 <= 1 {
+                    return Err(invalid_input(SOURCE_TOO_LARGE));
+                }
+                let left_w = size.0 / 2;
+                let right_w = size.0 - left_w;
+                let top_h = size.1 / 2;
+                let bottom_h = size.1 - top_h;
+                let quarters = [
+                    (origin, (left_w, top_h)),
+                    ((origin.0 + left_w, origin.1), (right_w, top_h)),
+                    ((origin.0, origin.1 + top_h), (left_w, bottom_h)),
+                    ((origin.0 + left_w, origin.1 + top_h), (right_w, bottom_h)),
+                ];
+                for (sub_origin, sub_size) in quarters {
+                    if sub_size.0 == 0 || sub_size.1 == 0 {
+                        continue;
+                    }
+                    cancel.check()?;
+                    self.render_tile(
+                        source, selection, sub_origin, sub_size, input, result, rows, top, cancel,
+                    )?;
+                }
+                return Ok(());
+            }
+        };
         read_tile(source, self.ctx.size, origin, size, self.plan, input)?;
         let view = TileView {
             origin,
             size,
             halo: self.plan.halo,
             pixels: input,
+            sources: &sources,
         };
+        let out_len = size.0 as usize * size.1 as usize;
         result.clear();
-        result.resize(size.0 as usize * size.1 as usize, Pixel::default());
+        result
+            .try_reserve(out_len)
+            .map_err(|_| openpaintr_core::out_of_memory())?;
+        result.resize(out_len, Pixel::default());
         self.operation.render_tile(
             &self.ctx,
             &self.params,
@@ -299,28 +475,65 @@ impl Prepared<'_> {
             cancel,
         )?;
         let width = self.ctx.size.0 as usize;
-        let tile_width = size.0 as usize;
-        for y in 0..size.1 {
-            let start = (origin.1 + y - top) as usize * width + origin.0 as usize;
-            let row = &mut rows[start..start + tile_width];
-            let adjusted = &result[y as usize * tile_width..][..tile_width];
-            let Some(selection) = selection else {
-                row.copy_from_slice(adjusted);
-                continue;
-            };
-            let source_start = (origin.1 + y) as usize * width + origin.0 as usize;
-            let original = &source[source_start..source_start + tile_width];
-            for (x, pixel) in row.iter_mut().enumerate() {
-                // Full coverage keeps the result exactly, including the color of
-                // transparent pixels; partial coverage interpolates.
-                *pixel = match selection.coverage_u8((origin.0 + x as u32, origin.1 + y)) {
-                    0 => continue,
-                    255 => adjusted[x],
-                    coverage => interpolate(original[x], adjusted[x], coverage),
-                };
-            }
-        }
+        composite_tile(source, width, selection, origin, size, result, rows, top);
         Ok(())
+    }
+}
+
+enum Regions {
+    Ready(Vec<SourceBlock>),
+    OverBudget,
+}
+
+fn within_source_budget(rects: &[SourceRect]) -> bool {
+    if rects.len() > MAX_SOURCE_RECTS {
+        return false;
+    }
+    let mut total_px = 0_u64;
+    for rect in rects {
+        let area = u64::from(rect.w) * u64::from(rect.h);
+        let Some(next) = total_px.checked_add(area) else {
+            return false;
+        };
+        if next > MAX_SOURCE_PX {
+            return false;
+        }
+        total_px = next;
+    }
+    true
+}
+
+#[allow(clippy::too_many_arguments)]
+fn composite_tile(
+    source: &[Pixel],
+    canvas_width: usize,
+    selection: Option<&Selection>,
+    origin: Point,
+    size: Point,
+    result: &[Pixel],
+    rows: &mut [Pixel],
+    top: u32,
+) {
+    let tile_width = size.0 as usize;
+    for y in 0..size.1 {
+        let start = (origin.1 + y - top) as usize * canvas_width + origin.0 as usize;
+        let row = &mut rows[start..start + tile_width];
+        let adjusted = &result[y as usize * tile_width..][..tile_width];
+        let Some(selection) = selection else {
+            row.copy_from_slice(adjusted);
+            continue;
+        };
+        let source_start = (origin.1 + y) as usize * canvas_width + origin.0 as usize;
+        let original = &source[source_start..source_start + tile_width];
+        for (x, pixel) in row.iter_mut().enumerate() {
+            // Full coverage keeps the result exactly, including the color of
+            // transparent pixels; partial coverage interpolates.
+            *pixel = match selection.coverage_u8((origin.0 + x as u32, origin.1 + y)) {
+                0 => continue,
+                255 => adjusted[x],
+                coverage => interpolate(original[x], adjusted[x], coverage),
+            };
+        }
     }
 }
 
@@ -485,12 +698,29 @@ fn read_tile(
     let halo = i64::from(plan.halo);
     let width = i64::from(size.0) + 2 * halo;
     let height = i64::from(size.1) + 2 * halo;
-    input.clear();
-    input
-        .try_reserve((width * height) as usize)
-        .map_err(|_| openpaintr_core::out_of_memory())?;
     let left = i64::from(origin.0) - halo;
     let top = i64::from(origin.1) - halo;
+    read_rect(source, canvas, left, top, width, height, plan.border, input)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn read_rect(
+    source: &[Pixel],
+    canvas: Point,
+    left: i64,
+    top: i64,
+    width: i64,
+    height: i64,
+    border: BorderMode,
+    out: &mut Vec<Pixel>,
+) -> io::Result<()> {
+    out.clear();
+    if width <= 0 || height <= 0 {
+        return Ok(());
+    }
+    let count = usize::try_from(width * height).map_err(|_| openpaintr_core::out_of_memory())?;
+    out.try_reserve(count)
+        .map_err(|_| openpaintr_core::out_of_memory())?;
     if left >= 0
         && top >= 0
         && left + width <= i64::from(canvas.0)
@@ -498,22 +728,19 @@ fn read_tile(
     {
         for y in top..top + height {
             let start = y as usize * canvas.0 as usize + left as usize;
-            input.extend_from_slice(&source[start..start + width as usize]);
+            out.extend_from_slice(&source[start..start + width as usize]);
         }
         return Ok(());
     }
     for y in 0..height {
-        let cy = i64::from(origin.1) + y - halo;
+        let cy = top + y;
         for x in 0..width {
-            let cx = i64::from(origin.0) + x - halo;
-            let pixel = match (
-                edge(cx, canvas.0, plan.border),
-                edge(cy, canvas.1, plan.border),
-            ) {
+            let cx = left + x;
+            let pixel = match (edge(cx, canvas.0, border), edge(cy, canvas.1, border)) {
                 (Some(sx), Some(sy)) => source[sy as usize * canvas.0 as usize + sx as usize],
                 _ => Pixel::default(),
             };
-            input.push(pixel);
+            out.push(pixel);
         }
     }
     Ok(())
@@ -645,6 +872,7 @@ mod tests {
             Ok(RenderPlan {
                 halo: 1,
                 border: self.border,
+                schedule: Schedule::ParallelTiles,
             })
         }
 
@@ -923,6 +1151,7 @@ mod tests {
             Ok(RenderPlan {
                 halo: self.halo,
                 border: BorderMode::Clamp,
+                schedule: Schedule::ParallelTiles,
             })
         }
 
@@ -1220,5 +1449,468 @@ mod tests {
         assert_eq!(repeated, Some(last));
         assert_eq!(editor.active_pixels()?, first_pixels.as_slice());
         Ok(())
+    }
+
+    fn test_descriptor(id: &'static str) -> OperationDescriptor {
+        OperationDescriptor {
+            id: OperationId::native(id),
+            label_key: "test".into(),
+            kind: OperationKind::Effect,
+            category_key: Some("test".into()),
+            shortcut_action: None,
+            shortcuts: DefaultShortcuts::default(),
+            dialog: DialogKind::None,
+            supports_repeat: true,
+            order: 0,
+        }
+    }
+
+    fn diagnostic_key(error: &io::Error) -> Option<&'static str> {
+        error
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<openpaintr_core::Diagnostic>())
+            .map(openpaintr_core::Diagnostic::key)
+    }
+
+    #[test]
+    fn declared_source_regions_read_far_pixels_with_border_modes() -> io::Result<()> {
+        struct FarMirror {
+            descriptor: OperationDescriptor,
+            schema: UiSchema,
+            border: BorderMode,
+            shift_x: i32,
+        }
+
+        impl Operation for FarMirror {
+            fn descriptor(&self) -> &OperationDescriptor {
+                &self.descriptor
+            }
+
+            fn schema(&self) -> &UiSchema {
+                &self.schema
+            }
+
+            fn plan(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: &CancelToken,
+            ) -> io::Result<RenderPlan> {
+                Ok(RenderPlan {
+                    halo: 0,
+                    border: self.border,
+                    schedule: Schedule::ParallelTiles,
+                })
+            }
+
+            fn source_regions(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                origin: Point,
+                size: Point,
+                _: u32,
+                _: &CancelToken,
+            ) -> io::Result<Vec<SourceRect>> {
+                Ok(vec![SourceRect {
+                    x: origin.0 as i32 + self.shift_x,
+                    y: origin.1 as i32,
+                    w: size.0,
+                    h: size.1,
+                }])
+            }
+
+            fn render_tile(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: Option<&[u8]>,
+                src: &TileView<'_>,
+                out: &mut [Pixel],
+                _: &CancelToken,
+            ) -> io::Result<()> {
+                assert_eq!(src.sources.len(), 1);
+                out.copy_from_slice(&src.sources[0].pixels);
+                Ok(())
+            }
+        }
+
+        let size = (2400, 300);
+        let source = gradient(size);
+        // Shift > MAX_HALO (1024) pixels away, including outside canvas on the right.
+        let shift_x = 1200;
+        for border in [
+            BorderMode::Clamp,
+            BorderMode::Mirror,
+            BorderMode::Wrap,
+            BorderMode::Transparent,
+        ] {
+            let op = FarMirror {
+                descriptor: test_descriptor("test.far"),
+                schema: UiSchema::default(),
+                border,
+                shift_x,
+            };
+            let first = apply(
+                &op,
+                ctx(size),
+                &ParamBag::new(),
+                &source,
+                None,
+                &CancelToken::default(),
+            )?;
+            let second = apply(
+                &op,
+                ctx(size),
+                &ParamBag::new(),
+                &source,
+                None,
+                &CancelToken::default(),
+            )?;
+            assert_eq!(first, second);
+
+            for y in 0..size.1 {
+                for x in 0..size.0 {
+                    let sx = edge(i64::from(x) + i64::from(shift_x), size.0, border);
+                    let expected = sx.map_or(Pixel::default(), |sx| {
+                        source[y as usize * size.0 as usize + sx as usize]
+                    });
+                    assert_eq!(
+                        first[y as usize * size.0 as usize + x as usize],
+                        expected,
+                        "{border:?} at ({x}, {y})"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn over_budget_source_regions_split_tiles_and_fail_at_single_pixel() -> io::Result<()> {
+        use std::sync::atomic::AtomicU32;
+
+        struct Splittable {
+            descriptor: OperationDescriptor,
+            schema: UiSchema,
+            max_tile_side: u32,
+            max_rendered_side: AtomicU32,
+        }
+
+        impl Operation for Splittable {
+            fn descriptor(&self) -> &OperationDescriptor {
+                &self.descriptor
+            }
+
+            fn schema(&self) -> &UiSchema {
+                &self.schema
+            }
+
+            fn source_regions(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                origin: Point,
+                size: Point,
+                _: u32,
+                _: &CancelToken,
+            ) -> io::Result<Vec<SourceRect>> {
+                if size.0 > self.max_tile_side || size.1 > self.max_tile_side {
+                    // Request more than MAX_SOURCE_PX so the host must split.
+                    return Ok(vec![SourceRect {
+                        x: 0,
+                        y: 0,
+                        w: 2048,
+                        h: 2049,
+                    }]);
+                }
+                Ok(vec![SourceRect {
+                    x: origin.0 as i32,
+                    y: origin.1 as i32,
+                    w: size.0,
+                    h: size.1,
+                }])
+            }
+
+            fn render_tile(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: Option<&[u8]>,
+                src: &TileView<'_>,
+                out: &mut [Pixel],
+                _: &CancelToken,
+            ) -> io::Result<()> {
+                let side = src.size.0.max(src.size.1);
+                self.max_rendered_side.fetch_max(side, Ordering::Relaxed);
+                for (dst, s) in out.iter_mut().zip(&src.sources[0].pixels) {
+                    *dst = Pixel([s.0[0] ^ 0x5a, s.0[1], s.0[2], s.0[3]]);
+                }
+                Ok(())
+            }
+        }
+
+        let op = Splittable {
+            descriptor: test_descriptor("test.split"),
+            schema: UiSchema::default(),
+            max_tile_side: 64,
+            max_rendered_side: AtomicU32::new(0),
+        };
+        let big_size = (200, 150);
+        let big_source = gradient(big_size);
+        let selection = Selection::new(Shape::Ellipse, (10, 10), (190, 140));
+        let mut big_ctx = ctx(big_size);
+        big_ctx.selection_bounds = selection.bounds(big_size);
+        let big_out = apply(
+            &op,
+            big_ctx,
+            &ParamBag::new(),
+            &big_source,
+            Some(&selection),
+            &CancelToken::default(),
+        )?;
+        assert!(op.max_rendered_side.load(Ordering::Relaxed) <= 64);
+
+        // On a small picture (<= 64×64) no splitting occurs; pixels match per-pixel.
+        let small_size = (64, 64);
+        let small_source = gradient(small_size);
+        let small_out = apply(
+            &op,
+            ctx(small_size),
+            &ParamBag::new(),
+            &small_source,
+            None,
+            &CancelToken::default(),
+        )?;
+        for y in 0..small_size.1 {
+            for x in 0..small_size.0 {
+                let small_px = small_out[y as usize * small_size.0 as usize + x as usize];
+                let expected = Pixel([
+                    small_source[y as usize * small_size.0 as usize + x as usize].0[0] ^ 0x5a,
+                    small_source[y as usize * small_size.0 as usize + x as usize].0[1],
+                    small_source[y as usize * small_size.0 as usize + x as usize].0[2],
+                    small_source[y as usize * small_size.0 as usize + x as usize].0[3],
+                ]);
+                assert_eq!(small_px, expected);
+            }
+        }
+        // Inside the full-coverage center of big_out, pixels match the unsplit formula.
+        for y in 40..110 {
+            for x in 40..160 {
+                assert_eq!(selection.coverage_u8((x, y)), 255);
+                let idx = y as usize * big_size.0 as usize + x as usize;
+                let s = big_source[idx];
+                assert_eq!(big_out[idx], Pixel([s.0[0] ^ 0x5a, s.0[1], s.0[2], s.0[3]]));
+            }
+        }
+
+        // An operation whose 1×1 piece is still over budget fails with SOURCE_TOO_LARGE.
+        let always_over = Splittable {
+            descriptor: test_descriptor("test.over"),
+            schema: UiSchema::default(),
+            max_tile_side: 0,
+            max_rendered_side: AtomicU32::new(0),
+        };
+        let err = apply(
+            &always_over,
+            ctx((10, 10)),
+            &ParamBag::new(),
+            &gradient((10, 10)),
+            None,
+            &CancelToken::default(),
+        )
+        .expect_err("1x1 over budget must fail");
+        assert_eq!(diagnostic_key(&err), Some("operation-source-too-large"));
+        Ok(())
+    }
+
+    #[test]
+    fn ordered_strips_pass_carry_top_to_bottom_and_enforce_carry_limit() -> io::Result<()> {
+        struct StripAdder {
+            descriptor: OperationDescriptor,
+            schema: UiSchema,
+            carry_len: usize,
+        }
+
+        impl Operation for StripAdder {
+            fn descriptor(&self) -> &OperationDescriptor {
+                &self.descriptor
+            }
+
+            fn schema(&self) -> &UiSchema {
+                &self.schema
+            }
+
+            fn plan(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: &CancelToken,
+            ) -> io::Result<RenderPlan> {
+                Ok(RenderPlan {
+                    halo: 0,
+                    border: BorderMode::Clamp,
+                    schedule: Schedule::OrderedStrips,
+                })
+            }
+
+            fn render_tile(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: Option<&[u8]>,
+                _: &TileView<'_>,
+                _: &mut [Pixel],
+                _: &CancelToken,
+            ) -> io::Result<()> {
+                unreachable!("ordered strips call render_strip")
+            }
+
+            fn render_strip(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: Option<&[u8]>,
+                src: &TileView<'_>,
+                carry: Option<&[u8]>,
+                out: &mut [Pixel],
+                _: &CancelToken,
+            ) -> io::Result<Vec<u8>> {
+                let step = carry.and_then(|bytes| bytes.first().copied()).unwrap_or(0);
+                for (dst, s) in out.iter_mut().zip(src.pixels) {
+                    *dst = Pixel([s.0[0].wrapping_add(step), s.0[1], s.0[2], s.0[3]]);
+                }
+                let mut next = vec![0u8; self.carry_len];
+                if !next.is_empty() {
+                    next[0] = step.wrapping_add(1);
+                }
+                Ok(next)
+            }
+        }
+
+        let size = (100, 600);
+        let source = gradient(size);
+        let op = StripAdder {
+            descriptor: test_descriptor("test.strips"),
+            schema: UiSchema::default(),
+            carry_len: 1,
+        };
+        let out = apply(
+            &op,
+            ctx(size),
+            &ParamBag::new(),
+            &source,
+            None,
+            &CancelToken::default(),
+        )?;
+        for y in 0..size.1 {
+            let expected_step = (y / TILE) as u8; // 0, 1, 2
+            for x in 0..size.0 {
+                let idx = y as usize * size.0 as usize + x as usize;
+                assert_eq!(
+                    out[idx].0[0],
+                    source[idx].0[0].wrapping_add(expected_step),
+                    "strip at y={y}"
+                );
+            }
+        }
+
+        let too_large_carry = StripAdder {
+            descriptor: test_descriptor("test.strips-over"),
+            schema: UiSchema::default(),
+            carry_len: MAX_CARRY_BYTES + 1,
+        };
+        let err = apply(
+            &too_large_carry,
+            ctx((16, 16)),
+            &ParamBag::new(),
+            &gradient((16, 16)),
+            None,
+            &CancelToken::default(),
+        )
+        .expect_err("carry over MAX_CARRY_BYTES must fail");
+        assert_eq!(diagnostic_key(&err), Some("operation-carry-too-large"));
+        Ok(())
+    }
+
+    #[test]
+    fn cancelling_during_ordered_strips_stops_before_next_strip() {
+        use std::sync::atomic::AtomicUsize;
+
+        struct CancelAfterFirstStrip {
+            descriptor: OperationDescriptor,
+            schema: UiSchema,
+            strips_run: AtomicUsize,
+        }
+
+        impl Operation for CancelAfterFirstStrip {
+            fn descriptor(&self) -> &OperationDescriptor {
+                &self.descriptor
+            }
+
+            fn schema(&self) -> &UiSchema {
+                &self.schema
+            }
+
+            fn plan(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: &CancelToken,
+            ) -> io::Result<RenderPlan> {
+                Ok(RenderPlan {
+                    halo: 0,
+                    border: BorderMode::Clamp,
+                    schedule: Schedule::OrderedStrips,
+                })
+            }
+
+            fn render_tile(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: Option<&[u8]>,
+                _: &TileView<'_>,
+                _: &mut [Pixel],
+                _: &CancelToken,
+            ) -> io::Result<()> {
+                unreachable!("ordered strips call render_strip")
+            }
+
+            fn render_strip(
+                &self,
+                _: &OperationContext,
+                _: &ParamBag,
+                _: Option<&[u8]>,
+                src: &TileView<'_>,
+                _: Option<&[u8]>,
+                out: &mut [Pixel],
+                cancel: &CancelToken,
+            ) -> io::Result<Vec<u8>> {
+                self.strips_run.fetch_add(1, Ordering::SeqCst);
+                out.copy_from_slice(src.pixels);
+                cancel.cancel();
+                Ok(Vec::new())
+            }
+        }
+
+        let size = (100, 600);
+        let source = gradient(size);
+        let op = CancelAfterFirstStrip {
+            descriptor: test_descriptor("test.strips-cancel"),
+            schema: UiSchema::default(),
+            strips_run: AtomicUsize::new(0),
+        };
+        let err = apply(
+            &op,
+            ctx(size),
+            &ParamBag::new(),
+            &source,
+            None,
+            &CancelToken::default(),
+        )
+        .expect_err("cancel during strip 0 must stop before strip 1");
+        assert_eq!(diagnostic_key(&err), Some("error.cancelled"));
+        assert_eq!(op.strips_run.load(Ordering::SeqCst), 1);
     }
 }

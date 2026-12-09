@@ -716,5 +716,8 @@
   "category-render": "渲染",
   "category-stylize": "风格化",
   "plugin-load-error": "未能加载插件 {0}：{1}",
-  "plugin-entry-rejected": "未添加插件条目 {0}：{1}"
+  "plugin-entry-rejected": "未添加插件条目 {0}：{1}",
+  "operation-carry-too-large": "操作在条带之间传递的数据超过了允许的上限",
+  "operation-source-too-large": "操作请求读取的图像区域超过了单次调用的上限",
+  "plugin-error-earlier-contract": "插件 {0} 是针对插件契约的早期草案构建的；请使用当前 SDK 重新构建"
 }

@@ -11,7 +11,9 @@ use openpaintr_codecs::Registry;
 use openpaintr_core::{CancelToken, Pixel};
 use openpaintr_engine::{
     files, geometry,
-    operations::{self, Operation, OperationContext, OperationProvider, Origin, ParamBag, TILE},
+    operations::{
+        self, Operation, OperationContext, OperationProvider, Origin, ParamBag, Schedule, TILE,
+    },
     render_settings::AaMode,
     selection::{Selection, Shape},
 };
@@ -131,6 +133,16 @@ fn run(
     )
 }
 
+fn schedule_of(entry: &dyn Operation, context: &OperationContext, params: &ParamBag) -> Schedule {
+    let cancel = CancelToken::new();
+    let Ok(validated) = entry.validate(context, params, &cancel) else {
+        return Schedule::ParallelTiles;
+    };
+    entry
+        .plan(context, &validated, &cancel)
+        .map_or(Schedule::ParallelTiles, |plan| plan.schedule)
+}
+
 fn test(registry: &Registry, args: &TestArgs) -> Result<(), Vec<String>> {
     let provider =
         load_package(&args.package).map_err(|error| vec![about(&args.package)(error)])?;
@@ -159,6 +171,7 @@ fn test(registry: &Registry, args: &TestArgs) -> Result<(), Vec<String>> {
     );
     let tile = TILE;
     let tiles = size.0.div_ceil(tile) * size.1.div_ceil(tile);
+    let strips = size.1.div_ceil(tile);
 
     let entries = provider.entries();
     if entries.is_empty() {
@@ -194,10 +207,16 @@ fn test(registry: &Registry, args: &TestArgs) -> Result<(), Vec<String>> {
             let elapsed = started.elapsed();
             match (first, second) {
                 (Ok(first), Ok(second)) if first == second => {
-                    let per_tile = elapsed.as_secs_f64() * 1000.0 / f64::from(tiles.max(1));
+                    let (unit_count, unit_name) =
+                        match schedule_of(entry.as_ref(), &context(), &params) {
+                            Schedule::ParallelTiles => (tiles, "tiles"),
+                            Schedule::OrderedStrips => (strips, "strips"),
+                        };
+                    let singular = unit_name.trim_end_matches('s');
+                    let per_unit = elapsed.as_secs_f64() * 1000.0 / f64::from(unit_count.max(1));
                     let _ = writeln!(
                         out,
-                        "{id}: {label}: deterministic, {tiles} tiles, {per_tile:.3} ms per tile"
+                        "{id}: {label}: deterministic, {unit_count} {unit_name}, {per_unit:.3} ms per {singular}"
                     );
                 }
                 (Ok(_), Ok(_)) => failures.push(format!("{id}: {label}: the two runs differ")),

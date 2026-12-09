@@ -8,8 +8,32 @@ use alloc::{format, string::String, vec, vec::Vec};
 
 use crate::wit;
 
-/// The input of one tile: the output area plus its halo, straight RGBA8.
+/// The output area and halo of a tile or strip passed to [`EffectPlugin::source_regions`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileRegion {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub halo: u32,
+}
+
+impl TileRegion {
+    #[doc(hidden)]
+    pub fn from_wit(region: wit::TileRegion) -> Self {
+        Self {
+            x: region.out_x,
+            y: region.out_y,
+            width: region.out_w,
+            height: region.out_h,
+            halo: region.halo,
+        }
+    }
+}
+
+/// The input of one tile: the output area plus its halo, straight RGBA8, and
+/// any declared source blocks.
+#[derive(Clone, Copy, Debug)]
 pub struct TileView<'a> {
     origin_x: u32,
     origin_y: u32,
@@ -17,11 +41,42 @@ pub struct TileView<'a> {
     height: u32,
     halo: u32,
     pixels: &'a [u8],
+    sources: &'a [wit::SourceBlock],
 }
+
+impl PartialEq for TileView<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.origin_x == other.origin_x
+            && self.origin_y == other.origin_y
+            && self.width == other.width
+            && self.height == other.height
+            && self.halo == other.halo
+            && self.pixels == other.pixels
+            && self.sources.len() == other.sources.len()
+            && self.sources.iter().zip(other.sources).all(|(a, b)| {
+                a.rect.x == b.rect.x
+                    && a.rect.y == b.rect.y
+                    && a.rect.w == b.rect.w
+                    && a.rect.h == b.rect.h
+                    && a.pixels == b.pixels
+            })
+    }
+}
+
+impl Eq for TileView<'_> {}
 
 impl<'a> TileView<'a> {
     #[doc(hidden)]
     pub fn from_wit(region: wit::TileRegion, pixels: &'a [u8]) -> Result<Self, String> {
+        Self::from_wit_with_sources(region, pixels, &[])
+    }
+
+    #[doc(hidden)]
+    pub fn from_wit_with_sources(
+        region: wit::TileRegion,
+        pixels: &'a [u8],
+        sources: &'a [wit::SourceBlock],
+    ) -> Result<Self, String> {
         let side_w = u64::from(region.out_w) + 2 * u64::from(region.halo);
         let side_h = u64::from(region.out_h) + 2 * u64::from(region.halo);
         let expected = side_w * side_h * 4;
@@ -31,6 +86,15 @@ impl<'a> TileView<'a> {
                 pixels.len()
             ));
         }
+        for block in sources {
+            let block_expected = u64::from(block.rect.w) * u64::from(block.rect.h) * 4;
+            if block.pixels.len() as u64 != block_expected {
+                return Err(format!(
+                    "expected {block_expected} source block bytes, got {}",
+                    block.pixels.len()
+                ));
+            }
+        }
         Ok(Self {
             origin_x: region.out_x,
             origin_y: region.out_y,
@@ -38,6 +102,7 @@ impl<'a> TileView<'a> {
             height: region.out_h,
             halo: region.halo,
             pixels,
+            sources,
         })
     }
 
@@ -88,6 +153,30 @@ impl<'a> TileView<'a> {
             self.pixels[index + 2],
             self.pixels[index + 3],
         ]
+    }
+
+    /// Returns the pixel at **document** coordinates `(x, y)` from the first
+    /// declared source block that contains it, or `None` when no block does.
+    pub fn source(&self, x: i32, y: i32) -> Option<[u8; 4]> {
+        let (px, py) = (i64::from(x), i64::from(y));
+        for block in self.sources {
+            let bx = i64::from(block.rect.x);
+            let by = i64::from(block.rect.y);
+            let bw = i64::from(block.rect.w);
+            let bh = i64::from(block.rect.h);
+            if px >= bx && px < bx + bw && py >= by && py < by + bh {
+                let col = (px - bx) as u64;
+                let row = (py - by) as u64;
+                let index = ((row * (bw as u64) + col) * 4) as usize;
+                return Some([
+                    block.pixels[index],
+                    block.pixels[index + 1],
+                    block.pixels[index + 2],
+                    block.pixels[index + 3],
+                ]);
+            }
+        }
+        None
     }
 }
 

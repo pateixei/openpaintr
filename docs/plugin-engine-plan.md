@@ -415,14 +415,18 @@ No new dependency. Everything later steps need from the existing crates, behind 
   - error scopes around every submission.
 - **Fallback.** A shader that fails to compile, an error scope that reports, or a lost device makes that entry fall back to the CPU for the session. This is recorded in the log and reported once.
 - **Preferences** → Performance gains **Use the GPU for effects**. It is on by default and kept in `GlobalSettings`.
-- **SDK.** `openpdnr-plugin-sdk` gains `gpu::PlanBuilder`.
+- **Whole source.** For an entry that declares `source_regions`, the executor binds the whole source to `@group(0) @binding(5)`, and a 1 × 1 transparent texture otherwise ([contract changes, section 3.4](plugin-contract-changes-design.md#34-gpu-readiness)). A document larger than the device's largest texture renders on the CPU.
+- **Validation.** `naga` checks that a shader declares binding 5 only as the contract defines it.
+- **SDK.** `openpdnr-plugin-sdk` gains `gpu::PlanBuilder`, and in its `gpu` module the declaration of binding 5 and `source_load`, which applies the border mode as the CPU path does.
   - The box-blur test package gains a two-pass WGSL path.
+  - The far-mirror test package gains a WGSL path that reads through `source_load`.
   - The guide's GPU example compiles.
 
 *Crates:* `engine`, `gui`, `plugins` (WGSL validation), `openpdnr-plugin-sdk`. *Rules:* A2, C5, C6, D2, D6, F1, F3.
 
 *Acceptance:*
-- **Parity.** The GPU result of the box blur stays within a stated tolerance of the CPU result, with and without a selection, and shows no seams between tiles.
+- **Parity.** The GPU result of the box blur stays within a stated tolerance of the CPU result, with and without a selection, and shows no seams between tiles. So does the far-mirror test package, through binding 5.
+- **Large documents.** A document larger than the device's largest texture renders an entry with `source_regions` on the CPU, with no error.
 - **No adapter.** Without an adapter (headless CI, the test driver, or the setting off), the same entry renders on the CPU with no error.
 - **Broken shader.** A broken shader falls back as described.
 - **Device loss.** A shader that hangs loses only the plugin device, and the window keeps drawing. This is checked by hand on the test machines.
@@ -458,6 +462,7 @@ No new dependency. Everything later steps need from the existing crates, behind 
 
 - **Documents.** [plugin-architecture.md](plugin-architecture.md) and [extensibility.md](extensibility.md) describe what shipped, and the SDK gets a README. The roadmap records the result.
 - **Contract.** `openpdnr:plugin@1.0.0` and the two schemas are declared frozen. Any later change is `1.x` and must stay compatible.
+- **Memory limit.** Before the freeze, decide with the project owner whether 256 MiB of linear memory per instance (decision D9) is enough, or must grow. Measure it against what the effects need: a strip of a very wide document with a large halo, declared source regions at the budget, and the carry between strips. The owner asked for this review on December 9, 2026.
 
 *Acceptance:* a developer following only the extensibility guide builds, checks, packs, tests, and installs a working effect.
 

@@ -19,6 +19,7 @@ fn render(entry: &dyn Operation, cancel: &CancelToken) -> io::Result<()> {
         size,
         halo: 0,
         pixels: &pixels,
+        sources: &[],
     };
     let ctx = OperationContext {
         size,

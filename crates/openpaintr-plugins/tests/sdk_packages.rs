@@ -103,6 +103,7 @@ fn render_region_with(
         size: region.size,
         halo: region.halo,
         pixels: &pixels,
+        sources: &[],
     };
     let mut out = vec![Pixel::default(); (region.size.0 * region.size.1) as usize];
     entry.render_tile(context, params, reduction, &tile, &mut out, cancel)?;
@@ -317,6 +318,7 @@ fn histogram_mean_uses_the_selection_coverage() -> io::Result<()> {
         size: source.size,
         halo: 0,
         pixels: &source.pixels,
+        sources: &[],
     };
     let count = source.pixels.len();
 

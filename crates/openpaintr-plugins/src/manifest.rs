@@ -4,10 +4,9 @@ use std::{collections::BTreeSet, io};
 
 use serde::Deserialize;
 
-use crate::messages::{field_error, manifest_error};
+use crate::messages::{earlier_contract_error, field_error, manifest_error};
 
 pub const MAX_HALO_PX: u32 = 1024;
-const MAX_ENTRIES: usize = 64;
 const MAX_SHADERS: usize = 16;
 const MAX_SHORTCUT_BINDINGS: usize = 8;
 
@@ -31,6 +30,7 @@ pub struct Capabilities {
     pub needs_seed: bool,
     pub supports_repeat: bool,
     pub gpu_wgsl: bool,
+    pub source_regions: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,6 +101,12 @@ struct RawShortcut {
 }
 
 #[derive(Deserialize)]
+struct VersionPeek {
+    schema_version: u32,
+    id: String,
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawCapabilities {
     needs_reduction: bool,
@@ -108,6 +114,7 @@ struct RawCapabilities {
     needs_seed: bool,
     supports_repeat: bool,
     gpu_wgsl: bool,
+    source_regions: bool,
 }
 
 #[derive(Deserialize)]
@@ -119,10 +126,15 @@ struct RawShader {
 }
 
 pub fn parse_manifest(bytes: &[u8]) -> io::Result<Manifest> {
+    if let Ok(peek) = serde_json::from_slice::<VersionPeek>(bytes)
+        && peek.schema_version == 1
+    {
+        return Err(earlier_contract_error(peek.id));
+    }
     let raw: RawManifest =
         serde_json::from_slice(bytes).map_err(|err| manifest_error(err.to_string()))?;
 
-    if raw.schema_version != 1 {
+    if raw.schema_version != 2 {
         return Err(field_error("schema_version"));
     }
     if raw.api_version != "1.0" {
@@ -146,7 +158,7 @@ pub fn parse_manifest(bytes: &[u8]) -> io::Result<Manifest> {
     if !is_relative_archive_path(&raw.wasm, ".wasm") {
         return Err(field_error("wasm"));
     }
-    if raw.entries.is_empty() || raw.entries.len() > MAX_ENTRIES {
+    if raw.entries.len() != 1 {
         return Err(field_error("entries"));
     }
 
@@ -196,6 +208,7 @@ pub fn parse_manifest(bytes: &[u8]) -> io::Result<Manifest> {
                 needs_seed: entry.capabilities.needs_seed,
                 supports_repeat: entry.capabilities.supports_repeat,
                 gpu_wgsl: entry.capabilities.gpu_wgsl,
+                source_regions: entry.capabilities.source_regions,
             },
             shaders,
         });

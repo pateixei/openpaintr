@@ -65,7 +65,7 @@ This example implements deterministic **Add Noise** with three controls: an **In
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "com.example.openpaintr.noise",
   "name": "Add Noise",
   "version": "1.0.0",
@@ -83,6 +83,7 @@ This example implements deterministic **Add Noise** with three controls: an **In
       "capabilities": {
         "needs_reduction": false,
         "max_halo_px": 0,
+        "source_regions": false,
         "needs_seed": true,
         "supports_repeat": true,
         "gpu_wgsl": false
@@ -92,7 +93,7 @@ This example implements deterministic **Add Noise** with three controls: an **In
 }
 ```
 
-The label is a translation key. `i18n/en-us.json` gives its text, and the interface adds the `…` of the dialog.
+The label is a translation key. `i18n/en-us.json` gives its text, and the interface adds the `…` of the dialog. A package holds exactly one entry; publish several effects as several packages.
 
 ### `ui.json`
 
@@ -347,6 +348,8 @@ Labels are translation keys. A package's own `i18n/<language>.json` files give t
 ## 5. Processing guidelines
 
 1. Return the exact `halo` from `plan_render` and read only within the expanded tile. For a radius of 12, return `halo = 12`. A halo above the manifest's `max_halo_px` is refused.
+   - **Reading far away.** When a pixel reads beyond what a halo can give (a center outside the image, an inverse mapping, a polar inversion), declare `source_regions: true` and return from `source_regions` the rectangles each tile reads, in document coordinates. Read them with `TileView::source(x, y)`. Prefer several small rectangles to one large one; `source::merge_rects` keeps their number down. A tile that asks for more than 4,194,304 pixels is split by the host, so the result must not depend on the tile's size.
+   - **Depending on earlier output.** When a pixel depends on output already computed above it, as in error diffusion, return `RenderPlan::cpu_strips` and implement `render_strip`: strips run from top to bottom, and each returns a `carry` of at most 64 MiB for the next one. Strips have no GPU path.
 2. For convolution, multiply RGB by alpha before accumulating and divide by the resulting alpha at the end. Do the arithmetic in `f32`; the pixels stay `rgba8`, so the result is written back as bytes.
 3. Keep results deterministic across tiles. Hash `seed` with `(origin_x + x, origin_y + y)` so random output is independent of tile order.
 4. Maintain parity between WGSL and Wasm. The CPU `render_tile` is the reference for `plugin test` and for systems without a GPU.

@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "org.example.histogram-mean",
   "name": "Histogram Mean",
   "version": "1.0.0",
@@ -18,7 +18,8 @@
         "max_halo_px": 0,
         "needs_seed": false,
         "supports_repeat": true,
-        "gpu_wgsl": false
+        "gpu_wgsl": false,
+        "source_regions": false
       }
     }
   ]

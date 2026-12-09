@@ -2,7 +2,7 @@
 
 use crate::wit;
 
-pub use crate::wit::{BorderMode, PixelFormat};
+pub use crate::wit::{BorderMode, PixelFormat, Schedule};
 
 /// How a render is split and what it reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,6 +13,8 @@ pub struct RenderPlan {
     pub border: BorderMode,
     /// The pixel format. `Rgba8Unorm` is the only format in 1.0.
     pub format: PixelFormat,
+    /// How tiles or strips are scheduled across the output area.
+    pub schedule: Schedule,
 }
 
 impl RenderPlan {
@@ -22,6 +24,17 @@ impl RenderPlan {
             halo,
             border,
             format,
+            schedule: Schedule::ParallelTiles,
+        }
+    }
+
+    /// A plan that runs on the CPU in ordered strips from top to bottom.
+    pub fn cpu_strips(halo: u32, border: BorderMode, format: PixelFormat) -> Self {
+        Self {
+            halo,
+            border,
+            format,
+            schedule: Schedule::OrderedStrips,
         }
     }
 
@@ -31,6 +44,7 @@ impl RenderPlan {
             halo: self.halo,
             border: self.border,
             format: self.format,
+            schedule: self.schedule,
             passes: crate::Vec::new(),
         }
     }

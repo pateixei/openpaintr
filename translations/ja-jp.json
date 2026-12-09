@@ -716,5 +716,8 @@
   "category-render": "レンダリング",
   "category-stylize": "スタイライズ",
   "plugin-load-error": "プラグイン {0} を読み込めませんでした: {1}",
-  "plugin-entry-rejected": "プラグインの項目 {0} を追加できませんでした: {1}"
+  "plugin-entry-rejected": "プラグインの項目 {0} を追加できませんでした: {1}",
+  "operation-carry-too-large": "操作がストリップ間で渡したデータが許容上限を超えています",
+  "operation-source-too-large": "操作が1回の呼び出しで読み取れる上限を超える画像領域を要求しました",
+  "plugin-error-earlier-contract": "プラグイン {0} はプラグイン契約の初期ドラフト向けにビルドされています。現在の SDK で再ビルドしてください"
 }

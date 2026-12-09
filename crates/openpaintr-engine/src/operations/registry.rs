@@ -5,7 +5,7 @@ use std::{io, sync::Arc};
 use openpaintr_core::{CancelToken, Pixel};
 
 use super::{
-    host::{OperationContext, RenderPlan, TileView},
+    host::{OperationContext, RenderPlan, SourceRect, TileView},
     schema::{ParamBag, Text, UiSchema},
 };
 use crate::engine_messages::{
@@ -112,6 +112,19 @@ pub trait Operation: Send + Sync {
         None
     }
 
+    /// Source rectangles in document coordinates needed beyond the halo.
+    fn source_regions(
+        &self,
+        _ctx: &OperationContext,
+        _params: &ParamBag,
+        _origin: crate::selection::Point,
+        _size: crate::selection::Point,
+        _halo: u32,
+        _cancel: &CancelToken,
+    ) -> io::Result<Vec<SourceRect>> {
+        Ok(Vec::new())
+    }
+
     /// Writes the result for `src`'s output area into `out`, row by row.
     fn render_tile(
         &self,
@@ -122,6 +135,22 @@ pub trait Operation: Send + Sync {
         out: &mut [Pixel],
         cancel: &CancelToken,
     ) -> io::Result<()>;
+
+    /// Writes the result for one ordered strip into `out` and returns the carry
+    /// bytes passed to the next strip.
+    #[allow(clippy::too_many_arguments)]
+    fn render_strip(
+        &self,
+        _ctx: &OperationContext,
+        _params: &ParamBag,
+        _reduction: Option<&[u8]>,
+        _src: &TileView<'_>,
+        _carry: Option<&[u8]>,
+        _out: &mut [Pixel],
+        _cancel: &CancelToken,
+    ) -> io::Result<Vec<u8>> {
+        Err(invalid_input(INVALID_OPERATION))
+    }
 }
 
 /// A reduction runs over every tile, then once over the tiles' results. Its

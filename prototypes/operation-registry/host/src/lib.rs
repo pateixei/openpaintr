@@ -73,7 +73,7 @@ impl WasmOperation {
                 id: OperationId::new(id.to_owned()),
                 // A package's label comes from its own translations; history
                 // labels are `&'static str` today (finding 6).
-                label_key: "invert-colors",
+                label_key: "invert-colors".into(),
                 kind: OperationKind::Adjustment,
                 category_key: None,
                 shortcut_action: None,
@@ -169,6 +169,7 @@ impl Operation for WasmOperation {
                     &[],
                     region,
                     &bytes,
+                    &[],
                     reduction,
                 )
                 .map_err(error)?

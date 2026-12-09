@@ -270,6 +270,7 @@ impl Operation for StagedOp {
         Ok(RenderPlan {
             halo: 0,
             border: BorderMode::Clamp,
+            schedule: openpaintr_engine::operations::Schedule::ParallelTiles,
         })
     }
 

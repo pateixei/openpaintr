@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "com.example.openpaintr.noise",
   "name": "Add Noise",
   "version": "1.0.0",
@@ -19,7 +19,8 @@
         "max_halo_px": 0,
         "needs_seed": true,
         "supports_repeat": true,
-        "gpu_wgsl": false
+        "gpu_wgsl": false,
+        "source_regions": false
       }
     }
   ]

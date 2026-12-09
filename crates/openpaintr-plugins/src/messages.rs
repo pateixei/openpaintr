@@ -27,6 +27,7 @@ messages! {
     COLLISION = "plugin-error-collision" => "Plugin {0} has the same identifier as another plugin: {1}";
     OVERRIDE = "plugin-error-override-unconfirmed" => "Plugin {0} would replace an installed plugin, which needs the user's confirmation";
     CANCELLED = "plugin-error-cancelled" => "Plugin {0} was cancelled";
+    EARLIER_CONTRACT = "plugin-error-earlier-contract" => "Plugin {0} was built for an earlier draft of the plugin contract; rebuild it with the current SDK";
 }
 
 pub fn package_error(detail: impl Into<String>) -> io::Error {
@@ -122,6 +123,14 @@ pub fn cancelled_error(entry_id: impl Into<String>) -> io::Error {
         io::ErrorKind::Interrupted,
         CANCELLED,
         vec![("0", entry_id.into())],
+    )
+}
+
+pub fn earlier_contract_error(plugin_id: impl Into<String>) -> io::Error {
+    Diagnostic::io_with_args(
+        io::ErrorKind::InvalidData,
+        EARLIER_CONTRACT,
+        vec![("0", plugin_id.into())],
     )
 }
 

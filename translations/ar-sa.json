@@ -716,5 +716,8 @@
   "category-render": "تصيير",
   "category-stylize": "تنميط",
   "plugin-load-error": "لم يُحمَّل الملحق {0}: {1}",
-  "plugin-entry-rejected": "لم تُضف مدخلة الملحق {0}: {1}"
+  "plugin-entry-rejected": "لم تُضف مدخلة الملحق {0}: {1}",
+  "operation-carry-too-large": "مرّرت العملية بيانات بين الشرائح أكثر مما هو مسموح",
+  "operation-source-too-large": "طلبت العملية قراءة جزء من الصورة أكبر مما يسمح به استدعاء واحد",
+  "plugin-error-earlier-contract": "بُنيت الإضافة {0} لمسودة سابقة من عقد الإضافات؛ أعد بناءها باستخدام حزمة التطوير الحالية"
 }

@@ -165,6 +165,7 @@ fn measure_one_tile_call() -> io::Result<()> {
         size,
         halo: 0,
         pixels: &source,
+        sources: &[],
     };
     let mut out = vec![Pixel::default(); source.len()];
     for id in ["openpaintr.invert_colors", "org.example.invert-colors"] {

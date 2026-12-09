@@ -716,5 +716,8 @@
   "category-render": "Rendering",
   "category-stylize": "Stilizza",
   "plugin-load-error": "Plugin {0} non caricato: {1}",
-  "plugin-entry-rejected": "Voce del plugin {0} non aggiunta: {1}"
+  "plugin-entry-rejected": "Voce del plugin {0} non aggiunta: {1}",
+  "operation-carry-too-large": "L’operazione ha passato più dati tra le fasce di quanto consentito",
+  "operation-source-too-large": "L’operazione ha chiesto di leggere più immagine di quanto una chiamata possa leggere",
+  "plugin-error-earlier-contract": "Il plugin {0} è stato compilato per una bozza precedente del contratto dei plugin; ricompilalo con l’SDK attuale"
 }

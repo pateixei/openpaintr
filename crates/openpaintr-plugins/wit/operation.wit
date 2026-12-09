@@ -14,6 +14,23 @@ interface types {
         transparent,
     }
 
+    enum schedule {
+        parallel-tiles,
+        ordered-strips,
+    }
+
+    record source-rect {
+        x: s32,
+        y: s32,
+        w: u32,
+        h: u32,
+    }
+
+    record source-block {
+        rect: source-rect,
+        pixels: list<u8>,
+    }
+
     record operation-context {
         doc-width: u32,
         doc-height: u32,
@@ -60,15 +77,30 @@ interface types {
         halo: u32,
         border: border-mode,
         format: pixel-format,
+        schedule: schedule,
         passes: list<gpu-pass>,
+    }
+
+    record strip-output {
+        pixels: list<u8>,
+        carry: list<u8>,
     }
 }
 
 world operation-plugin {
-    use types.{operation-context, param-entry, render-plan, tile-region};
+    use types.{operation-context, param-entry, render-plan, source-block, source-rect, strip-output, tile-region};
 
     export validate-params: func(ctx: operation-context, params: list<param-entry>) -> result<list<param-entry>, string>;
     export plan-render: func(ctx: operation-context, params: list<param-entry>) -> result<render-plan, string>;
+
+    // Called only when the manifest declares `capabilities.source_regions`;
+    // returns the rectangles of the source that rendering `region` reads, in
+    // document coordinates.
+    export source-regions: func(
+        ctx: operation-context,
+        params: list<param-entry>,
+        region: tile-region,
+    ) -> result<list<source-rect>, string>;
 
     // Called only when the manifest declares `capabilities.needs_reduction`;
     // an entry without a reduction returns an error.
@@ -85,11 +117,25 @@ world operation-plugin {
         partials: list<list<u8>>,
     ) -> result<list<u8>, string>;
 
+    // Called for each tile when `plan-render` returns `parallel-tiles`.
     export render-tile: func(
         ctx: operation-context,
         params: list<param-entry>,
         region: tile-region,
         src-pixels: list<u8>,
+        sources: list<source-block>,
         reduction: option<list<u8>>,
     ) -> result<list<u8>, string>;
+
+    // Called for each strip from top to bottom when `plan-render` returns
+    // `ordered-strips`; an entry that only uses `parallel-tiles` returns an error.
+    export render-strip: func(
+        ctx: operation-context,
+        params: list<param-entry>,
+        region: tile-region,
+        src-pixels: list<u8>,
+        sources: list<source-block>,
+        reduction: option<list<u8>>,
+        carry: option<list<u8>>,
+    ) -> result<strip-output, string>;
 }

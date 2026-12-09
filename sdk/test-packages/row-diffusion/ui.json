@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "row-diffusion",
+      "dialog": false,
+      "parameters": []
+    }
+  ]
+}

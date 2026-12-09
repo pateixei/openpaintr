@@ -126,7 +126,7 @@ pub fn sdk_directory(name: &str) -> (TempDir, PathBuf) {
 pub fn valid_manifest_json(needs_reduction: bool) -> String {
     format!(
         r#"{{
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "{PACKAGE_ID}",
   "name": "Invert Colors",
   "version": "1.0.0",
@@ -145,7 +145,8 @@ pub fn valid_manifest_json(needs_reduction: bool) -> String {
         "max_halo_px": 0,
         "needs_seed": false,
         "supports_repeat": true,
-        "gpu_wgsl": false
+        "gpu_wgsl": false,
+        "source_regions": false
       }}
     }}
   ]
@@ -190,7 +191,7 @@ pub fn write_zip_package(file_name: &str, entries: &[(&str, &[u8])]) -> (TempDir
 pub fn manifest_with(id: &str, version: &str) -> String {
     format!(
         r#"{{
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "{id}",
   "name": "Test package",
   "version": "{version}",
@@ -209,7 +210,8 @@ pub fn manifest_with(id: &str, version: &str) -> String {
         "max_halo_px": 0,
         "needs_seed": false,
         "supports_repeat": true,
-        "gpu_wgsl": false
+        "gpu_wgsl": false,
+        "source_regions": false
       }}
     }}
   ]

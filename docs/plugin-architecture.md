@@ -54,13 +54,13 @@ my-effect.openpdnr-plugin
 
 Each file is limited in size, and the ZIP archive is read with limits on total size, file count, entry size, and compression ratio (plan step 3). Icons and other assets are not part of 1.0.
 
-### 3.1. Version 1 `manifest.json` schema
+### 3.1. Version 2 `manifest.json` schema
 
 The schema is published as [`plugin-manifest.schema.json`](plugin-manifest.schema.json) (JSON Schema, draft 2020-12). The example below is valid against it.
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "org.openpaintr.effects.gaussian-blur",
   "name": "Gaussian Blur",
   "version": "1.0.0",
@@ -83,6 +83,7 @@ The schema is published as [`plugin-manifest.schema.json`](plugin-manifest.schem
       "capabilities": {
         "needs_reduction": false,
         "max_halo_px": 256,
+        "source_regions": false,
         "needs_seed": false,
         "supports_repeat": true,
         "gpu_wgsl": true
@@ -98,13 +99,13 @@ The schema is published as [`plugin-manifest.schema.json`](plugin-manifest.schem
 
 | Field | Type | Required | Description |
 | --- | --- | :---: | --- |
-| `schema_version` | `u32` | Yes | Manifest format version (`1`). Unknown fields are refused. |
+| `schema_version` | `u32` | Yes | Manifest format version (`2`). Unknown fields are refused. Version `1`, the draft that 0.4.0-alpha shipped, is refused with a request to rebuild the package. |
 | `id` | `string` | Yes | Unique reverse-domain identifier (`[a-z0-9._-]+`). Packages with the `openpaintr.` prefix are reserved. |
 | `name` / `version` | `string` | Yes | Catalog display name, and the plugin's SemVer version. |
 | `api_version` | `string` | Yes | Plugin ABI version this package targets (`"1.0"`). |
 | `author` / `license` | `string` | Yes | Shown in the plugin manager. |
 | `wasm` | `string` | Yes | Relative path to the `.wasm` component inside the archive. |
-| `entries` | `array` | Yes | One or more entries, described below. |
+| `entries` | `array` | Yes | Exactly one entry, described below: a package is one effect or adjustment. The array leaves room for a later version to allow more. |
 | `entries[].key` | `string` | Yes | Entry name within the package (`[a-z0-9-]+`). The operation identifier is `id` + `/` + `key`. |
 | `entries[].kind` | `string` | Yes | `"effect"` (listed under **Effects**) or `"adjustment"` (listed under **Adjustments**). The value `"filetype"` is reserved for phase 5E. |
 | `entries[].label` | `string` | Yes | **Translation key** of the menu label, never text. The interface adds `…` itself when the entry opens a dialog. |
@@ -113,6 +114,7 @@ The schema is published as [`plugin-manifest.schema.json`](plugin-manifest.schem
 | `entries[].shortcut` | `object` | No | `action` is the stable identifier (`plugin.` followed by lowercase letters, digits, `.`, `_`, or `-`). `paint_net` and `adobe` list the default bindings for each profile, as `shortcuts.schema.json` writes them. |
 | `entries[].capabilities.needs_reduction` | `bool` | Yes | The host calls `reduce-tile` and `finish-reduction` only when `true`. |
 | `entries[].capabilities.max_halo_px` | `u32` | Yes | Largest halo `plan-render` may return, at most `MAX_HALO` (1024). |
+| `entries[].capabilities.source_regions` | `bool` | Yes | The host calls `source-regions` for each tile or strip and passes the declared rectangles to `render-tile` or `render-strip` ([section 5.1](#51-cpu-tile-pipeline-cputiles)). |
 | `entries[].capabilities.needs_seed` | `bool` | Yes | The entry reads the seed. |
 | `entries[].capabilities.supports_repeat` | `bool` | Yes | Repeat Last Effect may run the entry again. |
 | `entries[].capabilities.gpu_wgsl` | `bool` | Yes | The entry has GPU passes. Its CPU path is still required. |
@@ -139,13 +141,15 @@ When IDs collide, a newer SemVer package in the user directory can override an o
 
 ## 4. ABI and WIT contract (`openpdnr:plugin@1.0.0`)
 
-> **Status** — Frozen as `openpdnr:plugin@1.0.0` by the plugin engine item (its step 0). The WIT below is the file [`prototypes/operation-registry/wit/operation.wit`](../prototypes/operation-registry/wit/operation.wit), and the two copies must stay identical (checked with `diff`). Later changes are `1.x` additions that stay compatible with 1.0.
+> **Status** — Frozen as `openpdnr:plugin@1.0.0` by the plugin engine item (its step 0). The WIT below is the file [`prototypes/operation-registry/wit/operation.wit`](../prototypes/operation-registry/wit/operation.wit), and the two copies must stay identical (checked with `diff`). Later changes are `1.x` additions that stay compatible with 1.0. Before the freeze of step 9, the contract gained declared source regions, ordered strips, and one entry per package ([contract changes](plugin-contract-changes-design.md)); packages built for 0.4.0-alpha are refused with a request to rebuild them.
+
+**Incremental evolution.** After the freeze, the contract is extended, never edited: a new version adds interfaces, worlds, or optional manifest fields, and a frozen record keeps its fields' types and meaning. The engine keeps loading packages built for every earlier frozen version, and each frozen version keeps a test package that every later release runs against its golden pixels.
 
 The boundary between the host and `plugin.wasm` uses value types and linear buffers for WIT and Component Model compatibility and a stable binary representation.
 
 **What 1.0 holds.**
 - **Pixels.** `rgba8`: straight alpha, sRGB, four bytes per pixel, exactly `openpaintr_core::Pixel`. Nothing is converted on the way in or out. **Later in 1.x:** `rgba32float`, and premultiplied or linear formats, each with the host doing the conversion.
-- **Interface file.** Each package has a `ui.json` (schema: [`plugin-ui.schema.json`](plugin-ui.schema.json)), read without compiling anything. It holds `schema_version` and, per entry, whether the entry opens a dialog and its parameters with their controls. The menu's label, category, order, and shortcut defaults are in the manifest ([section 3.1](#31-version-1-manifestjson-schema)). The contract has no `describe-ui` export: the registry checks the interface file when it registers an entry, so a package registers without compiling.
+- **Interface file.** Each package has a `ui.json` (schema: [`plugin-ui.schema.json`](plugin-ui.schema.json)), read without compiling anything. It holds `schema_version` and, per entry, whether the entry opens a dialog and its parameters with their controls. The menu's label, category, order, and shortcut defaults are in the manifest ([section 3.1](#31-version-2-manifestjson-schema)). The contract has no `describe-ui` export: the registry checks the interface file when it registers an entry, so a package registers without compiling.
 - **Controls.** `float`, `int`, `checkbox`, `choice`, `color`, `seed`, `angle`, and `center_offset` (a pair of numbers). These are the engine's `Float`, `Int`, `Checkbox`, `Choice`, `Color`, and `Seed` controls, plus `Angle` and `CenterOffset`. **Later in 1.x:** `Radio`, `step`, `unit`, `logarithmic`, `help`, `visible_if`, collapsible sections, `InfoText`, and the dialog's `title`, `width_hint`, and `live_preview_default`.
 - **Unknown fields.** `ui.json` and `manifest.json` have a `schema_version`. A file with a field its version does not define is refused, so a newer package fails clearly on an older OpenPaintR.
 - **Package translations.** `i18n/<language>.json`, one file per bundled language code, named as the catalogs in `translations/` are (`en-us`, `fr-fr`, `es-es`, `de-de`, `pt-br`, `it-it`, `ru-ru`, `ar-sa`, `zh-cn`, `ja-jp`), each at most 256 KiB. English is required. Keys are local to the package. A missing translation falls back to the package's English, then to the key.
@@ -165,6 +169,23 @@ interface types {
         mirror,
         wrap,
         transparent,
+    }
+
+    enum schedule {
+        parallel-tiles,
+        ordered-strips,
+    }
+
+    record source-rect {
+        x: s32,
+        y: s32,
+        w: u32,
+        h: u32,
+    }
+
+    record source-block {
+        rect: source-rect,
+        pixels: list<u8>,
     }
 
     record operation-context {
@@ -213,15 +234,30 @@ interface types {
         halo: u32,
         border: border-mode,
         format: pixel-format,
+        schedule: schedule,
         passes: list<gpu-pass>,
+    }
+
+    record strip-output {
+        pixels: list<u8>,
+        carry: list<u8>,
     }
 }
 
 world operation-plugin {
-    use types.{operation-context, param-entry, render-plan, tile-region};
+    use types.{operation-context, param-entry, render-plan, source-block, source-rect, strip-output, tile-region};
 
     export validate-params: func(ctx: operation-context, params: list<param-entry>) -> result<list<param-entry>, string>;
     export plan-render: func(ctx: operation-context, params: list<param-entry>) -> result<render-plan, string>;
+
+    // Called only when the manifest declares `capabilities.source_regions`;
+    // returns the rectangles of the source that rendering `region` reads, in
+    // document coordinates.
+    export source-regions: func(
+        ctx: operation-context,
+        params: list<param-entry>,
+        region: tile-region,
+    ) -> result<list<source-rect>, string>;
 
     // Called only when the manifest declares `capabilities.needs_reduction`;
     // an entry without a reduction returns an error.
@@ -238,13 +274,27 @@ world operation-plugin {
         partials: list<list<u8>>,
     ) -> result<list<u8>, string>;
 
+    // Called for each tile when `plan-render` returns `parallel-tiles`.
     export render-tile: func(
         ctx: operation-context,
         params: list<param-entry>,
         region: tile-region,
         src-pixels: list<u8>,
+        sources: list<source-block>,
         reduction: option<list<u8>>,
     ) -> result<list<u8>, string>;
+
+    // Called for each strip from top to bottom when `plan-render` returns
+    // `ordered-strips`; an entry that only uses `parallel-tiles` returns an error.
+    export render-strip: func(
+        ctx: operation-context,
+        params: list<param-entry>,
+        region: tile-region,
+        src-pixels: list<u8>,
+        sources: list<source-block>,
+        reduction: option<list<u8>>,
+        carry: option<list<u8>>,
+    ) -> result<strip-output, string>;
 }
 ```
 
@@ -259,6 +309,9 @@ The 1.0 changes from the prototype's first revision: `describe-ui` is removed; `
 3. During an interactive preview, visible tiles receive top priority. When a slider moves, the cancellation token interrupts the previous batch through the `wasmtime` epoch.
 4. For each tile, the host fills an expanded `(256 + 2 * halo) × (256 + 2 * halo)` buffer using the selected border mode at document edges. It then calls `render_tile` in a host thread pool, with one Wasm instance and `Store` per worker.
 5. When the manifest sets `needs_reduction`, the host first calls `reduce_tile` on every tile and `finish_reduction` once, and passes the result to every `render_tile` call.
+6. When the manifest sets `source_regions`, the host calls `source_regions` for each tile and passes the declared rectangles' pixels to `render_tile` as `sources`, in the declared order. Pixels outside the document follow the plan's border mode, as the halo does. One call may declare at most 4096 rectangles and 4,194,304 pixels in all, overlaps counted each time. When a tile's regions exceed that budget, the host splits the tile into four and asks again for each quarter, down to one pixel; a single pixel over the budget fails. The result does not depend on the splitting. Reductions receive no regions.
+
+**Ordered strips.** When `plan_render` returns the `ordered-strips` schedule, the host does not render tiles. It renders strips as wide as the selection's bounds and 256 pixels high, one after another from top to bottom, on one thread, through `render_strip`. Each strip receives the previous strip's `carry`, opaque bytes of at most 64 MiB (`none` for the first), and returns its own. A strip may declare source regions, but is never split. Error diffusion, where each pixel depends on output already computed, needs this schedule. A preview of such an entry renders from the top of the selection's bounds, and a change of parameter restarts it there. This schedule has no GPU passes, by design: a plan that returns both is refused.
 
 ### 5.2. GPU pipeline with WGSL shaders (`GpuPasses`)
 
@@ -280,6 +333,7 @@ Use this pipeline for costly parallel effects such as large-radius blurs, distor
 | `@group(0) @binding(2)` | `var<uniform> pass_params: PassUniforms` | The pass's own `uniform-bytes`. |
 | `@group(0) @binding(3)` | `var<uniform> host: HostUniforms` | The definition below. |
 | `@group(0) @binding(4)` | `var<storage, read> reduction: array<u32>` | The reduction's result, or one empty word when the entry has no reduction. |
+| `@group(0) @binding(5)` | `var source: texture_2d<f32>` | The whole source at document size, `rgba8unorm`, read with `textureLoad` only, for an entry that declares `source_regions`; a 1 × 1 transparent texture otherwise. The SDK's `source_load(p: vec2<i32>, border: u32) -> vec4<f32>` applies the border mode, numbered in the WIT order of `border-mode`, to coordinates outside the document, as the CPU path does. A document larger than the device's largest texture renders the entry on the CPU. |
 
 The host's uniform block has one definition, shared by these documents and the SDK's `gpu` module:
 
@@ -475,6 +529,26 @@ pub trait Operation: Send + Sync {
         region: TileRegion,
         src: TileView<'_>,
     ) -> Result<TileBuf, Diagnostic>;
+
+    /// Rectangles of the source, in document coordinates, that rendering
+    /// `region` reads beyond its halo. Empty by default. The host passes their
+    /// pixels in `TileView::sources`, within the budget of section 5.1.
+    fn source_regions(&self, ctx: &OperationContext, params: &ParamBag, region: TileRegion)
+        -> Result<Vec<SourceRect>, Diagnostic> {
+        Ok(Vec::new())
+    }
+
+    /// One strip of the `OrderedStrips` schedule, from top to bottom: writes
+    /// its output and returns the carry for the next strip. An error by default.
+    fn render_strip(
+        &self,
+        ctx: &OperationContext,
+        params: &ParamBag,
+        reduction: Option<&ReductionResult>,
+        region: TileRegion,
+        src: TileView<'_>,
+        carry: Option<&[u8]>,
+    ) -> Result<(TileBuf, Vec<u8>), Diagnostic>;
 }
 
 pub trait Reduction: Send + Sync {
@@ -492,7 +566,7 @@ pub trait OperationProvider {
 }
 ```
 
-`PartialReduction` and `ReductionResult` are opaque bytes, so a Wasm entry and a native entry pass through the same host code. A reduction receives the selection's coverage of each tile, in the WIT as `coverage`: one byte per pixel of the output area, row by row, without the halo, and absent without a selection. In the engine, `validate`, `plan`, `render_tile`, `reduce_tile`, and `finish_reduction` also receive the `CancelToken`; native entries ignore it.
+`PartialReduction` and `ReductionResult` are opaque bytes, so a Wasm entry and a native entry pass through the same host code. A reduction receives the selection's coverage of each tile, in the WIT as `coverage`: one byte per pixel of the output area, row by row, without the halo, and absent without a selection. In the engine, `validate`, `plan`, `source_regions`, `render_tile`, `render_strip`, `reduce_tile`, and `finish_reduction` also receive the `CancelToken`; native entries ignore it. `plan` returns a `RenderPlan` with the halo, the border mode, and the `Schedule` (`ParallelTiles` by default, or `OrderedStrips`). Native entries keep the defaults: no regions, parallel tiles.
 
 ### 7.2. Registration and menus
 
@@ -586,7 +660,7 @@ cargo test --release -p operation-registry-host -- --ignored --nocapture  # meas
 
 The SDK is a `#![no_std]` crate with `alloc`, built for `wasm32-wasip2`. It lives in `sdk/openpdnr-plugin-sdk/`, **outside** the project's workspace, with its own `Cargo.toml` and lock file (decision D10). It depends on no OpenPaintR crate, and it provides the WIT bindings, the export macro, and the helpers below.
 
-The author implements one trait. The reduction methods have defaults that return an error, so an entry without a reduction writes nothing for them.
+The author implements one trait. Only `plan_render` is required. An entry implements `render_tile` when its plan uses `ParallelTiles`, or `render_strip` when it uses `OrderedStrips`; the other one keeps its default, which returns an error. The reduction methods and `source_regions` have defaults too, so an entry writes only what it uses.
 
 ```rust
 pub trait EffectPlugin {
@@ -595,6 +669,10 @@ pub trait EffectPlugin {
 
     fn plan_render(&self, ctx: &OperationContext, params: &Params) -> Result<RenderPlan, String>;
 
+    /// Called only when the manifest sets `source_regions`. Default: no regions.
+    fn source_regions(&self, ctx: &OperationContext, params: &Params, region: &TileRegion)
+        -> Result<Vec<SourceRect>, String> { Ok(Vec::new()) }
+
     /// Called only when the manifest sets `needs_reduction`.
     fn reduce_tile(&self, ctx: &OperationContext, params: &Params,
         src: &TileView, coverage: Option<&[u8]>) -> Result<Vec<u8>, String> { Err("no reduction".into()) }
@@ -602,8 +680,15 @@ pub trait EffectPlugin {
         -> Result<Vec<u8>, String> { Err("no reduction".into()) }
 
     /// `reduction` is the result of `finish_reduction`, or `None` without a reduction.
+    /// For `ParallelTiles`. Default: an error.
     fn render_tile(&self, ctx: &OperationContext, params: &Params, reduction: Option<&[u8]>,
-        src: &TileView, dst: &mut TileMut) -> Result<(), String>;
+        src: &TileView, dst: &mut TileMut) -> Result<(), String> { Err("no parallel tiles".into()) }
+
+    /// For `OrderedStrips`: `carry` is what the strip above returned (`None` for the
+    /// first strip); the returned bytes go to the strip below. Default: an error.
+    fn render_strip(&self, ctx: &OperationContext, params: &Params, reduction: Option<&[u8]>,
+        src: &TileView, carry: Option<&[u8]>, dst: &mut TileMut) -> Result<Vec<u8>, String> {
+        Err("no ordered strips".into()) }
 }
 
 export_effect!(MyPlugin);
@@ -614,10 +699,11 @@ export_effect!(MyPlugin);
 | `sdk::meta` | Document context (`OperationContext`): size, primary and secondary colors, selection bounds, seed, and DPI. |
 | `sdk::ui` | `UiBuilder`, which writes the `ui.json` file from the same description the plugin's parameter reads use, so the two cannot disagree. Its controls are the 1.0 list of section 6.1. |
 | `sdk::params` | Typed reads by key through `Params` (`f32_or`, `i32_or`, `bool_or`, `color_or`, `seed_or`, `choice_or`, and `pair_or`). |
-| `sdk::tile` | `TileView::rgba8(x, y)` reads the expanded input at coordinates relative to the output area's top-left corner (`i32`, valid from `-halo` to the size plus `halo`), and panics outside it. `TileMut::set_rgba8` writes the output. Pixels are `rgba8` only. |
-| `sdk::plan` | `RenderPlan` with `cpu_tiles(halo, border, format)`, and the re-exported `BorderMode` and `PixelFormat` (`Rgba8Unorm` is the only format in 1.0). `passes` stay empty until step 7. |
+| `sdk::tile` | `TileView::rgba8(x, y)` reads the expanded input at coordinates relative to the output area's top-left corner (`i32`, valid from `-halo` to the size plus `halo`), and panics outside it. `TileView::source(x, y)` reads a declared source region in document coordinates and returns `None` outside every block. `TileRegion` is the output area passed to `source_regions`. `TileMut::set_rgba8` writes the output. Pixels are `rgba8` only. |
+| `sdk::source` | `SourceRect`, a rectangle in document coordinates, and `merge_rects`, which merges a list down to the host's rectangle limit (also re-exported at the crate root). |
+| `sdk::plan` | `RenderPlan` with `cpu_tiles(halo, border, format)` and `cpu_strips(halo, border, format)`, the `Schedule` each sets, and the re-exported `BorderMode` and `PixelFormat` (`Rgba8Unorm` is the only format in 1.0). `passes` stay empty until step 7. |
 | `sdk::effect` | The `EffectPlugin` trait of this section. |
 | `sdk::math` | `exp`, `floor`, `round`, and `sqrt` on `f64`, re-exported from `libm`, so that results are the same on every platform (rule A7). |
 | `sdk::simd` | `Rgba`, four `i32` lanes with `add`, `scale`, and `clamp`. On `wasm32` with `simd128` the lanes are a `v128`; otherwise they are plain arithmetic. Both give the same integers. |
-| `sdk::gpu` | **Later in step 7:** `PlanBuilder` for `render-plan` passes, and the `HostUniforms` struct of section 5.2 as `#[repr(C)]` `Pod`. |
+| `sdk::gpu` | **Later in step 7:** `PlanBuilder` for `render-plan` passes, the `HostUniforms` struct of section 5.2 as `#[repr(C)]` `Pod`, and `source_load`, the WGSL helper that reads the whole source bound at binding 5. |
 | `export_effect!` | Macro that generates the WIT exports from one `EffectPlugin` implementation, reductions included. The type must implement `Default`; the host calls each export on a fresh value of it. |

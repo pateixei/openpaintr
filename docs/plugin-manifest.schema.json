@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "OpenPaintR plugin manifest (manifest.json), schema version 1, API 1.0",
+  "title": "OpenPaintR plugin manifest (manifest.json), schema version 2, API 1.0",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "id", "name", "version", "api_version", "author", "license", "wasm", "entries"],
   "properties": {
-    "schema_version": { "const": 1 },
+    "schema_version": { "const": 2 },
     "id": { "type": "string", "pattern": "^[a-z0-9._-]+$", "maxLength": 128 },
     "name": { "type": "string", "minLength": 1, "maxLength": 128 },
     "version": {
@@ -19,7 +19,7 @@
     "entries": {
       "type": "array",
       "minItems": 1,
-      "maxItems": 64,
+      "maxItems": 1,
       "uniqueItems": true,
       "items": { "$ref": "#/$defs/entry" }
     }
@@ -64,13 +64,14 @@
     "capabilities": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["needs_reduction", "max_halo_px", "needs_seed", "supports_repeat", "gpu_wgsl"],
+      "required": ["needs_reduction", "max_halo_px", "needs_seed", "supports_repeat", "gpu_wgsl", "source_regions"],
       "properties": {
         "needs_reduction": { "type": "boolean" },
         "max_halo_px": { "type": "integer", "minimum": 0, "maximum": 1024 },
         "needs_seed": { "type": "boolean" },
         "supports_repeat": { "type": "boolean" },
-        "gpu_wgsl": { "type": "boolean" }
+        "gpu_wgsl": { "type": "boolean" },
+        "source_regions": { "type": "boolean" }
       }
     },
     "shader": {

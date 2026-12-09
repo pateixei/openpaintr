@@ -14,6 +14,7 @@ macro_rules! messages {
 }
 
 messages! {
+    CARRY_TOO_LARGE = "operation-carry-too-large" => "The operation passed more data between strips than allowed";
     DUPLICATE_OPERATION = "operation-duplicate" => "An operation with this identifier is already registered";
     EMPTY_SELECTION = "empty-selection" => "Empty selection";
     INVALID_OPERATION = "operation-invalid-description" => "The operation describes itself incorrectly";
@@ -23,6 +24,7 @@ messages! {
     MISSING_ACTIVE_LAYER = "missing-active-layer" => "No active layer";
     NOT_A_REGULAR_FILE = "error.not-a-regular-file" => "The path is not a regular file.";
     RESERVED_OPERATION_ID = "operation-reserved-id" => "This identifier is reserved for OpenPaintR's own operations";
+    SOURCE_TOO_LARGE = "operation-source-too-large" => "The operation asked to read more of the image than one call may read";
 }
 
 pub fn invalid_input(message: Message) -> io::Error {
