@@ -1,0 +1,8 @@
+source.png radius=2
+source.png radius=7 quality=3
+source.png radius=25 gamma_boost=1.5
+edge-alpha.png radius=10 quality=4
+edge-alpha.png radius=300
+impulse-alpha.png radius=5 quality=1
+cube.png radius=0.5
+object.png radius=60 gamma_boost=-0.5 quality=4

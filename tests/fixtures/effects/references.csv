@@ -1,0 +1,183 @@
+test,input,effect,parameters,output
+1,source.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=0; Quality=3,001-gaussian-source-default.png
+2,cube.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=0; Quality=3,002-gaussian-cube-default.png
+3,impulse.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=0; Quality=3,003-gaussian-impulse-default.png
+4,impulse-alpha.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=0; Quality=3,004-gaussian-impulse-alpha-default.png
+5,edge.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=0; Quality=3,005-gaussian-edge-default.png
+6,edge-alpha.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=0; Quality=3,006-gaussian-edge-alpha-default.png
+7,impulse.png,Blurs > Gaussian Blur,Radius=1; Gamma Boost=0; Quality=3,007-gaussian-impulse-radius1.png
+8,edge-alpha.png,Blurs > Gaussian Blur,Radius=1; Gamma Boost=0; Quality=3,008-gaussian-edge-alpha-radius1.png
+10,impulse.png,Blurs > Gaussian Blur,Radius=10; Gamma Boost=0; Quality=3,010-gaussian-impulse-radius10.png
+11,edge-alpha.png,Blurs > Gaussian Blur,Radius=10; Gamma Boost=0; Quality=3,011-gaussian-edge-alpha-radius10.png
+13,impulse.png,Blurs > Gaussian Blur,Radius=30; Gamma Boost=0; Quality=3,013-gaussian-impulse-radius30.png
+14,edge-alpha.png,Blurs > Gaussian Blur,Radius=30; Gamma Boost=0; Quality=3,014-gaussian-edge-alpha-radius30.png
+16,impulse.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=2.00; Quality=3,016-gaussian-impulse-gammaMAX.png
+17,edge-alpha.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=2.00; Quality=3,017-gaussian-edge-alpha-gammaMAX.png
+19,impulse.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=0; Quality=1,019-gaussian-impulse-qualityMIN.png
+20,edge-alpha.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=0; Quality=1,020-gaussian-edge-alpha-qualityMIN.png
+22,impulse.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=0; Quality=4,022-gaussian-impulse-qualityMAX.png
+23,edge-alpha.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=0; Quality=4,023-gaussian-edge-alpha-qualityMAX.png
+25,source.png,Blurs > Square Blur,Radius=6; Gamma Boost=0,025-square-source-default.png
+26,cube.png,Blurs > Square Blur,Radius=6; Gamma Boost=0,026-square-cube-default.png
+27,impulse.png,Blurs > Square Blur,Radius=6; Gamma Boost=0,027-square-impulse-default.png
+28,impulse-alpha.png,Blurs > Square Blur,Radius=6; Gamma Boost=0,028-square-impulse-alpha-default.png
+29,edge.png,Blurs > Square Blur,Radius=6; Gamma Boost=0,029-square-edge-default.png
+30,edge-alpha.png,Blurs > Square Blur,Radius=6; Gamma Boost=0,030-square-edge-alpha-default.png
+31,impulse.png,Blurs > Square Blur,Radius=1; Gamma Boost=0,031-square-impulse-radius1.png
+32,edge-alpha.png,Blurs > Square Blur,Radius=1; Gamma Boost=0,032-square-edge-alpha-radius1.png
+34,impulse.png,Blurs > Square Blur,Radius=2.5; Gamma Boost=0,034-square-impulse-radius2.5.png
+35,edge-alpha.png,Blurs > Square Blur,Radius=2.5; Gamma Boost=0,035-square-edge-alpha-radius2.5.png
+37,impulse.png,Blurs > Square Blur,Radius=30; Gamma Boost=0,037-square-impulse-radius30.png
+38,edge-alpha.png,Blurs > Square Blur,Radius=30; Gamma Boost=0,038-square-edge-alpha-radius30.png
+40,impulse.png,Blurs > Square Blur,Radius=6; Gamma Boost=2.00,040-square-impulse-gammaMAX.png
+41,edge-alpha.png,Blurs > Square Blur,Radius=6; Gamma Boost=2.00,041-square-edge-alpha-gammaMAX.png
+43,source.png,Photo > Sharpen,Amount=2; Threshold=0,043-sharpen-source-default.png
+44,cube.png,Photo > Sharpen,Amount=2; Threshold=0,044-sharpen-cube-default.png
+45,impulse.png,Photo > Sharpen,Amount=2; Threshold=0,045-sharpen-impulse-default.png
+46,impulse-alpha.png,Photo > Sharpen,Amount=2; Threshold=0,046-sharpen-impulse-alpha-default.png
+47,edge.png,Photo > Sharpen,Amount=2; Threshold=0,047-sharpen-edge-default.png
+48,edge-alpha.png,Photo > Sharpen,Amount=2; Threshold=0,048-sharpen-edge-alpha-default.png
+49,impulse.png,Photo > Sharpen,Amount=0.00; Threshold=0,049-sharpen-impulse-amountMIN.png
+50,edge.png,Photo > Sharpen,Amount=0.00; Threshold=0,050-sharpen-edge-amountMIN.png
+51,ramp.png,Photo > Sharpen,Amount=0.00; Threshold=0,051-sharpen-ramp-amountMIN.png
+53,impulse.png,Photo > Sharpen,Amount=1; Threshold=0,053-sharpen-impulse-amount1.png
+54,edge.png,Photo > Sharpen,Amount=1; Threshold=0,054-sharpen-edge-amount1.png
+55,ramp.png,Photo > Sharpen,Amount=1; Threshold=0,055-sharpen-ramp-amount1.png
+57,impulse.png,Photo > Sharpen,Amount=10.00; Threshold=0,057-sharpen-impulse-amountMAX.png
+58,edge.png,Photo > Sharpen,Amount=10.00; Threshold=0,058-sharpen-edge-amountMAX.png
+59,ramp.png,Photo > Sharpen,Amount=10.00; Threshold=0,059-sharpen-ramp-amountMAX.png
+61,impulse.png,Photo > Sharpen,Amount=2; Threshold=1.00,061-sharpen-impulse-thresholdMAX.png
+62,edge.png,Photo > Sharpen,Amount=2; Threshold=1.00,062-sharpen-edge-thresholdMAX.png
+63,ramp.png,Photo > Sharpen,Amount=2; Threshold=1.00,063-sharpen-ramp-thresholdMAX.png
+65,source.png,Distort > Pixelate,Cell size=2,065-pixelate-source-default.png
+66,cube.png,Distort > Pixelate,Cell size=2,066-pixelate-cube-default.png
+67,impulse.png,Distort > Pixelate,Cell size=2,067-pixelate-impulse-default.png
+68,impulse-alpha.png,Distort > Pixelate,Cell size=2,068-pixelate-impulse-alpha-default.png
+69,edge.png,Distort > Pixelate,Cell size=2,069-pixelate-edge-default.png
+70,edge-alpha.png,Distort > Pixelate,Cell size=2,070-pixelate-edge-alpha-default.png
+71,source.png,Distort > Pixelate,Cell size=3,071-pixelate-source-cell3.png
+72,ramp.png,Distort > Pixelate,Cell size=3,072-pixelate-ramp-cell3.png
+73,edge-alpha.png,Distort > Pixelate,Cell size=3,073-pixelate-edge-alpha-cell3.png
+75,source.png,Distort > Pixelate,Cell size=10,075-pixelate-source-cell10.png
+76,ramp.png,Distort > Pixelate,Cell size=10,076-pixelate-ramp-cell10.png
+77,edge-alpha.png,Distort > Pixelate,Cell size=10,077-pixelate-edge-alpha-cell10.png
+79,source.png,Distort > Pixelate,Cell size=64,079-pixelate-source-cell64.png
+80,ramp.png,Distort > Pixelate,Cell size=64,080-pixelate-ramp-cell64.png
+81,edge-alpha.png,Distort > Pixelate,Cell size=64,081-pixelate-edge-alpha-cell64.png
+83,source.png,Stylize > Edge Detect,Strength=0.5; Blurring=0,083-edge-source-default.png
+84,cube.png,Stylize > Edge Detect,Strength=0.5; Blurring=0,084-edge-cube-default.png
+85,impulse.png,Stylize > Edge Detect,Strength=0.5; Blurring=0,085-edge-impulse-default.png
+86,impulse-alpha.png,Stylize > Edge Detect,Strength=0.5; Blurring=0,086-edge-impulse-alpha-default.png
+87,edge.png,Stylize > Edge Detect,Strength=0.5; Blurring=0,087-edge-edge-default.png
+88,edge-alpha.png,Stylize > Edge Detect,Strength=0.5; Blurring=0,088-edge-edge-alpha-default.png
+89,impulse.png,Stylize > Edge Detect,Strength=0.00; Blurring=0,089-edge-impulse-strengthMIN.png
+90,edge.png,Stylize > Edge Detect,Strength=0.00; Blurring=0,090-edge-edge-strengthMIN.png
+91,ramp.png,Stylize > Edge Detect,Strength=0.00; Blurring=0,091-edge-ramp-strengthMIN.png
+93,impulse.png,Stylize > Edge Detect,Strength=1.00; Blurring=0,093-edge-impulse-strengthMAX.png
+94,edge.png,Stylize > Edge Detect,Strength=1.00; Blurring=0,094-edge-edge-strengthMAX.png
+95,ramp.png,Stylize > Edge Detect,Strength=1.00; Blurring=0,095-edge-ramp-strengthMAX.png
+97,impulse.png,Stylize > Edge Detect,Strength=0.5; Blurring=1,097-edge-impulse-blurring1.png
+98,edge.png,Stylize > Edge Detect,Strength=0.5; Blurring=1,098-edge-edge-blurring1.png
+99,ramp.png,Stylize > Edge Detect,Strength=0.5; Blurring=1,099-edge-ramp-blurring1.png
+101,impulse.png,Stylize > Edge Detect,Strength=0.5; Blurring=10.00,101-edge-impulse-blurringMAX.png
+102,edge.png,Stylize > Edge Detect,Strength=0.5; Blurring=10.00,102-edge-edge-blurringMAX.png
+103,ramp.png,Stylize > Edge Detect,Strength=0.5; Blurring=10.00,103-edge-ramp-blurringMAX.png
+105,gray.png,Noise > Add Noise,Intensity=64; Color Saturation=100; Coverage=100,105-noise-gray-default.png
+106,source.png,Noise > Add Noise,Intensity=64; Color Saturation=100; Coverage=100,106-noise-source-default.png
+107,edge-alpha.png,Noise > Add Noise,Intensity=64; Color Saturation=100; Coverage=100,107-noise-edge-alpha-default.png
+108,gray.png,Noise > Add Noise,Intensity=10; Color Saturation=100; Coverage=100,108-noise-gray-intensity10.png
+109,ramp.png,Noise > Add Noise,Intensity=10; Color Saturation=100; Coverage=100,109-noise-ramp-intensity10.png
+110,gray.png,Noise > Add Noise,Intensity=100; Color Saturation=100; Coverage=100,110-noise-gray-intensityMAX.png
+111,ramp.png,Noise > Add Noise,Intensity=100; Color Saturation=100; Coverage=100,111-noise-ramp-intensityMAX.png
+112,gray.png,Noise > Add Noise,Intensity=64; Color Saturation=0; Coverage=100,112-noise-gray-color0.png
+113,ramp.png,Noise > Add Noise,Intensity=64; Color Saturation=0; Coverage=100,113-noise-ramp-color0.png
+114,gray.png,Noise > Add Noise,Intensity=64; Color Saturation=400; Coverage=100,114-noise-gray-colorMAX.png
+115,ramp.png,Noise > Add Noise,Intensity=64; Color Saturation=400; Coverage=100,115-noise-ramp-colorMAX.png
+116,gray.png,Noise > Add Noise,Intensity=64; Color Saturation=100; Coverage=25,116-noise-gray-coverage25.png
+117,ramp.png,Noise > Add Noise,Intensity=64; Color Saturation=100; Coverage=25,117-noise-ramp-coverage25.png
+118,gray.png,Noise > Add Noise,Intensity=64; Color Saturation=100; Coverage=100,118-noise-gray-repeat-a.png
+119,gray.png,Noise > Add Noise,Intensity=64; Color Saturation=100; Coverage=100,119-noise-gray-repeat-b.png
+120,object.png,Object > Drop Shadow,Shadow Radius=10; Distance=10; Angle=-45; Opacity=0.75,120-shadow-object-default.png
+121,edge-alpha.png,Object > Drop Shadow,Shadow Radius=10; Distance=10; Angle=-45; Opacity=0.75,121-shadow-edge-alpha-default.png
+122,object.png,Object > Drop Shadow,Shadow Radius=0; Distance=10; Angle=-45; Opacity=0.75,122-shadow-object-shadow0.png
+123,object.png,Object > Drop Shadow,Shadow Radius=10; Distance=25; Angle=-45; Opacity=0.75,123-shadow-object-distance25.png
+124,object.png,Object > Drop Shadow,Shadow Radius=10; Distance=10; Angle=90; Opacity=0.75,124-shadow-object-angle90.png
+125,object.png,Object > Drop Shadow,Shadow Radius=10; Distance=10; Angle=-45; Opacity=1,125-shadow-object-opacity1.png
+127,edge.png,Photo > Straighten,Angle=5,127-straighten-edge-angle5.png
+128,source.png,Photo > Straighten,Angle=5,128-straighten-source-angle5.png
+130,edge.png,Photo > Straighten,Angle=-12.5,130-straighten-edge-angle-12.5.png
+131,source.png,Photo > Straighten,Angle=-12.5,131-straighten-source-angle-12.5.png
+133,edge.png,Photo > Straighten,Angle=45,133-straighten-edge-angle45.png
+134,source.png,Photo > Straighten,Angle=45,134-straighten-source-angle45.png
+201,impulse.png,Blurs > Gaussian Blur,Radius=0.5; Gamma Boost=0; Quality=3,201-gaussian-impulse-radius0.5.png
+202,impulse.png,Blurs > Gaussian Blur,Radius=1.5; Gamma Boost=0; Quality=3,202-gaussian-impulse-radius1.5.png
+203,impulse.png,Blurs > Gaussian Blur,Radius=2.5; Gamma Boost=0; Quality=3,203-gaussian-impulse-radius2.5.png
+204,impulse.png,Blurs > Gaussian Blur,Radius=3; Gamma Boost=0; Quality=3,204-gaussian-impulse-radius3.png
+205,impulse.png,Blurs > Gaussian Blur,Radius=4; Gamma Boost=0; Quality=3,205-gaussian-impulse-radius4.png
+206,impulse.png,Blurs > Gaussian Blur,Radius=5; Gamma Boost=0; Quality=3,206-gaussian-impulse-radius5.png
+207,impulse.png,Blurs > Gaussian Blur,Radius=6; Gamma Boost=0; Quality=3,207-gaussian-impulse-radius6.png
+208,impulse.png,Blurs > Gaussian Blur,Radius=7; Gamma Boost=0; Quality=3,208-gaussian-impulse-radius7.png
+209,impulse.png,Blurs > Gaussian Blur,Radius=8; Gamma Boost=0; Quality=3,209-gaussian-impulse-radius8.png
+210,impulse.png,Blurs > Gaussian Blur,Radius=9; Gamma Boost=0; Quality=3,210-gaussian-impulse-radius9.png
+211,impulse.png,Blurs > Gaussian Blur,Radius=12; Gamma Boost=0; Quality=3,211-gaussian-impulse-radius12.png
+212,impulse.png,Blurs > Gaussian Blur,Radius=15; Gamma Boost=0; Quality=3,212-gaussian-impulse-radius15.png
+213,impulse.png,Blurs > Gaussian Blur,Radius=20; Gamma Boost=0; Quality=3,213-gaussian-impulse-radius20.png
+214,impulse.png,Blurs > Gaussian Blur,Radius=50; Gamma Boost=0; Quality=3,214-gaussian-impulse-radius50.png
+215,impulse.png,Blurs > Gaussian Blur,Radius=100; Gamma Boost=0; Quality=3,215-gaussian-impulse-radius100.png
+216,impulse.png,Blurs > Gaussian Blur,Radius=200; Gamma Boost=0; Quality=3,216-gaussian-impulse-radius200.png
+217,impulse.png,Blurs > Gaussian Blur,Radius=300; Gamma Boost=0; Quality=3,217-gaussian-impulse-radius300.png
+218,edge-alpha.png,Blurs > Gaussian Blur,Radius=0.5; Gamma Boost=0; Quality=3,218-gaussian-edge-alpha-radius0.5.png
+219,edge-alpha.png,Blurs > Gaussian Blur,Radius=1.5; Gamma Boost=0; Quality=3,219-gaussian-edge-alpha-radius1.5.png
+220,edge-alpha.png,Blurs > Gaussian Blur,Radius=2.5; Gamma Boost=0; Quality=3,220-gaussian-edge-alpha-radius2.5.png
+221,edge-alpha.png,Blurs > Gaussian Blur,Radius=3; Gamma Boost=0; Quality=3,221-gaussian-edge-alpha-radius3.png
+222,edge-alpha.png,Blurs > Gaussian Blur,Radius=4; Gamma Boost=0; Quality=3,222-gaussian-edge-alpha-radius4.png
+223,edge-alpha.png,Blurs > Gaussian Blur,Radius=5; Gamma Boost=0; Quality=3,223-gaussian-edge-alpha-radius5.png
+224,edge-alpha.png,Blurs > Gaussian Blur,Radius=6; Gamma Boost=0; Quality=3,224-gaussian-edge-alpha-radius6.png
+225,edge-alpha.png,Blurs > Gaussian Blur,Radius=7; Gamma Boost=0; Quality=3,225-gaussian-edge-alpha-radius7.png
+226,edge-alpha.png,Blurs > Gaussian Blur,Radius=8; Gamma Boost=0; Quality=3,226-gaussian-edge-alpha-radius8.png
+227,edge-alpha.png,Blurs > Gaussian Blur,Radius=9; Gamma Boost=0; Quality=3,227-gaussian-edge-alpha-radius9.png
+228,edge-alpha.png,Blurs > Gaussian Blur,Radius=12; Gamma Boost=0; Quality=3,228-gaussian-edge-alpha-radius12.png
+229,edge-alpha.png,Blurs > Gaussian Blur,Radius=15; Gamma Boost=0; Quality=3,229-gaussian-edge-alpha-radius15.png
+230,edge-alpha.png,Blurs > Gaussian Blur,Radius=20; Gamma Boost=0; Quality=3,230-gaussian-edge-alpha-radius20.png
+231,edge-alpha.png,Blurs > Gaussian Blur,Radius=50; Gamma Boost=0; Quality=3,231-gaussian-edge-alpha-radius50.png
+232,edge-alpha.png,Blurs > Gaussian Blur,Radius=100; Gamma Boost=0; Quality=3,232-gaussian-edge-alpha-radius100.png
+233,edge-alpha.png,Blurs > Gaussian Blur,Radius=200; Gamma Boost=0; Quality=3,233-gaussian-edge-alpha-radius200.png
+234,edge-alpha.png,Blurs > Gaussian Blur,Radius=300; Gamma Boost=0; Quality=3,234-gaussian-edge-alpha-radius300.png
+235,impulse.png,Blurs > Gaussian Blur,Radius=1; Gamma Boost=0; Quality=1,235-gaussian-impulse-radius1-quality1.png
+236,impulse.png,Blurs > Gaussian Blur,Radius=3; Gamma Boost=0; Quality=1,236-gaussian-impulse-radius3-quality1.png
+237,impulse.png,Blurs > Gaussian Blur,Radius=5; Gamma Boost=0; Quality=1,237-gaussian-impulse-radius5-quality1.png
+238,impulse.png,Blurs > Gaussian Blur,Radius=10; Gamma Boost=0; Quality=1,238-gaussian-impulse-radius10-quality1.png
+239,impulse.png,Blurs > Gaussian Blur,Radius=30; Gamma Boost=0; Quality=1,239-gaussian-impulse-radius30-quality1.png
+240,impulse.png,Blurs > Gaussian Blur,Radius=100; Gamma Boost=0; Quality=1,240-gaussian-impulse-radius100-quality1.png
+241,impulse.png,Blurs > Gaussian Blur,Radius=1; Gamma Boost=0; Quality=2,241-gaussian-impulse-radius1-quality2.png
+242,impulse.png,Blurs > Gaussian Blur,Radius=3; Gamma Boost=0; Quality=2,242-gaussian-impulse-radius3-quality2.png
+243,impulse.png,Blurs > Gaussian Blur,Radius=5; Gamma Boost=0; Quality=2,243-gaussian-impulse-radius5-quality2.png
+244,impulse.png,Blurs > Gaussian Blur,Radius=10; Gamma Boost=0; Quality=2,244-gaussian-impulse-radius10-quality2.png
+245,impulse.png,Blurs > Gaussian Blur,Radius=30; Gamma Boost=0; Quality=2,245-gaussian-impulse-radius30-quality2.png
+246,impulse.png,Blurs > Gaussian Blur,Radius=100; Gamma Boost=0; Quality=2,246-gaussian-impulse-radius100-quality2.png
+247,impulse.png,Blurs > Gaussian Blur,Radius=1; Gamma Boost=0; Quality=4,247-gaussian-impulse-radius1-quality4.png
+248,impulse.png,Blurs > Gaussian Blur,Radius=3; Gamma Boost=0; Quality=4,248-gaussian-impulse-radius3-quality4.png
+249,impulse.png,Blurs > Gaussian Blur,Radius=5; Gamma Boost=0; Quality=4,249-gaussian-impulse-radius5-quality4.png
+250,impulse.png,Blurs > Gaussian Blur,Radius=10; Gamma Boost=0; Quality=4,250-gaussian-impulse-radius10-quality4.png
+251,impulse.png,Blurs > Gaussian Blur,Radius=30; Gamma Boost=0; Quality=4,251-gaussian-impulse-radius30-quality4.png
+252,impulse.png,Blurs > Gaussian Blur,Radius=100; Gamma Boost=0; Quality=4,252-gaussian-impulse-radius100-quality4.png
+253,edge-alpha.png,Blurs > Gaussian Blur,Radius=1; Gamma Boost=0; Quality=1,253-gaussian-edge-alpha-radius1-quality1.png
+254,edge-alpha.png,Blurs > Gaussian Blur,Radius=3; Gamma Boost=0; Quality=1,254-gaussian-edge-alpha-radius3-quality1.png
+255,edge-alpha.png,Blurs > Gaussian Blur,Radius=5; Gamma Boost=0; Quality=1,255-gaussian-edge-alpha-radius5-quality1.png
+256,edge-alpha.png,Blurs > Gaussian Blur,Radius=10; Gamma Boost=0; Quality=1,256-gaussian-edge-alpha-radius10-quality1.png
+257,edge-alpha.png,Blurs > Gaussian Blur,Radius=30; Gamma Boost=0; Quality=1,257-gaussian-edge-alpha-radius30-quality1.png
+258,edge-alpha.png,Blurs > Gaussian Blur,Radius=100; Gamma Boost=0; Quality=1,258-gaussian-edge-alpha-radius100-quality1.png
+259,edge-alpha.png,Blurs > Gaussian Blur,Radius=1; Gamma Boost=0; Quality=2,259-gaussian-edge-alpha-radius1-quality2.png
+260,edge-alpha.png,Blurs > Gaussian Blur,Radius=3; Gamma Boost=0; Quality=2,260-gaussian-edge-alpha-radius3-quality2.png
+261,edge-alpha.png,Blurs > Gaussian Blur,Radius=5; Gamma Boost=0; Quality=2,261-gaussian-edge-alpha-radius5-quality2.png
+262,edge-alpha.png,Blurs > Gaussian Blur,Radius=10; Gamma Boost=0; Quality=2,262-gaussian-edge-alpha-radius10-quality2.png
+263,edge-alpha.png,Blurs > Gaussian Blur,Radius=30; Gamma Boost=0; Quality=2,263-gaussian-edge-alpha-radius30-quality2.png
+264,edge-alpha.png,Blurs > Gaussian Blur,Radius=100; Gamma Boost=0; Quality=2,264-gaussian-edge-alpha-radius100-quality2.png
+265,edge-alpha.png,Blurs > Gaussian Blur,Radius=1; Gamma Boost=0; Quality=4,265-gaussian-edge-alpha-radius1-quality4.png
+266,edge-alpha.png,Blurs > Gaussian Blur,Radius=3; Gamma Boost=0; Quality=4,266-gaussian-edge-alpha-radius3-quality4.png
+267,edge-alpha.png,Blurs > Gaussian Blur,Radius=5; Gamma Boost=0; Quality=4,267-gaussian-edge-alpha-radius5-quality4.png
+268,edge-alpha.png,Blurs > Gaussian Blur,Radius=10; Gamma Boost=0; Quality=4,268-gaussian-edge-alpha-radius10-quality4.png
+269,edge-alpha.png,Blurs > Gaussian Blur,Radius=30; Gamma Boost=0; Quality=4,269-gaussian-edge-alpha-radius30-quality4.png
+270,edge-alpha.png,Blurs > Gaussian Blur,Radius=100; Gamma Boost=0; Quality=4,270-gaussian-edge-alpha-radius100-quality4.png
+271,source.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=0; Quality=4,271-gaussian-source-radius2-quality4.png
+272,source.png,Blurs > Gaussian Blur,Radius=2; Gamma Boost=0; Quality=2,272-gaussian-source-radius2-quality2.png
