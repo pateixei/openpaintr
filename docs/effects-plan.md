@@ -115,7 +115,7 @@ Edge Detect lacks Paint.NET's fourth control, **Overlay Edges** (a check box, un
 
 The investigation of Gaussian Blur that the owner asked for found that, from radius 5 at Quality 1 and 2 and from radius 7 at Quality 3, Paint.NET keeps each pass only at even coordinates and interpolates the odd ones; Quality 4 never does. With that rule, 72 of its 90 cases meet the target, up from 60. Open: Quality 1 and 2 from radius 10, Quality 3 from radius 20 on the semi-transparent edge, radius 300, and the Quality 4 residual.
 
-`tests/fixtures/effects/determinism-cases.txt` now lists 20 cases over the six effects, as `<package> <input> <parameters>`. On December 10, 2026, all 20 gave identical bytes on Linux, Windows (cross-compiled build), and macOS (native build, Rust 1.100.1).
+`tests/fixtures/effects/determinism-cases.txt` now lists 20 cases over the six effects, as `<package> <input> <parameters>`. On December 10, 2026, all 20 gave identical bytes on Linux, Windows (cross-compiled build), and macOS (native build, Rust 1.100.1). The owner checked the effects in the program. *Wave 1 signed off by the project owner on December 10, 2026; benchmarks deferred.* Its open points (Overlay Edges, Prewitt, Pixelate's other modes and anchor, and the remaining Gaussian Blur differences) are covered by the next collection.
 
 ## 5. Acceptance criteria of each effect
 
