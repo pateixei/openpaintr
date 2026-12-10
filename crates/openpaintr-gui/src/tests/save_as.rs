@@ -50,7 +50,9 @@ fn save_as_offers_every_writable_format_with_documents_first() {
             .map(|codec| codec.format().id.trim_start_matches("openpaintr."))
             .collect()
     };
-    let flat = ["png", "jpeg", "bmp", "tga", "tiff", "gif"];
+    let flat = [
+        "png", "jpeg", "bmp", "tga", "tiff", "gif", "webp", "dds", "jxl", "jxr",
+    ];
     assert_eq!(ids(SaveAim::SaveAs)[0], "pdn");
     assert_eq!(ids(SaveAim::SaveAs)[1..], flat);
     assert_eq!(ids(SaveAim::Export), flat);

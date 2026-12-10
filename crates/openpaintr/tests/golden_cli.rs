@@ -297,6 +297,25 @@ TIFF image (.tif, .tiff): read, write\n  \
 GIF image (.gif): read, write\n  \
 --option dithering=<0 to 8> [default: 7]\n  \
 --option threshold=<0 to 255> [default: 128]\n\
+WebP image (.webp): read, write\n  \
+--option preset=default|picture|photo|drawing|icon|text [default: photo]\n  \
+--option quality=<0 to 100> [default: 95]\n  \
+--option effort=<0 to 9> [default: 7]\n  \
+--option lossless=true|false [default: false]\n\
+DirectDraw Surface (DDS) (.dds): read, write\n  \
+--option format=bc1|bc1-srgb|bc2|bc2-srgb|bc3|bc3-srgb|bc4|bc5|bc5-signed|bc6h|bc7|bc7-srgb|bgra8|bgra8-srgb|bgrx8|bgrx8-srgb|rgba8|rgba8-srgb|bgr5a1|bgra4|b5g6r5|bgr8|l8|r8g8 [default: bc1]\n  \
+--option speed=fast|medium|slow [default: medium]\n  \
+--option metric=perceptual|uniform [default: perceptual]\n  \
+--option cube=true|false [default: false]\n  \
+--option mipmaps=true|false [default: false]\n  \
+--option filter=bicubic|bilinear|lanczos|fant|nearest [default: bicubic]\n\
+JPEG XL image (.jxl): read, write\n  \
+--option quality=<0 to 100> [default: 90]\n  \
+--option lossless=true|false [default: false]\n  \
+--option effort=<1 to 9> [default: 7]\n\
+JPEG XR image (.jxr, .wdp, .wmp): read, write\n  \
+--option quality=<0 to 100> [default: 90]\n  \
+--option depth=auto|32|24 [default: auto]\n\
 ";
 
 /// The console program, which is the command line on Windows, answers every

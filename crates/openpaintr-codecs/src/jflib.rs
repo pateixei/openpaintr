@@ -6,14 +6,16 @@ use std::io::{self, Write};
 use gfx::{FMT_ARGB, FMT_XRGB, Surface};
 use img_core::{
     ERR_CANCEL, ERR_LIMIT, ERR_NOMEM, ERR_UNSUPPORTED, IMF_ANIMATED, IMF_FLOAT, IMF_ORIENT_APPLIED,
-    IMGD_PROBE, IMGD_STRAIGHT, IMR_INCH, ImgDec, ImgMeta, ImgOpt,
+    IMGD_EXIF, IMGD_ICC, IMGD_PROBE, IMGD_STRAIGHT, IMGD_XMP, IMR_INCH, IOF_EMBED_EXIF,
+    IOF_EMBED_ICC, IOF_EMBED_XMP, ImgDec, ImgMeta, ImgOpt,
 };
 use openpaintr_core::{
-    DEFAULT_DPI, Document, MAX_PIXELS, Pixel, check_image_dimensions, out_of_memory,
-    try_vec_with_capacity,
+    DEFAULT_DPI, Document, MAX_METADATA_BLOCK, MAX_PIXELS, Metadata, Pixel, check_image_dimensions,
+    out_of_memory, try_vec_with_capacity,
 };
 
 use crate::messages::{invalid_image, unsupported_variant};
+use crate::meta;
 use crate::{Choice, Decoded, Job, Loss, OptionKind, OptionSpec, Options, Source, invalid_option};
 
 /// Whether a file keeps transparency, in 32 bits, or not, in 24.
@@ -72,6 +74,16 @@ pub(crate) fn depth_losses(options: &Options, losses: &mut Vec<Loss>) {
     }
 }
 
+/// Paint.NET's quality, 0 to 100, as JFLib takes it: from 1, 0 meaning its
+/// default.
+pub(crate) fn quality(options: &Options) -> io::Result<u32> {
+    one_or_more(options.integer("quality")?)
+}
+
+pub(crate) fn one_or_more(value: i64) -> io::Result<u32> {
+    u32::try_from(value.max(1)).map_err(|_| invalid_option())
+}
+
 /// A reader of JFLib: the file, the surface to fill, options, and what it found.
 pub(crate) type Decoder = fn(&[u8], &mut Surface, &ImgDec, &mut ImgMeta) -> i32;
 /// A writer of JFLib.
@@ -110,6 +122,46 @@ pub(crate) fn decode_bytes(
     decoder: Decoder,
     several: Loss,
 ) -> io::Result<Decoded> {
+    decode_flags(bytes, job, decoder, several, 0).map(|(decoded, _)| decoded)
+}
+
+/// Reads a file with its ICC profile, EXIF block, and XMP packet, which JFLib
+/// finds in the format's own places.
+pub(crate) fn decode_with_metadata(
+    input: &mut dyn Source,
+    job: &Job,
+    decoder: Decoder,
+    several: Loss,
+) -> io::Result<Decoded> {
+    job.cancel.check()?;
+    let bytes = job.limits.read_file(input)?;
+    let (mut decoded, meta) = decode_flags(
+        &bytes,
+        job,
+        decoder,
+        several,
+        IMGD_ICC | IMGD_EXIF | IMGD_XMP,
+    )?;
+    let metadata = Metadata {
+        color_profile: meta.icc,
+        exif: meta.exif,
+        xmp: meta.xmp,
+        ..Metadata::default()
+    };
+    if metadata != Metadata::default() {
+        let Decoded { document, losses } = &mut decoded;
+        meta::attach(document, metadata, losses);
+    }
+    Ok(decoded)
+}
+
+fn decode_flags(
+    bytes: &[u8],
+    job: &Job,
+    decoder: Decoder,
+    several: Loss,
+    extra: u32,
+) -> io::Result<(Decoded, ImgMeta)> {
     job.cancel.check()?;
     let maxpx = job.limits.max_pixels.clamp(1, MAX_PIXELS);
     let options = |flags| ImgDec {
@@ -135,7 +187,7 @@ pub(crate) fn decode_bytes(
     }
 
     let (mut surface, mut meta) = (Surface::default(), ImgMeta::default());
-    let code = decoder(bytes, &mut surface, &options(0), &mut meta);
+    let code = decoder(bytes, &mut surface, &options(extra), &mut meta);
     if code != 0 {
         return Err(failure(code, job));
     }
@@ -182,10 +234,11 @@ pub(crate) fn decode_bytes(
     if meta.bits > 8 {
         losses.push(Loss::Depth);
     }
-    Ok(Decoded {
+    let decoded = Decoded {
         document: Document::from_pixels(size.0, size.1, pixels, resolution)?,
         losses,
-    })
+    };
+    Ok((decoded, meta))
 }
 
 /// The pixels turned as the EXIF orientation `orientation`, from 2 to 8, asks.
@@ -251,6 +304,31 @@ pub(crate) fn encode(
     output: &mut dyn Write,
     job: &Job,
 ) -> io::Result<()> {
+    encode_embedding(document, background, options, encoder, output, job, false)
+}
+
+/// As [`encode`], also embedding the document's ICC profile, EXIF block, and
+/// XMP packet where the format keeps them.
+pub(crate) fn encode_with_metadata(
+    document: &Document,
+    background: Option<[u8; 3]>,
+    options: ImgOpt,
+    encoder: Encoder,
+    output: &mut dyn Write,
+    job: &Job,
+) -> io::Result<()> {
+    encode_embedding(document, background, options, encoder, output, job, true)
+}
+
+fn encode_embedding(
+    document: &Document,
+    background: Option<[u8; 3]>,
+    options: ImgOpt,
+    encoder: Encoder,
+    output: &mut dyn Write,
+    job: &Job,
+    embed: bool,
+) -> io::Result<()> {
     job.cancel.check()?;
     let surface = composite(document, background)?;
     let (x, y) = document.resolution_dpi();
@@ -262,13 +340,30 @@ pub(crate) fn encode(
         };
         (dpi * 65536.0).round().min(f64::from(u32::MAX)) as u32
     };
-    let meta = ImgMeta {
+    let mut meta = ImgMeta {
         dpix: fixed(x),
         dpiy: fixed(y),
         resunit: IMR_INCH,
         ..ImgMeta::default()
     };
+    let mut flags = options.flags;
+    if embed {
+        let metadata = document.metadata();
+        meta.icc.clone_from(&metadata.color_profile);
+        meta.exif = meta::saved_exif(document, MAX_METADATA_BLOCK)?;
+        meta.xmp = meta::saved_xmp(&metadata.xmp);
+        for (block, flag) in [
+            (&meta.icc, IOF_EMBED_ICC),
+            (&meta.exif, IOF_EMBED_EXIF),
+            (&meta.xmp, IOF_EMBED_XMP),
+        ] {
+            if !block.is_empty() {
+                flags |= flag;
+            }
+        }
+    }
     let options = ImgOpt {
+        flags,
         meta: Some(&meta),
         cancel: Some(job.cancel.flag()),
         ..options

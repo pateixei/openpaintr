@@ -266,7 +266,7 @@ save false: tabs=1 name=\"saved.pdn\" project=Some(\"no/such/directory.pdn\") un
 ";
 
 const CHOICES: &str = "\
-filters [(\"Supported files\", [\"pdn\", \"png\", \"jpg\", \"jpeg\", \"jpe\", \"jfif\", \"bmp\", \"dib\", \"rle\", \"tga\", \"tif\", \"tiff\", \"gif\"]), (\"GIF image\", [\"gif\"]), (\"TIFF image\", [\"tif\", \"tiff\"]), (\"TGA image\", [\"tga\"]), (\"BMP image\", [\"bmp\", \"dib\", \"rle\"]), (\"JPEG image\", [\"jpg\", \"jpeg\", \"jpe\", \"jfif\"]), (\"PNG image\", [\"png\"]), (\"Paint.NET document\", [\"pdn\"])]\n\
+filters [(\"Supported files\", [\"pdn\", \"png\", \"jpg\", \"jpeg\", \"jpe\", \"jfif\", \"bmp\", \"dib\", \"rle\", \"tga\", \"tif\", \"tiff\", \"gif\", \"webp\", \"dds\", \"jxl\", \"jxr\", \"wdp\", \"wmp\"]), (\"JPEG XR image\", [\"jxr\", \"wdp\", \"wmp\"]), (\"JPEG XL image\", [\"jxl\"]), (\"DirectDraw Surface (DDS)\", [\"dds\"]), (\"WebP image\", [\"webp\"]), (\"GIF image\", [\"gif\"]), (\"TIFF image\", [\"tif\", \"tiff\"]), (\"TGA image\", [\"tga\"]), (\"BMP image\", [\"bmp\", \"dib\", \"rle\"]), (\"JPEG image\", [\"jpg\", \"jpeg\", \"jpe\", \"jfif\"]), (\"PNG image\", [\"png\"]), (\"Paint.NET document\", [\"pdn\"])]\n\
 new as png: Some((\"new.png\", false))\n\
 old as png: Some((\"old.png\", true))\n\
 old.png as png: Some((\"old.png\", false))\n\

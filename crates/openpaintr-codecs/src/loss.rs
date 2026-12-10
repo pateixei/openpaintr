@@ -16,6 +16,8 @@ pub enum Loss {
     Animation,
     /// Only the first page of a file was opened.
     Pages,
+    /// Only the full-size image of a texture was opened.
+    Mipmaps,
     /// Samples of more than 8 bits were reduced.
     Depth,
     /// A save keeps at most 256 colors.
@@ -39,7 +41,7 @@ pub enum Loss {
 }
 
 impl Loss {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::LayersMerged,
         Self::TransparencyRemoved,
         Self::TransparencyReduced,
@@ -48,6 +50,7 @@ impl Loss {
         Self::TooLarge,
         Self::Animation,
         Self::Pages,
+        Self::Mipmaps,
         Self::Depth,
         Self::Colors,
         Self::ColorProfile,
@@ -115,6 +118,10 @@ impl Loss {
             ),
             Self::Animation => ("loss.animation", "Only the first frame was opened."),
             Self::Pages => ("loss.pages", "Only the first page was opened."),
+            Self::Mipmaps => (
+                "loss.mipmaps",
+                "Only the first full-size image of the texture was opened, without its mipmaps, other faces, or other array elements.",
+            ),
             Self::Depth => ("loss.depth", "Colors were reduced to 8 bits per channel."),
         };
         Message { key, text }

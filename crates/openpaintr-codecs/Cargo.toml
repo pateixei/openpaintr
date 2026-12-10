@@ -20,6 +20,11 @@ jflib-img-jpeg.workspace = true
 jflib-img-bmp.workspace = true
 jflib-img-tga.workspace = true
 jflib-img-tiff.workspace = true
+jflib-img-webp.workspace = true
+jflib-img-dds.workspace = true
+jflib-img-jxl.workspace = true
+jflib-img-jxl-enc.workspace = true
+jflib-img-jxr.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

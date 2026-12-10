@@ -342,3 +342,54 @@ fn packets_that_passed_through_paint_net_reach_other_formats() -> io::Result<()>
     assert_eq!(again.metadata().photoshop, before.photoshop);
     Ok(())
 }
+
+#[test]
+fn webp_and_jxl_keep_the_profile_exif_and_xmp() -> io::Result<()> {
+    for id in ["openpaintr.webp", "openpaintr.jxl"] {
+        keeps_profile_exif_and_xmp(id)?;
+    }
+    Ok(())
+}
+
+fn keeps_profile_exif_and_xmp(id: &str) -> io::Result<()> {
+    let first = open("openpaintr.png", "full.png")?.document;
+    let source = first.metadata().clone();
+    assert!(!source.color_profile.is_empty() && !source.exif.is_empty() && !source.xmp.is_empty());
+    let saved = write(id, &first)?;
+    let second = read(id, &saved)?;
+    let kept = second.document.metadata();
+    if id == "openpaintr.jxl" {
+        // Lossy JPEG XL codes an sRGB profile as its built-in sRGB encoding,
+        // as libjxl does: the colors mean the same, the bytes are not kept.
+        assert!(kept.color_profile.is_empty());
+    } else {
+        assert_eq!(kept.color_profile, source.color_profile);
+    }
+    assert_eq!(kept.xmp, upright(&source.xmp));
+    assert!(contains(&kept.exif, MAKER));
+    // What the format has no place for is reported before saving.
+    assert!(losses(id, &first).contains(&Loss::Metadata));
+    // A document without metadata writes none.
+    let plain = Document::from_pixels(2, 2, vec![Pixel([1, 2, 3, 255]); 4], None)?;
+    let bare = read(id, &write(id, &plain)?)?.document;
+    assert_eq!(bare.metadata(), &Metadata::default());
+    Ok(())
+}
+
+#[test]
+fn jxr_keeps_the_profile_xmp_and_resolution() -> io::Result<()> {
+    let id = "openpaintr.jxr";
+    let first = open("openpaintr.png", "full.png")?.document;
+    let source = first.metadata().clone();
+    let second = read(id, &write(id, &first)?)?.document;
+    let kept = second.metadata();
+    assert_eq!(kept.color_profile, source.color_profile);
+    assert_eq!(kept.xmp, upright(&source.xmp));
+    // Stored as 32-bit floats.
+    let ((x, y), (x0, y0)) = (second.resolution_dpi(), first.resolution_dpi());
+    assert!((x - x0).abs() < 1e-3 && (y - y0).abs() < 1e-3);
+    // JPEG XR has no place for the EXIF block here.
+    assert!(kept.exif.is_empty());
+    assert!(losses(id, &first).contains(&Loss::Metadata));
+    Ok(())
+}

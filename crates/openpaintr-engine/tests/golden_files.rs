@@ -123,8 +123,8 @@ fn documents_without_metadata_write_the_same_bytes() -> io::Result<()> {
 }
 
 /// "plain" is the layered sample at 96 dpi; "printed" its composite at 300 by
-/// 150 dpi, which TGA and GIF do not write. PNG writes it since the color and metadata
-/// item.
+/// 150 dpi, which TGA, GIF, WebP, DDS, and JPEG XL do not write. PNG writes it
+/// since the color and metadata item.
 const PLAIN: &str = "\
 openpaintr.pdn plain 9105 b8a18fdd6eeae62d
 openpaintr.pdn printed 6856 eacbf242175f27d3
@@ -140,6 +140,14 @@ openpaintr.tiff plain 1358 605df65bf7824624
 openpaintr.tiff printed 1358 bddbabdf9d60e9f5
 openpaintr.gif plain 1526 d8a86887b302c72b
 openpaintr.gif printed 1526 d8a86887b302c72b
+openpaintr.webp plain 396 ade62955db9d6827
+openpaintr.webp printed 396 ade62955db9d6827
+openpaintr.dds plain 608 8e921b0ebbc4dbca
+openpaintr.dds printed 608 8e921b0ebbc4dbca
+openpaintr.jxl plain 336 c2852a383586c9d0
+openpaintr.jxl printed 336 c2852a383586c9d0
+openpaintr.jxr plain 955 f545033ea4a232b6
+openpaintr.jxr printed 955 22be3175519b0d26
 ";
 
 /// What reading `path` gives: whether it is a document, its size and layers, or

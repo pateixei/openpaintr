@@ -14,6 +14,13 @@ from pathlib import Path
 
 from PIL import Image, ImageChops
 
+try:  # Pillow reads JPEG XL only with this plugin.
+    import pillow_jxl  # noqa: F401
+
+    READS_JXL = True
+except ImportError:
+    READS_JXL = False
+
 ROOT = Path(__file__).resolve().parent.parent
 PROGRAM = str(Path(sys.argv[1]).resolve())
 
@@ -56,13 +63,28 @@ def main():
         image.save(few)
         sources = [ROOT / "tests" / "fixtures" / "images" / "png" / "rgba.png", few]
         count = 0
+        skipped_jxl = False
         for source, (extension, options) in itertools.product(sources, formats()):
             names = list(options)
             for values in itertools.product(*(options[name] for name in names)):
                 chosen = [f"{name}={value}" for name, value in zip(names, values)]
                 output = Path(directory) / f"{count}.{extension}"
                 count += 1
-                if extension == "pdn":
+                # Pillow reads no PDN; a cube map needs a cross-shaped image.
+                if extension == "pdn" or "cube=true" in chosen:
+                    continue
+                if extension == "jxl" and not READS_JXL:
+                    skipped_jxl = True
+                    continue
+                # Pillow reads no JPEG XR; jxrlib and Paint.NET 5.2 are checked by hand.
+                if extension == "jxr":
+                    continue
+                # Valid DXGI formats that Pillow does not read; Paint.NET 5.2
+                # writes and reads them.
+                if extension == "dds" and any(
+                    f"format={kind}" in chosen
+                    for kind in ("r8g8", "bc1-srgb", "bc2-srgb", "bc3-srgb", "bgra8-srgb", "bgrx8-srgb")
+                ):
                     continue
                 arguments = ["convert", str(source), str(output)]
                 for option in chosen:
@@ -73,7 +95,13 @@ def main():
                         written.load()
                         if written.size != original.size:
                             failures.append(f"{extension} {chosen}: size {written.size}")
-                        lossless = extension in ("png", "bmp", "tga", "tif")
+                        lossless = (
+                            extension in ("png", "bmp", "tga", "tif")
+                            or (extension in ("webp", "jxl") and "lossless=true" in chosen)
+                            or (extension == "dds" and any(
+                                f"format={kind}" in chosen
+                                for kind in ("bgra8", "bgra8-srgb", "rgba8", "rgba8-srgb")))
+                        )
                         exact = lossless and not any(
                             value in ("24", "rgb24-white", "rgb24-black", "palette") for value in values
                         )
@@ -89,6 +117,8 @@ def main():
                 except Exception as error:  # Reported, and the rest is checked.
                     failures.append(f"{extension} {chosen}: {error}")
         print(f"{count} files written, {len(failures)} problems")
+        if skipped_jxl:
+            print("JPEG XL not checked: install pillow-jxl-plugin")
     print("\n".join(failures))
     return 1 if failures else 0
 

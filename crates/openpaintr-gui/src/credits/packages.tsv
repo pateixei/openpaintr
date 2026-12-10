@@ -148,20 +148,25 @@ image	0.25.10	MIT OR Apache-2.0	https://github.com/image-rs/image
 indexmap	2.14.2	Apache-2.0 OR MIT	https://github.com/indexmap-rs/indexmap
 itertools	0.14.0	MIT OR Apache-2.0	https://github.com/rust-itertools/itertools
 itoa	1.0.19	MIT OR Apache-2.0	https://github.com/dtolnay/itoa
-jflib-compress	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
-jflib-crypto	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
-jflib-gfx	0.2.1	(MIT OR Apache-2.0) AND MIT	https://github.com/JFLibrary/JFLib
-jflib-img-bmp	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
-jflib-img-core	0.2.1	(MIT OR Apache-2.0) AND (MIT OR Unlicense) AND Zlib AND MIT	https://github.com/JFLibrary/JFLib
-jflib-img-gif	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
-jflib-img-jpeg	0.2.1	(MIT OR Apache-2.0) AND IJG AND BSD-3-Clause AND Zlib AND (MIT OR Unlicense)	https://github.com/JFLibrary/JFLib
-jflib-img-pdn	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
-jflib-img-png	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
-jflib-img-tga	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
-jflib-img-tiff	0.2.1	(MIT OR Apache-2.0) AND libtiff	https://github.com/JFLibrary/JFLib
-jflib-plat	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
-jflib-rt	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
-jflib-simd	0.2.1	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
+jflib-compress	0.2.2	(MIT OR Apache-2.0) AND (MIT OR Unlicense) AND Zlib AND MIT	https://github.com/JFLibrary/JFLib
+jflib-crypto	0.2.2	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
+jflib-gfx	0.2.2	(MIT OR Apache-2.0) AND MIT	https://github.com/JFLibrary/JFLib
+jflib-img-bmp	0.2.2	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
+jflib-img-core	0.2.2	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
+jflib-img-dds	0.2.2	(MIT OR Apache-2.0) AND MIT	https://github.com/JFLibrary/JFLib
+jflib-img-gif	0.2.2	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
+jflib-img-jpeg	0.2.2	(MIT OR Apache-2.0) AND IJG AND BSD-3-Clause AND Zlib AND (MIT OR Unlicense)	https://github.com/JFLibrary/JFLib
+jflib-img-jxl	0.2.2	(MIT OR Apache-2.0) AND BSD-3-Clause	https://github.com/JFLibrary/JFLib
+jflib-img-jxl-enc	0.2.2	(MIT OR Apache-2.0) AND BSD-3-Clause	https://github.com/JFLibrary/JFLib
+jflib-img-jxr	0.2.2	(MIT OR Apache-2.0) AND BSD-2-Clause	https://github.com/JFLibrary/JFLib
+jflib-img-pdn	0.2.2	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
+jflib-img-png	0.2.2	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
+jflib-img-tga	0.2.2	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
+jflib-img-tiff	0.2.2	(MIT OR Apache-2.0) AND libtiff	https://github.com/JFLibrary/JFLib
+jflib-img-webp	0.2.2	(MIT OR Apache-2.0) AND BSD-3-Clause	https://github.com/JFLibrary/JFLib
+jflib-plat	0.2.2	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
+jflib-rt	0.2.2	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
+jflib-simd	0.2.2	MIT OR Apache-2.0	https://github.com/JFLibrary/JFLib
 leb128fmt	0.1.0	MIT OR Apache-2.0	https://github.com/bluk/leb128fmt
 libc	0.2.191	MIT OR Apache-2.0	https://github.com/rust-lang/libc
 libloading	0.8.9	ISC	https://github.com/nagisa/rust_libloading/

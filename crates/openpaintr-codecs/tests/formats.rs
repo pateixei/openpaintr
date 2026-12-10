@@ -8,7 +8,9 @@ use std::{
     sync::Arc,
 };
 
-use openpaintr_codecs::{CancelToken, Codec, Decoded, Job, Loss, Options, Registry};
+use openpaintr_codecs::{
+    CancelToken, Codec, Decoded, Job, Loss, OptionKind, Options, Registry, Value,
+};
 use openpaintr_core::{Document, Pixel};
 
 const SIDE: (u32, u32) = (32, 24);
@@ -341,6 +343,7 @@ fn animations_open_their_first_image_and_say_so() -> io::Result<()> {
     for (id, name) in [
         ("openpaintr.gif", "gif/animated.gif"),
         ("openpaintr.png", "png/animated.png"),
+        ("openpaintr.webp", "webp/animated.webp"),
     ] {
         let format = codec(id);
         assert_eq!(
@@ -367,5 +370,234 @@ fn gif_reports_transparency_removed_when_threshold_is_zero() -> io::Result<()> {
             Loss::Colors,
         ]
     );
+    Ok(())
+}
+
+#[test]
+fn webp_writes_lossless_quality_effort_and_presets() -> io::Result<()> {
+    let webp = codec("openpaintr.webp");
+    let document = sample()?;
+    // Lossless keeps every pixel and its transparency.
+    let exact = write(&*webp, &document, &[("lossless", "true")])?;
+    let decoded = read(&*webp, &exact)?;
+    assert_eq!(decoded.losses, []);
+    assert_eq!(decoded.document.layer_count(), 1);
+    assert_eq!(worst(&decoded.document, |pixel| pixel)?, 0);
+    // Lossy keeps transparency exactly and the colors closely.
+    let lossy = write(&*webp, &document, &[])?;
+    assert!(worst(&read(&*webp, &lossy)?.document, |pixel| pixel)? <= 12);
+    let small = write(&*webp, &document, &[("quality", "0")])?;
+    assert!(small.len() < lossy.len(), "{} {}", small.len(), lossy.len());
+    // Each preset and effort writes a file that opens.
+    for preset in ["default", "picture", "photo", "drawing", "icon", "text"] {
+        for effort in ["0", "9"] {
+            let bytes = write(&*webp, &document, &[("preset", preset), ("effort", effort)])?;
+            assert!(
+                worst(&read(&*webp, &bytes)?.document, |pixel| pixel)? <= 16,
+                "{preset} {effort}"
+            );
+        }
+    }
+    // WebP holds no resolution.
+    assert_eq!(
+        losses(&*webp, &document, &[]),
+        [Loss::LayersMerged, Loss::Lossy, Loss::Resolution]
+    );
+    assert_eq!(
+        losses(&*webp, &document, &[("lossless", "true")]),
+        [Loss::LayersMerged, Loss::Resolution]
+    );
+    Ok(())
+}
+
+#[test]
+fn dds_writes_each_pixel_format_mipmaps_and_cube_maps() -> io::Result<()> {
+    let dds = codec("openpaintr.dds");
+    let document = sample()?;
+    let OptionKind::Choice { choices, .. } = dds
+        .options()
+        .iter()
+        .find(|spec| spec.key == "format")
+        .expect("format")
+        .kind
+    else {
+        panic!("a choice");
+    };
+    for choice in choices {
+        let bytes = write(&*dds, &document, &[("format", choice.value)])?;
+        let decoded = read(&*dds, &bytes)?;
+        assert_eq!(decoded.document.dimensions(), SIDE, "{}", choice.value);
+        // Uncompressed 8-bit formats with alpha keep every pixel.
+        if ["bgra8", "rgba8", "bgra8-srgb", "rgba8-srgb"].contains(&choice.value) {
+            assert_eq!(
+                worst(&decoded.document, |pixel| pixel)?,
+                0,
+                "{}",
+                choice.value
+            );
+            assert!(!losses(&*dds, &document, &[("format", choice.value)]).contains(&Loss::Lossy));
+        }
+    }
+    // BC1 keeps one bit of transparency, BC3 all of it; both are lossy.
+    assert_eq!(
+        losses(&*dds, &document, &[]),
+        [
+            Loss::LayersMerged,
+            Loss::Resolution,
+            Loss::TransparencyReduced,
+            Loss::Lossy
+        ]
+    );
+    assert_eq!(
+        losses(&*dds, &document, &[("format", "bc3")]),
+        [Loss::LayersMerged, Loss::Resolution, Loss::Lossy]
+    );
+    assert!(losses(&*dds, &document, &[("format", "bgrx8")]).contains(&Loss::TransparencyRemoved));
+    // Mipmaps add levels; opening reads the full-size one and says so.
+    let plain = write(&*dds, &document, &[("format", "bgra8")])?;
+    for filter in ["bicubic", "bilinear", "lanczos", "fant", "nearest"] {
+        let mipmapped = write(
+            &*dds,
+            &document,
+            &[("format", "bgra8"), ("mipmaps", "true"), ("filter", filter)],
+        )?;
+        assert!(mipmapped.len() > plain.len() * 5 / 4, "{filter}");
+        let decoded = read(&*dds, &mipmapped)?;
+        assert_eq!(decoded.losses, [Loss::Mipmaps]);
+        assert_eq!(worst(&decoded.document, |pixel| pixel)?, 0);
+    }
+    // Speed and error metric change BC7 and BC1.
+    let slow = write(&*dds, &document, &[("format", "bc7"), ("speed", "slow")])?;
+    let fast = write(&*dds, &document, &[("format", "bc7"), ("speed", "fast")])?;
+    assert!(
+        worst(&read(&*dds, &slow)?.document, |p| p)?
+            <= worst(&read(&*dds, &fast)?.document, |p| p)?
+    );
+    let uniform = write(&*dds, &document, &[("metric", "uniform")])?;
+    assert_ne!(uniform, write(&*dds, &document, &[])?);
+    // A cube map needs a 4 x 3 cross.
+    let cancel = CancelToken::new();
+    let mut options = Options::defaults(dds.options());
+    options.set(dds.options(), "cube", Value::Toggle(true))?;
+    let square = Document::from_pixels(8, 8, vec![Pixel([1, 2, 3, 255]); 64], None)?;
+    assert!(
+        dds.encode(&square, &options, &mut Vec::new(), &Job::new(&cancel))
+            .is_err()
+    );
+    let cross = Document::from_pixels(16, 12, vec![Pixel([9, 99, 199, 255]); 16 * 12], None)?;
+    let cube = write(&*dds, &cross, &[("format", "bgra8"), ("cube", "true")])?;
+    let opened = read(&*dds, &cube)?.document;
+    assert_eq!(opened.dimensions(), (16, 12));
+    Ok(())
+}
+
+#[test]
+fn jxl_writes_lossless_quality_and_effort() -> io::Result<()> {
+    let jxl = codec("openpaintr.jxl");
+    let document = sample()?;
+    let exact = write(&*jxl, &document, &[("lossless", "true")])?;
+    let decoded = read(&*jxl, &exact)?;
+    assert_eq!(decoded.losses, []);
+    assert_eq!(worst(&decoded.document, |pixel| pixel)?, 0);
+    let lossy = write(&*jxl, &document, &[])?;
+    // Quality 90 moves one saturated corner pixel of this small image by 33
+    // levels; the mean difference is about 1.
+    assert!(worst(&read(&*jxl, &lossy)?.document, |pixel| pixel)? <= 40);
+    let small = write(&*jxl, &document, &[("quality", "0")])?;
+    assert!(small.len() < lossy.len(), "{} {}", small.len(), lossy.len());
+    // The full encoder honors the effort.
+    let quick = write(&*jxl, &document, &[("effort", "1")])?;
+    let thorough = write(&*jxl, &document, &[("effort", "9")])?;
+    assert_ne!(quick, thorough);
+    assert!(worst(&read(&*jxl, &thorough)?.document, |pixel| pixel)? <= 40);
+    assert_eq!(
+        losses(&*jxl, &document, &[]),
+        [Loss::LayersMerged, Loss::Lossy, Loss::Resolution]
+    );
+    assert_eq!(
+        losses(&*jxl, &document, &[("lossless", "true")]),
+        [Loss::LayersMerged, Loss::Resolution]
+    );
+    Ok(())
+}
+
+#[test]
+fn jxr_writes_quality_and_bit_depth() -> io::Result<()> {
+    let jxr = codec("openpaintr.jxr");
+    let document = sample()?;
+    // Quality 100 is lossless, as in Windows' encoder.
+    let exact = write(&*jxr, &document, &[("quality", "100")])?;
+    assert_eq!(worst(&read(&*jxr, &exact)?.document, |pixel| pixel)?, 0);
+    let lossy = write(&*jxr, &document, &[])?;
+    assert!(worst(&read(&*jxr, &lossy)?.document, |pixel| pixel)? <= 12);
+    let small = write(&*jxr, &document, &[("quality", "0")])?;
+    assert!(small.len() < lossy.len(), "{} {}", small.len(), lossy.len());
+    // 24 bits flattens transparency onto white; 32 and Auto keep it.
+    let flat = read(
+        &*jxr,
+        &write(&*jxr, &document, &[("quality", "100"), ("depth", "24")])?,
+    )?;
+    assert!(worst(&flat.document, over([255, 255, 255]))? <= 1);
+    for depth in ["32", "auto"] {
+        let kept = write(&*jxr, &document, &[("quality", "100"), ("depth", depth)])?;
+        assert_eq!(
+            worst(&read(&*jxr, &kept)?.document, |pixel| pixel)?,
+            0,
+            "{depth}"
+        );
+    }
+    assert_eq!(
+        losses(&*jxr, &document, &[]),
+        [Loss::LayersMerged, Loss::Lossy]
+    );
+    assert_eq!(
+        losses(&*jxr, &document, &[("quality", "100"), ("depth", "24")]),
+        [Loss::LayersMerged, Loss::TransparencyRemoved]
+    );
+    Ok(())
+}
+
+#[test]
+fn dds_layouts_without_alpha_store_the_colors_opaque_as_previewed() -> io::Result<()> {
+    let dds = codec("openpaintr.dds");
+    let document = sample()?;
+    for format in ["bgrx8", "bgr8", "bgrx8-srgb"] {
+        let options = [("format", format)];
+        let decoded = read(&*dds, &write(&*dds, &document, &options)?)?;
+        let opaque = |pixel: Pixel| Pixel([pixel.0[0], pixel.0[1], pixel.0[2], 255]);
+        assert_eq!(worst(&decoded.document, opaque)?, 0, "{format}");
+        let mut previewed = document.composite()?;
+        let mut chosen = Options::defaults(dds.options());
+        let spec = dds.options().iter().find(|spec| spec.key == "format");
+        chosen.set(
+            dds.options(),
+            "format",
+            spec.expect("format").parse(format)?,
+        )?;
+        dds.preview(&chosen, &mut previewed);
+        assert_eq!(previewed, decoded.document.composite()?, "{format}");
+    }
+    Ok(())
+}
+
+#[test]
+fn jxr_previews_24_bits_flattened_as_written() -> io::Result<()> {
+    let jxr = codec("openpaintr.jxr");
+    let document = sample()?;
+    let set = [("quality", "100"), ("depth", "24")];
+    let written = read(&*jxr, &write(&*jxr, &document, &set)?)?.document;
+    let mut options = Options::defaults(jxr.options());
+    for (key, text) in set {
+        let spec = jxr.options().iter().find(|spec| spec.key == key);
+        options.set(jxr.options(), key, spec.expect("option").parse(text)?)?;
+    }
+    let mut previewed = document.composite()?;
+    jxr.preview(&options, &mut previewed);
+    let largest = previewed
+        .iter()
+        .zip(written.composite()?)
+        .flat_map(|(a, b)| (0..4).map(move |c| a.0[c].abs_diff(b.0[c])))
+        .max();
+    assert!(largest <= Some(1), "{largest:?}");
     Ok(())
 }

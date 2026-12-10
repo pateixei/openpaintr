@@ -6,6 +6,10 @@ independent of OpenPaintR's codecs, with the pixels that each should open as.
 Each image NAME comes with NAME.rgba: the width and height as two little-endian
 32-bit integers, then the pixels as RGBA bytes, row by row. Run it again only to
 add images: another version of Pillow may write the files differently.
+
+Files named paintnet-* were saved by Paint.NET 5.2 with its default options, and
+their .rgba pixels come from Paint.NET's own PNG export of them; they are copied
+in, not written by this script.
 """
 
 import io
@@ -169,6 +173,27 @@ def gif():
     save("gif", "animated.gif", frames[0], save_all=True, append_images=frames[1:], duration=100, loop=0)
 
 
+def webp():
+    rgba = source()
+    save("webp", "lossless.webp", rgba, lossless=True)
+    save("webp", "lossy.webp", rgba.convert("RGB"), quality=90)
+    save("webp", "lossy-alpha.webp", rgba, quality=90)
+    # Of an animation, the first frame opens.
+    frames = [rgba, rgba.rotate(180), rgba.rotate(90)]
+    save("webp", "animated.webp", rgba, save_all=True, append_images=frames[1:], duration=100, loop=0, lossless=True)
+
+
+def dds():
+    rgba = source()
+    save("dds", "rgba.dds", rgba)
+    save("dds", "rgb.dds", rgba.convert("RGB"))
+    save("dds", "dxt1.dds", rgba, pixel_format="DXT1")
+    save("dds", "dxt3.dds", rgba, pixel_format="DXT3")
+    save("dds", "dxt5.dds", rgba, pixel_format="DXT5")
+    # Pillow's DX10 headers ("BC3", "BC5") have an array size of 0 and a
+    # typeless format, which DirectXTex refuses too, so they are not references.
+
+
 def apng():
     rgba = source()
     frames = [rgba, rgba.rotate(180), rgba.rotate(90)]
@@ -293,7 +318,7 @@ def metadata():
     large.save(directory / "full.tif", "TIFF", tiffinfo=tags)
 
 
-FORMATS = {"png": png, "jpg": jpeg, "bmp": bmp, "tga": tga, "tif": tif, "gif": gif, "apng": apng,
+FORMATS = {"png": png, "jpg": jpeg, "bmp": bmp, "tga": tga, "tif": tif, "gif": gif, "webp": webp, "dds": dds, "apng": apng,
            "metadata": metadata}
 
 

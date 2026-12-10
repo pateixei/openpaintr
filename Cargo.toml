@@ -44,17 +44,22 @@ tempfile = "3"
 png = "0.18.1"
 # Zero-copy views between pixels and bytes.
 bytemuck = { version = "1.25", features = ["derive", "extern_crate_alloc"] }
-jflib-gfx = "=0.2.1"
-jflib-img-core = "=0.2.1"
-jflib-img-pdn = "=0.2.1"
-jflib-img-jpeg = "=0.2.1"
-jflib-img-bmp = "=0.2.1"
-jflib-img-tga = "=0.2.1"
-jflib-img-tiff = "=0.2.1"
-jflib-img-gif = "=0.2.1"
+jflib-gfx = "=0.2.2"
+jflib-img-core = "=0.2.2"
+jflib-img-pdn = "=0.2.2"
+jflib-img-jpeg = "=0.2.2"
+jflib-img-bmp = "=0.2.2"
+jflib-img-tga = "=0.2.2"
+jflib-img-tiff = "=0.2.2"
+jflib-img-gif = "=0.2.2"
+jflib-img-webp = "=0.2.2"
+jflib-img-dds = "=0.2.2"
+jflib-img-jxl = "=0.2.2"
+jflib-img-jxl-enc = "=0.2.2"
+jflib-img-jxr = "=0.2.2"
 # Use the host standard library for JFLib's runtime.
-jflib-plat = { version = "=0.2.1", features = ["std"] }
-jflib-rt = "=0.2.1"
+jflib-plat = { version = "=0.2.2", features = ["std"] }
+jflib-rt = "=0.2.2"
 arabic_reshaper = "0.4.2"
 unicode-bidi = "0.3.18"
 # Glyph outlines from the same font library egui lays text out with.
@@ -70,6 +75,14 @@ sha2 = { version = "0.10.9", default-features = false }
 # up to 30% slower (see the roadmap's copy-on-write measurements).
 [profile.release]
 codegen-units = 1
+
+# JFLib's worker threads have fixed 1 MB stacks, which the unoptimized JPEG XL
+# encoder overflows; its crates are optimized in development builds too.
+[profile.dev.package.jflib-img-jxl-enc]
+opt-level = 2
+
+[profile.dev.package.jflib-simd]
+opt-level = 2
 
 [workspace.lints.rust]
 unsafe_code = "deny"

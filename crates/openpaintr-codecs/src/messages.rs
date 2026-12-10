@@ -21,6 +21,10 @@ pub(crate) const UNSUPPORTED_VARIANT: Message = Message {
     key: "error.unsupported-variant",
     text: "This variant of the format is not supported.",
 };
+pub(crate) const CUBE_CROSS_SHAPE: Message = Message {
+    key: "error.dds-cube-cross",
+    text: "A cube map needs the image laid out as a cross of 4 × 3 square faces.",
+};
 
 /// The file is not what its format says it should be.
 pub(crate) fn invalid_image() -> io::Error {
@@ -77,6 +81,7 @@ mod tests {
             INVALID_OPTION,
             INVALID_IMAGE,
             UNSUPPORTED_VARIANT,
+            CUBE_CROSS_SHAPE,
         ]
         .into_iter()
         .chain(losses)

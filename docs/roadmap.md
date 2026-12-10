@@ -120,7 +120,7 @@ By the project owner's decision, **Common formats** comes before **Color and met
   **Acceptance criteria** — Those of the known bug about file dialogs: with any of them left open for a minute while browsing folders, GNOME on Wayland and on X11 does not report the program as unresponsive, the window keeps redrawing, and canceling and confirming behave as before. Choosing each format changes the extension, options, and listed losses, and the file written has that format. No existing file is replaced without confirmation. The alert appears only in the cases above, and each of its answers does what it says, also when saving from the prompt shown on closing. Text has keys in every bundled catalog. Tests drive both dialogs without the system dialog. *Crates:* `gui`. *Rules:* B3, B4, D1, D5, D7, F1, F3.
 
 - [x] **Cut and paste with soft edges.** Remove the halo left by cutting a feathered or smoothed selection and pasting it into another layer, with a **Merge** blend mode that adds opacities and a hidden layer of cut edges for programs without it ([design](merge-mode-design.md)). Signed off by the project owner on November 29, 2026, with the [limitations](merge-mode-design.md#known-limitations) listed there.
-- [ ] **Additional formats.** DDS, WebP, AVIF, HEIC/HEIF, JPEG XL, and JPEG XR. Document read and write support, variants, available Linux dependencies, and round-trip criteria for each codec. [v5 file formats](https://paint.net/doc/latest/index.html)
+- [ ] **Additional formats.** DDS, WebP, AVIF, HEIC/HEIF, JPEG XL, and JPEG XR. Document read and write support, variants, available Linux dependencies, and round-trip criteria for each codec. [v5 file formats](https://paint.net/doc/latest/index.html) Approved [design](additional-formats-design.md), December 10, 2026: WebP, DDS, JPEG XL, AVIF, and JPEG XR through JFLib 0.2.2; HEIC/HEIF is pending, left out for HEVC's patent pools and a color issue in its decoder. **WebP, DDS, JPEG XL, and JPEG XR** delivered and signed off by the project owner on December 10, 2026: Paint.NET 5.2 opens its own reference files in OpenPaintR within the stated tolerances, and opened all 50 test files OpenPaintR wrote without a warning. **AVIF is pending** like HEIC/HEIF, because JFLib's AVIF reader pulls in its HEVC decoder; the item stays open for both.
 - [ ] **Desktop and support.** Add printing and scanner or camera acquisition using Linux integrations, file associations and drag-and-drop, tool defaults and settings, themes, help, tutorials, About, and support and feedback links. Use the Linux distribution channel for updates.
 - [ ] **Touchscreen gestures.** Interpret raw multi-touch input on the canvas, because the window toolkit does not recognize gestures the way GTK applications do. Currently a single finger acts only as the left mouse button, and the pinch zoom that egui computes is never read. Add two-finger pinch to zoom and two-finger drag to pan, both anchored at the gesture's center; a long press as the secondary (right) button, so Paint.NET profile gestures such as the secondary color and `selection.relocate` work by touch; and two- and three-finger taps for undo and redo. Ignore strokes from additional touch points while a multi-finger gesture is active, and do not commit a stroke that turns into a gesture. Leave three- and four-finger system gestures to the compositor. Register each gesture under a stable identifier in the configurable shortcut system and `shortcuts.schema.json`, keep it distinct from keyboard and mouse identifiers, and map it in the Paint.NET and Adobe profiles. Show touch gestures on the **Mouse** tab with translation keys in every bundled catalog. Treat touchpad pinch (`Event::Zoom`) as canvas zoom when the window toolkit delivers it. Pen pressure and tilt are a separate item. This item is groundwork for future macOS and iPadOS support.
 
@@ -422,16 +422,16 @@ The screenshot shows 13 format families and 24 extensions. **All Image Types** i
 | Paint.NET | `.pdn` | Reads and writes layers |
 | PNG | `.png` | Reads and writes (see the matrix) |
 | JPEG | `.jpg`, `.jpeg`, `.jpe`, `.jfif`, `.exif` | Reads and writes; the `.exif` extension is not offered |
-| JPEG XL | `.jxl` | Planned for phase 4 |
-| AV1 (AVIF) | `.avif` | Planned for phase 4 |
-| HEIC | `.heic`, `.heif`, `.hif` | Planned for phase 4 |
-| WebP | `.webp` | Planned for phase 4 |
-| DirectDraw Surface (DDS) | `.dds` | Planned for phase 4 |
+| JPEG XL | `.jxl` | Reads the first frame; writes (see the [design](additional-formats-design.md)) |
+| AV1 (AVIF) | `.avif` | Pending: JFLib's reader pulls in HEVC (see the [design](additional-formats-design.md)) |
+| HEIC | `.heic`, `.heif`, `.hif` | Pending: HEVC's patent pools (see the [design](additional-formats-design.md)) |
+| WebP | `.webp` | Reads the first frame; writes (see the [design](additional-formats-design.md)) |
+| DirectDraw Surface (DDS) | `.dds` | Reads the first mipmap level; writes 24 of 30 layouts (see the [design](additional-formats-design.md)) |
 | TIFF | `.tiff`, `.tif` | Reads the first page; writes |
 | GIF | `.gif` | Reads the first frame; writes |
 | BMP | `.bmp`, `.dib`, `.rle` | Reads and writes |
 | TGA | `.tga` | Reads and writes |
-| JPEG XR | `.jxr`, `.wdp`, `.wmp` | Planned for phase 4 |
+| JPEG XR | `.jxr`, `.wdp`, `.wmp` | Reads and writes (see the [design](additional-formats-design.md)) |
 
 ### Format support matrix
 
@@ -446,6 +446,10 @@ State after step 2 of **Color and metadata** (architecture rules in [architectur
 | TGA (`.tga`, by extension) | True color, gray, palette, run-length encoding | 32 or 24 bits; run-length encoding; background color | Not kept | None | Nothing |
 | TIFF (`.tif`, `.tiff`) | The first page: RGB, gray, palette, CMYK, 16 bits, fax and common compressions; orientation applied. Floating point is refused | No compression, LZW, Deflate, or PackBits | Read and written | Profile, EXIF fields as tags, XMP, IPTC, Photoshop resources; no thumbnail | Other pages, reduced depth, sub-directories, a gray or CMYK profile |
 | GIF (`.gif`) | The first frame, interlace, transparency | 256 colors; dithering level; transparency threshold | Not kept | None | Animation |
+| WebP (`.webp`) | Lossy, lossless, transparency; the first frame | Preset; quality 0 to 100; effort 0 to 9; lossless | Not kept | Profile, EXIF, XMP | Animation |
+| DDS (`.dds`) | Every layout JFLib reads; the first mipmap level, array element, or a cube map as a cross; float layouts clamped | 24 of Paint.NET's 30 layouts; BC6H/BC7 speed; error metric; cube map from a cross; mipmaps with five filters | Not kept | None | Mipmaps |
+| JPEG XL (`.jxl`) | The first frame; depths above 8 bits reduced | Quality 0 to 100; lossless; effort 1 to 9 | Not kept | Profile (lossy files write an sRGB profile as built-in sRGB), EXIF, XMP | Animation, reduced depth |
+| JPEG XR (`.jxr`, `.wdp`, `.wmp`) | Every variant JFLib reads; depths above 8 bits reduced | Quality 0 to 100 (100 is lossless); 32 or 24 bits, or chosen from the image | Read and written | Profile, XMP | Reduced depth |
 
 ### Photoshop PSD
 

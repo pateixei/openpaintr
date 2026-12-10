@@ -15,6 +15,11 @@ fn tolerance(name: &str) -> u8 {
     match name {
         // Decoders of JPEG may round differently.
         _ if name.ends_with(".jpg") || name == "rgb-jpeg.tif" => 2,
+        // Decoders of block compression round its interpolated colors
+        // differently; Paint.NET's own files match exactly.
+        _ if name.starts_with("dxt") && name.ends_with(".dds") => 1,
+        // Paint.NET's and JFLib's JPEG XL decoders round differently.
+        _ if name.ends_with(".jxl") => 1,
         // Palettes and deep samples are reduced to 8 bits.
         "palette.tif" | "gray16.tif" => 1,
         _ => 0,
