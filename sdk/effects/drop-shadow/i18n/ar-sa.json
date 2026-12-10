@@ -1,0 +1,9 @@
+{
+  "menu.drop_shadow": "ظل مُسقَط",
+  "param.shadow_radius": "نصف قطر الظل",
+  "param.distance": "المسافة",
+  "param.angle": "الزاوية",
+  "param.opacity": "العتامة",
+  "param.color": "اللون",
+  "param.only_shadow": "رسم الظل فقط"
+}

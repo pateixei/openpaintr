@@ -1,0 +1,8 @@
+{
+  "menu.straighten": "Выпрямление",
+  "param.angle": "Угол",
+  "param.sampling": "Сэмплирование",
+  "option.bicubic": "Бикубическая",
+  "option.bilinear": "Билинейная",
+  "option.nearest_neighbor": "Ближайший сосед"
+}

@@ -1,0 +1,9 @@
+{
+  "menu.drop_shadow": "投影",
+  "param.shadow_radius": "阴影半径",
+  "param.distance": "距离",
+  "param.angle": "角度",
+  "param.opacity": "不透明度",
+  "param.color": "颜色",
+  "param.only_shadow": "仅绘制阴影"
+}

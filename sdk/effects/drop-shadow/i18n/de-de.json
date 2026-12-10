@@ -1,0 +1,9 @@
+{
+  "menu.drop_shadow": "Schlagschatten",
+  "param.shadow_radius": "Schattenradius",
+  "param.distance": "Abstand",
+  "param.angle": "Winkel",
+  "param.opacity": "Deckkraft",
+  "param.color": "Farbe",
+  "param.only_shadow": "Nur Schatten zeichnen"
+}

@@ -1,0 +1,8 @@
+{
+  "menu.straighten": "傾き補正",
+  "param.angle": "角度",
+  "param.sampling": "サンプリング",
+  "option.bicubic": "バイキュービック",
+  "option.bilinear": "バイリニア",
+  "option.nearest_neighbor": "ニアレストネイバー"
+}

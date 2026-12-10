@@ -1,0 +1,8 @@
+{
+  "menu.straighten": "Enderezar",
+  "param.angle": "Ángulo",
+  "param.sampling": "Muestreo",
+  "option.bicubic": "Bicúbico",
+  "option.bilinear": "Bilineal",
+  "option.nearest_neighbor": "Vecino más cercano"
+}

@@ -1,0 +1,8 @@
+{
+  "menu.straighten": "Begradigen",
+  "param.angle": "Winkel",
+  "param.sampling": "Abtastung",
+  "option.bicubic": "Bikubisch",
+  "option.bilinear": "Bilinear",
+  "option.nearest_neighbor": "Nächster Nachbar"
+}

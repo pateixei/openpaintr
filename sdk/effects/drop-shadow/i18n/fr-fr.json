@@ -1,0 +1,9 @@
+{
+  "menu.drop_shadow": "Ombre portée",
+  "param.shadow_radius": "Rayon de l'ombre",
+  "param.distance": "Distance",
+  "param.angle": "Angle",
+  "param.opacity": "Opacité",
+  "param.color": "Couleur",
+  "param.only_shadow": "Dessiner uniquement l'ombre"
+}

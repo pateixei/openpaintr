@@ -1,0 +1,8 @@
+{
+  "menu.straighten": "تقويم",
+  "param.angle": "الزاوية",
+  "param.sampling": "أخذ العينات",
+  "option.bicubic": "ثنائي التكعيب",
+  "option.bilinear": "ثنائي الخطية",
+  "option.nearest_neighbor": "أقرب جار"
+}

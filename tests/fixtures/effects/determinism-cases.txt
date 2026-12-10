@@ -18,3 +18,7 @@ pixelate edge-alpha.png cell_size=5 scale_down=option.anisotropic scale_up=optio
 pixelate source.png cell_size=9 scale_down=option.nearest
 add-noise source.png seed=12345
 add-noise edge-alpha.png intensity=100 color_saturation=400 coverage=25 seed=987654321
+drop-shadow object.png shadow_radius=10
+drop-shadow edge-alpha.png shadow_radius=15 distance=20 angle=30 opacity=0.5 color=#2040c0cc only_shadow=true
+straighten source.png angle=7.5
+straighten edge.png angle=-12.5 sampling=option.bilinear

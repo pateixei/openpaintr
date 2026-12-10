@@ -1,0 +1,9 @@
+{
+  "menu.drop_shadow": "Sombra Projetada",
+  "param.shadow_radius": "Raio da sombra",
+  "param.distance": "Distância",
+  "param.angle": "Ângulo",
+  "param.opacity": "Opacidade",
+  "param.color": "Cor",
+  "param.only_shadow": "Desenhar apenas a sombra"
+}

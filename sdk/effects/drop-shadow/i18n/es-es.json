@@ -1,0 +1,9 @@
+{
+  "menu.drop_shadow": "Sombra paralela",
+  "param.shadow_radius": "Radio de sombra",
+  "param.distance": "Distancia",
+  "param.angle": "Ángulo",
+  "param.opacity": "Opacidad",
+  "param.color": "Color",
+  "param.only_shadow": "Dibujar solo la sombra"
+}

@@ -1,0 +1,9 @@
+{
+  "menu.drop_shadow": "Drop Shadow",
+  "param.shadow_radius": "Shadow Radius",
+  "param.distance": "Distance",
+  "param.angle": "Angle",
+  "param.opacity": "Opacity",
+  "param.color": "Color",
+  "param.only_shadow": "Only draw shadow"
+}

@@ -1,0 +1,8 @@
+{
+  "menu.straighten": "Raddrizza",
+  "param.angle": "Angolo",
+  "param.sampling": "Campionamento",
+  "option.bicubic": "Bicubico",
+  "option.bilinear": "Bilineare",
+  "option.nearest_neighbor": "Vicino più prossimo"
+}

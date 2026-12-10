@@ -1,0 +1,9 @@
+{
+  "menu.drop_shadow": "Отбрасывание тени",
+  "param.shadow_radius": "Радиус тени",
+  "param.distance": "Расстояние",
+  "param.angle": "Угол",
+  "param.opacity": "Непрозрачность",
+  "param.color": "Цвет",
+  "param.only_shadow": "Рисовать только тень"
+}

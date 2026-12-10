@@ -1,0 +1,8 @@
+{
+  "menu.straighten": "拉直",
+  "param.angle": "角度",
+  "param.sampling": "采样",
+  "option.bicubic": "双三次",
+  "option.bilinear": "双线性",
+  "option.nearest_neighbor": "最邻近"
+}

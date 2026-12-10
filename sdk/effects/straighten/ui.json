@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "straighten",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "angle",
+          "label": "param.angle",
+          "control": "float",
+          "min": -45,
+          "max": 45,
+          "default": 0
+        },
+        {
+          "key": "sampling",
+          "label": "param.sampling",
+          "control": "choice",
+          "default": 0,
+          "options": ["option.bicubic", "option.bilinear", "option.nearest_neighbor"]
+        }
+      ]
+    }
+  ]
+}

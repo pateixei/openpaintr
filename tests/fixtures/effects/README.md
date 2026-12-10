@@ -29,5 +29,5 @@ Reference inputs, outputs, and dialog metadata for Paint.NET effects.
 - Collected from Paint.NET 5.2.1 (`5.201.9838.33063`) on Windows on December 9, 2026, saved as 32-bit PNG.
 - The `parameters` column uses the labels of the Paint.NET dialog in `Label=value` form, joined with `; `.
 - The two `noise-gray-repeat-*` outputs (`118-noise-gray-repeat-a.png` and `119-noise-gray-repeat-b.png`), captured at the same setting, differ pixel-by-pixel because Paint.NET draws a new seed on each run; Add Noise is compared by statistics rather than by pixels.
-- A `?` in `dialogs.csv` marks a limit not yet confirmed.
+- A `?` in `dialogs.csv` marks a limit not yet confirmed. Waves' Lobes, Damping, Center X, and Center Y are enabled only with Pattern = Spiral.
 - Tests 1–134 come from the first two collections. Tests 201–272, collected the same day, sweep Gaussian Blur: radii from 0.5 to 300 at Quality 3, and Quality 1, 2, and 4 at radii 1 to 100, on `impulse.png` and `edge-alpha.png`, plus two Quality settings on `source.png`. They settle the kernel width, the Quality setting, and the border mode.

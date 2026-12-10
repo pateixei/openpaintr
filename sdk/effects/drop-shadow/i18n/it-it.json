@@ -1,0 +1,9 @@
+{
+  "menu.drop_shadow": "Ombra esterna",
+  "param.shadow_radius": "Raggio ombra",
+  "param.distance": "Distanza",
+  "param.angle": "Angolo",
+  "param.opacity": "Opacità",
+  "param.color": "Colore",
+  "param.only_shadow": "Disegna solo l'ombra"
+}

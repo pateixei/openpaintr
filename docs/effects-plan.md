@@ -13,7 +13,7 @@ The collection has one result per effect: one opaque 768 × 512 photo, at the va
 | **A. Ready (28)** | See section 3. | A pixel comparison, at one setting, on opaque pixels. |
 | **B. Whole image (9)** | Radial Blur, Zoom Blur, Bulge, Polar Inversion, Spherize, Tile Reflection, Twist, Waves, Quantize / Dither | The same, but the 1.0 contract cannot express them well (decision E1). |
 | **C. Random or procedural (9)** | Linocut, Pointillism, Stained Glass, Crystalize, Dents, Frosted Glass, Add Noise, Clouds, Turbulence | Look and statistics. Their random sequences are unknown, so pixels are not expected to match. |
-| **D. No reference (2)** | Drop Shadow, Straighten | Nothing: both results equal the input. |
+| **D. No reference (2)** | Drop Shadow, Straighten | Nothing: both results equal the input. The second collection added references for both (see step 4). |
 
 Three gaps apply to every group:
 
@@ -48,7 +48,7 @@ Each wave shares code, so its first effect is the expensive one. 5B effects are 
 
 That is 5 + 5 + 3 + 6 + 7 + 2 = 28, plus Add Noise: it belongs to 5B, and only needs a statistical test.
 
-**Afterwards:** group B once E1 is settled, the other eight of group C, and group D once it has references.
+**Afterwards:** group B once E1 is settled, the other eight of group C; group D now has references and is implemented (step 4).
 
 ## 4. Steps
 
@@ -66,7 +66,7 @@ Prepared here and run by Opencode in the Windows VM. Wave 1 first; later waves c
 
 *Result of the first batch (2026-12-09, Paint.NET 5.2.1):*
 
-- **Dialogs:** all 48, with 212 controls, their defaults, and their limits. Six limits remain unconfirmed: the minimum of Fragment Blur's Rotation and of Emboss's Angle, and both limits of Waves' Lobes, Damping, Center X, and Center Y. None is in wave 1. Confirm them before their waves.
+- **Dialogs:** all 48, with 212 controls, their defaults, and their limits. Six controls had unconfirmed limits: the minimum of Fragment Blur's Rotation and of Emboss's Angle, and both limits of Waves' Lobes, Damping, Center X, and Center Y. None is in wave 1. *All confirmed on December 10, 2026:* Rotation and Angle run from 0 to 360 and wrap around; Lobes 1–64, Damping 0–100, Center X and Y −2 to 2. Those four Waves controls are enabled only with Pattern = Spiral. The SDK's `center_offset` control accepts only −1 to 1, so Waves' centers need a wider control before its wave.
 - **Tests:** 134 of 134. Every output is 32-bit and has the input's size.
 - **Sharpen** leaves the isolated pixel and the hard edges unchanged at every setting, and the photo unchanged at the minimum Amount. Those references are kept: the plugin must reproduce the absence of change too.
 - **Add Noise** does not repeat itself. Two runs at the same setting differ by up to 255 per channel, because Paint.NET draws a new seed on each run. Its references are statistical, as section 5 says for random effects.
@@ -116,6 +116,15 @@ Edge Detect lacks Paint.NET's fourth control, **Overlay Edges** (a check box, un
 The investigation of Gaussian Blur that the owner asked for found that, from radius 5 at Quality 1 and 2 and from radius 7 at Quality 3, Paint.NET keeps each pass only at even coordinates and interpolates the odd ones; Quality 4 never does. With that rule, 72 of its 90 cases meet the target, up from 60. Open: Quality 1 and 2 from radius 10, Quality 3 from radius 20 on the semi-transparent edge, radius 300, and the Quality 4 residual.
 
 `tests/fixtures/effects/determinism-cases.txt` now lists 20 cases over the six effects, as `<package> <input> <parameters>`. On December 10, 2026, all 20 gave identical bytes on Linux, Windows (cross-compiled build), and macOS (native build, Rust 1.100.1). The owner checked the effects in the program. *Wave 1 signed off by the project owner on December 10, 2026; benchmarks deferred.* Its open points (Overlay Edges, Prewitt, Pixelate's other modes and anchor, and the remaining Gaussian Blur differences) are covered by the next collection.
+
+*Group D, December 10, 2026.* Drop Shadow and Straighten are packages too, fitted to tests 120–134:
+
+| Effect | Package | Model fitted to the references | Cases within the target |
+| --- | --- | --- | --- |
+| Drop Shadow | `drop-shadow` | The input's alpha blurred with Gaussian Blur's Quality 3 model (transparent border), then sampled bilinearly at the offset (−45° points down and right), times Opacity and the color's alpha, drawn under the input in linear light | 6 of 6 |
+| Straighten | `straighten` | Rotation about the document center (positive is counter-clockwise), zoomed by `\|cos θ\| + max(W/H, H/W) · \|sin θ\|` so no corner is empty; Catmull-Rom bicubic in linear light, premultiplied, through declared source regions | 3 of 6 |
+
+Straighten's three other cases differ by 4 to 7 levels on one or two pixels of a black-to-white step, where a difference of 0.002 in linear light becomes several sRGB levels; their mean differences stay below 0.01. Its dialog limits Angle to ±45°, as Paint.NET does, with a number control: the SDK's angle control has no limits. Not covered by a reference yet, and part of the next collection: Drop Shadow's color and Only draw shadow, Straighten's Bilinear and Nearest Neighbor. Four more determinism cases cover both effects; all 24 give identical bytes on Linux, Windows, and macOS. *Group D signed off by the project owner on December 10, 2026, with Straighten's own tolerance; benchmarks deferred.*
 
 ## 5. Acceptance criteria of each effect
 
