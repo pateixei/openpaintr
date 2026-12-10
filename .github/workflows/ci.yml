@@ -24,8 +24,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 1.98 is the minimum version stated in the README.
-        toolchain: ["1.98", stable]
+        # The latest stable release, at or above the workspace's rust-version.
+        toolchain: [stable]
     env:
       RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
     steps:

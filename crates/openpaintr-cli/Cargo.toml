@@ -3,6 +3,7 @@ name = "openpaintr-cli"
 version.workspace = true
 license.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish = false
 description = "The command line of OpenPaintR"
 

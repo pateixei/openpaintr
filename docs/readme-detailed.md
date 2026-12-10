@@ -92,7 +92,7 @@ The code is a Cargo workspace. Each crate depends only on those listed before it
 | `crates/openpaintr-gui` | The editor window, shortcuts, translations, clipboard, and dialogs |
 | `crates/openpaintr` | The `openpaintr` program, which starts the interface or the command line |
 
-Use Rust 1.98 or later and Cargo. After downloading dependencies with `cargo fetch --locked`, you can run the commands offline.
+Use Rust 1.100 or later and Cargo. After downloading dependencies with `cargo fetch --locked`, you can run the commands offline.
 
 ```sh
 cargo test --locked --offline --workspace

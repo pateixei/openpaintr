@@ -3,6 +3,7 @@ name = "openpaintr-plugins"
 version.workspace = true
 license.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish = false
 description = "Plugin package loader and WebAssembly sandbox for OpenPaintR"
 

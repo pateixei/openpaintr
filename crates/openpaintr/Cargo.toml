@@ -3,6 +3,7 @@ name = "openpaintr"
 version.workspace = true
 license.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish = false
 # `cargo run` opens the editor; `openpaintr-console` is the Windows command line.
 default-run = "openpaintr"

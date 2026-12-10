@@ -30,7 +30,7 @@ Run `openpaintr` for the editor, or `openpaintr --help` for the command line. A 
 
 Previews for Windows (x64 `.zip`) and macOS (universal `.dmg`, unsigned: open it with Control-click → Open the first time) are on the same page. Windows and macOS support is still being completed; see the [roadmap](docs/roadmap.md).
 
-To build from source, use Rust 1.98 or later:
+To build from source, use Rust 1.100 or later:
 
 ```sh
 cargo run --release --locked

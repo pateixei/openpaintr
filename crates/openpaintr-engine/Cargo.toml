@@ -3,6 +3,7 @@ name = "openpaintr-engine"
 version.workspace = true
 license.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 publish = false
 description = "The editing engine of OpenPaintR: layers, history, selections, and rasterizers"
 
