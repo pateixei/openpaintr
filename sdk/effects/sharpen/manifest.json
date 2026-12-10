@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.sharpen",
+  "name": "Sharpen",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "sharpen",
+      "kind": "effect",
+      "label": "menu.sharpen",
+      "category": "photo",
+      "order": 30,
+      "shortcut": {
+        "action": "plugin.sharpen"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 2,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

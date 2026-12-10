@@ -1,0 +1,7 @@
+{
+  "menu.add_noise": "ノイズの追加",
+  "param.intensity": "強さ",
+  "param.color_saturation": "色の彩度",
+  "param.coverage": "適用範囲",
+  "param.randomize": "ランダム化"
+}

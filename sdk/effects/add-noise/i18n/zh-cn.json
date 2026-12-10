@@ -1,0 +1,7 @@
+{
+  "menu.add_noise": "添加杂色",
+  "param.intensity": "强度",
+  "param.color_saturation": "色彩饱和度",
+  "param.coverage": "覆盖率",
+  "param.randomize": "随机化"
+}

@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.square-blur",
+  "name": "Square Blur",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "square-blur",
+      "kind": "effect",
+      "label": "menu.square_blur",
+      "category": "blurs",
+      "order": 70,
+      "shortcut": {
+        "action": "plugin.square_blur"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 300,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

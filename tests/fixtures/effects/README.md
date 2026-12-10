@@ -22,6 +22,8 @@ Reference inputs, outputs, and dialog metadata for Paint.NET effects.
   - `decimals`: decimal places shown in the dialog.
   - `options`: `|`-separated choices for `choice` controls.
 
+- `determinism-cases.txt`: one case per line, `<package> <input> <parameter>=<value>...`, where `<package>` names a folder of `sdk/effects/` (operation `org.openpaintr.effects.<package>/<package>`), `<input>` a file of `inputs/`, and each parameter is passed to `openpaintr apply` as `--param`. Each case must give identical bytes on Linux, Windows, and macOS.
+
 ## Provenance and Notes
 
 - Collected from Paint.NET 5.2.1 (`5.201.9838.33063`) on Windows on December 9, 2026, saved as 32-bit PNG.

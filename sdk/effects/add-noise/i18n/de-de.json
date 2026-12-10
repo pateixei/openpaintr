@@ -1,0 +1,7 @@
+{
+  "menu.add_noise": "Rauschen hinzufügen",
+  "param.intensity": "Intensität",
+  "param.color_saturation": "Farbsättigung",
+  "param.coverage": "Abdeckung",
+  "param.randomize": "Zufallswert erzeugen"
+}

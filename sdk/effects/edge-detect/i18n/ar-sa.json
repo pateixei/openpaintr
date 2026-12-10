@@ -1,0 +1,8 @@
+{
+  "menu.edge_detect": "اكتشاف الحواف",
+  "param.strength": "القوة",
+  "param.blurring": "التمويه",
+  "param.algorithm": "الخوارزمية",
+  "option.sobel": "سوبل",
+  "option.prewitt": "بريويت"
+}

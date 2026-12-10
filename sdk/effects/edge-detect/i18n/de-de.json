@@ -1,0 +1,8 @@
+{
+  "menu.edge_detect": "Kantenerkennung",
+  "param.strength": "Stärke",
+  "param.blurring": "Weichzeichnung",
+  "param.algorithm": "Algorithmus",
+  "option.sobel": "Sobel",
+  "option.prewitt": "Prewitt"
+}

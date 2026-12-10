@@ -1,0 +1,8 @@
+{
+  "menu.edge_detect": "边缘检测",
+  "param.strength": "强度",
+  "param.blurring": "模糊",
+  "param.algorithm": "算法",
+  "option.sobel": "索贝尔",
+  "option.prewitt": "普雷维特"
+}

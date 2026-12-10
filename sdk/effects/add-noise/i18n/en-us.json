@@ -1,0 +1,7 @@
+{
+  "menu.add_noise": "Add Noise",
+  "param.intensity": "Intensity",
+  "param.color_saturation": "Color Saturation",
+  "param.coverage": "Coverage",
+  "param.randomize": "Randomize"
+}

@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.add-noise",
+  "name": "Add Noise",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "add-noise",
+      "kind": "effect",
+      "label": "menu.add_noise",
+      "category": "noise",
+      "order": 10,
+      "shortcut": {
+        "action": "plugin.add_noise"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 0,
+        "needs_seed": true,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

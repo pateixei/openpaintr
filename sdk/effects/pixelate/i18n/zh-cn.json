@@ -1,0 +1,13 @@
+{
+  "menu.pixelate": "像素化",
+  "param.cell_size": "单元格大小",
+  "param.anchor": "锚点",
+  "param.scale_down": "缩小",
+  "param.scale_up": "放大",
+  "option.anisotropic": "各向异性",
+  "option.bicubic_hq": "双三次（高质量）",
+  "option.multisample_bilinear": "多重采样双线性",
+  "option.bicubic": "双三次",
+  "option.bilinear": "双线性",
+  "option.nearest": "最近邻"
+}

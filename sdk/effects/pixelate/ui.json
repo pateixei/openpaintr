@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "pixelate",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "cell_size",
+          "label": "param.cell_size",
+          "control": "int",
+          "min": 1,
+          "max": 256,
+          "default": 2
+        },
+        {
+          "key": "anchor",
+          "label": "param.anchor",
+          "control": "center_offset",
+          "default": [0, 0]
+        },
+        {
+          "key": "scale_down",
+          "label": "param.scale_down",
+          "control": "choice",
+          "default": 2,
+          "options": ["option.anisotropic", "option.bicubic_hq", "option.multisample_bilinear", "option.bicubic", "option.bilinear", "option.nearest"]
+        },
+        {
+          "key": "scale_up",
+          "label": "param.scale_up",
+          "control": "choice",
+          "default": 2,
+          "options": ["option.bicubic", "option.bilinear", "option.nearest"]
+        }
+      ]
+    }
+  ]
+}

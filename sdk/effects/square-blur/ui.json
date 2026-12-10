@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "square-blur",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "radius",
+          "label": "param.radius",
+          "control": "float",
+          "min": 0,
+          "max": 300,
+          "default": 6
+        },
+        {
+          "key": "gamma_boost",
+          "label": "param.gamma_boost",
+          "control": "float",
+          "min": -0.99,
+          "max": 2,
+          "default": 0
+        }
+      ]
+    }
+  ]
+}

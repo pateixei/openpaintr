@@ -1,0 +1,13 @@
+{
+  "menu.pixelate": "Пикселизация",
+  "param.cell_size": "Размер ячейки",
+  "param.anchor": "Якорь",
+  "param.scale_down": "Уменьшение",
+  "param.scale_up": "Увеличение",
+  "option.anisotropic": "Анизотропный",
+  "option.bicubic_hq": "Бикубический (высокое качество)",
+  "option.multisample_bilinear": "Мультисэмпл-билинейный",
+  "option.bicubic": "Бикубический",
+  "option.bilinear": "Билинейный",
+  "option.nearest": "Ближайший сосед"
+}

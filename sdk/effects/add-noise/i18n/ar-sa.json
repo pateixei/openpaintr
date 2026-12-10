@@ -1,0 +1,7 @@
+{
+  "menu.add_noise": "إضافة ضوضاء",
+  "param.intensity": "الشدة",
+  "param.color_saturation": "تشبع اللون",
+  "param.coverage": "التغطية",
+  "param.randomize": "توليد عشوائي"
+}

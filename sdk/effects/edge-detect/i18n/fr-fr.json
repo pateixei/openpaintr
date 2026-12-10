@@ -1,0 +1,8 @@
+{
+  "menu.edge_detect": "Détection des contours",
+  "param.strength": "Intensité",
+  "param.blurring": "Flou",
+  "param.algorithm": "Algorithme",
+  "option.sobel": "Sobel",
+  "option.prewitt": "Prewitt"
+}

@@ -1,0 +1,8 @@
+{
+  "menu.edge_detect": "Выделение краёв",
+  "param.strength": "Интенсивность",
+  "param.blurring": "Размытие",
+  "param.algorithm": "Алгоритм",
+  "option.sobel": "Собел",
+  "option.prewitt": "Прюитт"
+}

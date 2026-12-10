@@ -1,0 +1,13 @@
+{
+  "menu.pixelate": "بكسلة",
+  "param.cell_size": "حجم الخلية",
+  "param.anchor": "المرتكز",
+  "param.scale_down": "تصغير",
+  "param.scale_up": "تكبير",
+  "option.anisotropic": "متباين الخواص",
+  "option.bicubic_hq": "ثنائي التكعيب (جودة عالية)",
+  "option.multisample_bilinear": "ثنائي الخطي متعدد العينات",
+  "option.bicubic": "ثنائي التكعيب",
+  "option.bilinear": "ثنائي الخطي",
+  "option.nearest": "الجار الأقرب"
+}

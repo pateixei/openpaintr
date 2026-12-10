@@ -101,6 +101,22 @@ Runs beside steps 2 and 3, and must land before step 9 of the engine plan freeze
 
 The rest of wave 1, then one step per wave. Each is signed off on its own.
 
+*Progress of wave 1, December 10, 2026.* The other five effects are packages in `sdk/effects/`, each with its own reference test in `crates/openpaintr-plugins/tests/`, a tiles test, and a selection test:
+
+| Effect | Package | Model fitted to the references | Cases within the target |
+| --- | --- | --- | --- |
+| Square Blur | `square-blur` | Gaussian Blur's pipeline with a box kernel; half-width `ceil(radius)`, the two outer taps weighted by the radius's fraction | 14 of 14 |
+| Sharpen | `sharpen` | Unsharp mask on Rec. 601 luminance (5-tap kernel, clamp border), with a soft threshold; impulses and hard edges saturate and do not change | 18 of 18 |
+| Edge Detect | `edge-detect` | Sobel on straight sRGB, response `strength · (gx² + gy²)`, opaque output; Blurring is a Gaussian pre-blur with `σ = Blurring` | 18 of 18 |
+| Pixelate | `pixelate` | Cells anchored to the document through declared source regions; the default down-scale averages four bilinear taps at Direct3D's standard 4× multisample positions, in linear light | 15 of 15 |
+| Add Noise | `add-noise` | Gaussian noise with `σ = Intensity² / 64`, Color Saturation blending each channel's draw with their Rec. 601 luminance; a stateless hash of the seed and the document coordinates | 14 of 15, by statistics |
+
+Edge Detect lacks Paint.NET's fourth control, **Overlay Edges** (a check box, unchecked by default), which has no reference yet; it waits for the next collection. Not covered by a reference yet: Edge Detect's Prewitt, Pixelate's anchor and its other down- and up-scaling modes. Add Noise's test 111 misses the mean by 1.35 levels, within the spread of two identical Paint.NET runs (tests 118 and 119).
+
+The investigation of Gaussian Blur that the owner asked for found that, from radius 5 at Quality 1 and 2 and from radius 7 at Quality 3, Paint.NET keeps each pass only at even coordinates and interpolates the odd ones; Quality 4 never does. With that rule, 72 of its 90 cases meet the target, up from 60. Open: Quality 1 and 2 from radius 10, Quality 3 from radius 20 on the semi-transparent edge, radius 300, and the Quality 4 residual.
+
+`tests/fixtures/effects/determinism-cases.txt` now lists 20 cases over the six effects, as `<package> <input> <parameters>`. On December 10, 2026, all 20 gave identical bytes on Linux, Windows (cross-compiled build), and macOS (native build, Rust 1.100.1).
+
 ## 5. Acceptance criteria of each effect
 
 - **Fidelity:** within a tolerance stated before sign-off, on every reference. Proposed start: at most 2 levels per channel, and a mean of at most 0.5. An effect that cannot meet it states its own value and why. Random effects compare mean, variance, and coverage.

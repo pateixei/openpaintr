@@ -1,0 +1,7 @@
+{
+  "menu.add_noise": "Добавить шум",
+  "param.intensity": "Интенсивность",
+  "param.color_saturation": "Насыщенность цвета",
+  "param.coverage": "Покрытие",
+  "param.randomize": "Случайное значение"
+}

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "add-noise",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "intensity",
+          "label": "param.intensity",
+          "control": "int",
+          "min": 0,
+          "max": 100,
+          "default": 64
+        },
+        {
+          "key": "color_saturation",
+          "label": "param.color_saturation",
+          "control": "int",
+          "min": 0,
+          "max": 400,
+          "default": 100
+        },
+        {
+          "key": "coverage",
+          "label": "param.coverage",
+          "control": "float",
+          "min": 0,
+          "max": 100,
+          "default": 100
+        },
+        {
+          "key": "seed",
+          "label": "param.randomize",
+          "control": "seed",
+          "default": 0
+        }
+      ]
+    }
+  ]
+}

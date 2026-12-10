@@ -1,0 +1,7 @@
+{
+  "menu.add_noise": "Ajouter du bruit",
+  "param.intensity": "Intensité",
+  "param.color_saturation": "Saturation des couleurs",
+  "param.coverage": "Couverture",
+  "param.randomize": "Rendre aléatoire"
+}

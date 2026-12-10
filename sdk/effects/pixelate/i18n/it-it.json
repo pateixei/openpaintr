@@ -1,0 +1,13 @@
+{
+  "menu.pixelate": "Pixellizza",
+  "param.cell_size": "Dimensione cella",
+  "param.anchor": "Ancoraggio",
+  "param.scale_down": "Riduzione",
+  "param.scale_up": "Ingrandimento",
+  "option.anisotropic": "Anisotropico",
+  "option.bicubic_hq": "Bicubico (alta qualità)",
+  "option.multisample_bilinear": "Bilineare multicampionamento",
+  "option.bicubic": "Bicubico",
+  "option.bilinear": "Bilineare",
+  "option.nearest": "Prossimo vicino"
+}

@@ -40,8 +40,8 @@ fn quality(params: &Params) -> i32 {
 /// 4 -> 3, 5 -> 5, 6 -> 5).
 ///
 /// Fitted to the Paint.NET 5.2 references (tests 1–23 and 201–272). Quality 1
-/// and 2 share the Quality 3 kernel; Paint.NET's faster lower-resolution path
-/// above radius 3 for Quality 1 and 2 is not reproduced.
+/// and 2 share the Quality 3 kernel; their faster paths are reproduced by
+/// [`decimated`] where the references show them.
 fn half_width(radius: f64, quality: i32) -> u32 {
     if radius <= 0.0 {
         return 0;
@@ -54,6 +54,40 @@ fn half_width(radius: f64, quality: i32) -> u32 {
     } else {
         ceil_r
     }
+}
+
+/// Whether Paint.NET evaluates each pass only at even document coordinates and
+/// fills the odd ones by linear interpolation. Measured on the Paint.NET 5.2
+/// references: from radius 5 at Quality 1 and 2, from radius 7 at Quality 3,
+/// never at Quality 4.
+fn decimated(radius: f64, quality: i32) -> bool {
+    match quality {
+        1 | 2 => radius >= 5.0,
+        3 => radius >= 7.0,
+        _ => false,
+    }
+}
+
+/// The value at document coordinate `pos` of a pass evaluated only at even
+/// coordinates: even positions as computed, odd ones the mean of their even
+/// neighbors; past the last even coordinate the last one is repeated.
+fn interpolate(at: impl Fn(i64) -> [f64; 4], pos: i64, len: u32) -> [f64; 4] {
+    if pos % 2 == 0 {
+        return at(pos);
+    }
+    let last_even = (i64::from(len) - 1) & !1;
+    let lo = pos - 1;
+    let hi = (pos + 1).min(last_even);
+    if hi <= lo {
+        return at(lo);
+    }
+    let (a, b) = (at(lo), at(hi));
+    [
+        (a[0] + b[0]) * 0.5,
+        (a[1] + b[1]) * 0.5,
+        (a[2] + b[2]) * 0.5,
+        (a[3] + b[3]) * 0.5,
+    ]
 }
 
 /// Normalized 1D Gaussian kernel weights for `-h..=h`.
@@ -120,7 +154,9 @@ fn linear_to_srgb_u8(linear: f64) -> u8 {
 
 impl EffectPlugin for GaussianBlur {
     fn plan_render(&self, _ctx: &OperationContext, params: &Params) -> Result<RenderPlan, String> {
-        let halo = half_width(radius(params), quality(params));
+        let (radius, quality) = (radius(params), quality(params));
+        // The odd coordinates read one more pixel on each side.
+        let halo = half_width(radius, quality) + u32::from(decimated(radius, quality));
         Ok(RenderPlan::cpu_tiles(
             halo,
             BorderMode::Mirror,
@@ -130,7 +166,7 @@ impl EffectPlugin for GaussianBlur {
 
     fn render_tile(
         &self,
-        _ctx: &OperationContext,
+        ctx: &OperationContext,
         params: &Params,
         _reduction: Option<&[u8]>,
         src: &TileView,
@@ -153,16 +189,21 @@ impl EffectPlugin for GaussianBlur {
         }
 
         let h = half_width(radius, quality) as usize;
-        let h_i32 = h as i32;
+        // `e` extra columns and rows on each side feed the interpolation.
+        let e = usize::from(decimated(radius, quality));
+        let h_i32 = (h + e) as i32;
+        let e_i64 = e as i64;
         let weights = gaussian_kernel(radius, quality);
         let lut = srgb_to_linear_table(gamma_boost);
 
-        let in_w = out_w + 2 * h;
-        let in_h = out_h + 2 * h;
+        let in_w = out_w + 2 * (h + e);
+        let in_h = out_h + 2 * (h + e);
+        let ext_w = out_w + 2 * e;
 
         // Horizontal pass over all input rows, including top and bottom halo rows.
         let mut row_buf = vec![[0.0_f64; 4]; in_w];
-        let mut horiz = vec![[0.0_f64; 4]; out_w * in_h];
+        let mut conv_row = vec![[0.0_f64; 4]; ext_w];
+        let mut horiz = vec![[0.0_f64; 4]; out_w * (out_h + 2 * h + 2 * e)];
         for row_idx in 0..in_h {
             let sy = row_idx as i32 - h_i32;
             for (col_idx, slot) in row_buf.iter_mut().enumerate() {
@@ -176,8 +217,7 @@ impl EffectPlugin for GaussianBlur {
                     af,
                 ];
             }
-            let horiz_row = &mut horiz[row_idx * out_w..(row_idx + 1) * out_w];
-            for (x, out_px) in horiz_row.iter_mut().enumerate() {
+            for (x, out_px) in conv_row.iter_mut().enumerate() {
                 let mut acc = [0.0_f64; 4];
                 for (k, &w) in weights.iter().enumerate() {
                     let p = row_buf[x + k];
@@ -188,6 +228,20 @@ impl EffectPlugin for GaussianBlur {
                 }
                 *out_px = acc;
             }
+            let horiz_row = &mut horiz[row_idx * out_w..(row_idx + 1) * out_w];
+            let origin_x = i64::from(dst.origin_x());
+            for (x, out_px) in horiz_row.iter_mut().enumerate() {
+                *out_px = if e == 0 {
+                    conv_row[x]
+                } else {
+                    // conv_row[i] holds document column origin_x + i - e.
+                    interpolate(
+                        |doc_x| conv_row[(doc_x - origin_x + e_i64) as usize],
+                        origin_x + x as i64,
+                        ctx.doc_width,
+                    )
+                };
+            }
         }
 
         // Vertical pass producing the output tile pixels.
@@ -196,16 +250,30 @@ impl EffectPlugin for GaussianBlur {
         } else {
             1.0
         };
+        let origin_y = i64::from(dst.origin_y());
+        // The vertical pass at extended row `r` (document row origin_y + r - e).
+        let vertical = |r: usize, x: usize| {
+            let mut acc = [0.0_f64; 4];
+            for (k, &w) in weights.iter().enumerate() {
+                let p = horiz[(r + k) * out_w + x];
+                acc[0] += p[0] * w;
+                acc[1] += p[1] * w;
+                acc[2] += p[2] * w;
+                acc[3] += p[3] * w;
+            }
+            acc
+        };
         for y in 0..out_h {
             for x in 0..out_w {
-                let mut acc = [0.0_f64; 4];
-                for (k, &w) in weights.iter().enumerate() {
-                    let p = horiz[(y + k) * out_w + x];
-                    acc[0] += p[0] * w;
-                    acc[1] += p[1] * w;
-                    acc[2] += p[2] * w;
-                    acc[3] += p[3] * w;
-                }
+                let acc = if e == 0 {
+                    vertical(y, x)
+                } else {
+                    interpolate(
+                        |doc_y| vertical((doc_y - origin_y + e_i64) as usize, x),
+                        origin_y + y as i64,
+                        ctx.doc_height,
+                    )
+                };
                 let a = acc[3];
                 let rgb = if a > 0.0 {
                     let mut out = [0_u8; 3];

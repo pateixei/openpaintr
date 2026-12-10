@@ -1,8 +1,20 @@
-source.png radius=2
-source.png radius=7 quality=3
-source.png radius=25 gamma_boost=1.5
-edge-alpha.png radius=10 quality=4
-edge-alpha.png radius=300
-impulse-alpha.png radius=5 quality=1
-cube.png radius=0.5
-object.png radius=60 gamma_boost=-0.5 quality=4
+gaussian-blur source.png radius=2
+gaussian-blur source.png radius=7 quality=3
+gaussian-blur source.png radius=25 gamma_boost=1.5
+gaussian-blur edge-alpha.png radius=10 quality=4
+gaussian-blur edge-alpha.png radius=300
+gaussian-blur impulse-alpha.png radius=5 quality=1
+gaussian-blur cube.png radius=0.5
+gaussian-blur object.png radius=60 gamma_boost=-0.5 quality=4
+square-blur source.png radius=6
+square-blur edge-alpha.png radius=2.5 gamma_boost=1.5
+sharpen source.png amount=2
+sharpen object.png amount=10 threshold=0.3
+edge-detect source.png strength=0.5
+edge-detect edge-alpha.png strength=1 blurring=3.5 algorithm=option.prewitt
+pixelate source.png cell_size=7
+pixelate object.png cell_size=13 anchor=0.3,-0.6 scale_down=option.bicubic_hq scale_up=option.bicubic
+pixelate edge-alpha.png cell_size=5 scale_down=option.anisotropic scale_up=option.bilinear
+pixelate source.png cell_size=9 scale_down=option.nearest
+add-noise source.png seed=12345
+add-noise edge-alpha.png intensity=100 color_saturation=400 coverage=25 seed=987654321

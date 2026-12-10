@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "edge-detect",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "strength",
+          "label": "param.strength",
+          "control": "float",
+          "min": 0,
+          "max": 1,
+          "default": 0.5
+        },
+        {
+          "key": "blurring",
+          "label": "param.blurring",
+          "control": "float",
+          "min": 0,
+          "max": 10,
+          "default": 0
+        },
+        {
+          "key": "algorithm",
+          "label": "param.algorithm",
+          "control": "choice",
+          "default": 0,
+          "options": ["option.sobel", "option.prewitt"]
+        }
+      ]
+    }
+  ]
+}

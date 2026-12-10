@@ -1,0 +1,8 @@
+{
+  "menu.edge_detect": "Edge Detect",
+  "param.strength": "Strength",
+  "param.blurring": "Blurring",
+  "param.algorithm": "Algorithm",
+  "option.sobel": "Sobel",
+  "option.prewitt": "Prewitt"
+}

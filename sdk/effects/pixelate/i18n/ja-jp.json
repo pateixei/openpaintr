@@ -1,0 +1,13 @@
+{
+  "menu.pixelate": "ピクセレート",
+  "param.cell_size": "セルサイズ",
+  "param.anchor": "アンカー",
+  "param.scale_down": "縮小",
+  "param.scale_up": "拡大",
+  "option.anisotropic": "異方性",
+  "option.bicubic_hq": "バイキュービック (高品質)",
+  "option.multisample_bilinear": "マルチサンプルバイリニア",
+  "option.bicubic": "バイキュービック",
+  "option.bilinear": "バイリニア",
+  "option.nearest": "ニアレストネイバー"
+}

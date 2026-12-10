@@ -55,30 +55,29 @@ struct CaseTolerance {
     mean: [f64; 4],
 }
 
-// Measured on Linux x86_64 on 2026-12-09, with the fitted Paint.NET 5.2
-// model (Quality 1–3 largest odd <= ceil(r), sigma = r/3; Quality 4 ceil(r),
-// sigma^2 = (r/3)^2 + 1/6; Mirror border). Max tolerances are the measured
-// per-channel maxima; mean tolerances are the measured per-channel means
-// rounded up to two decimal places.
+// Measured on Linux x86_64 on 2026-12-10, with the fitted Paint.NET 5.2
+// model: Quality 1–3 use the largest odd half-width <= ceil(r) with
+// sigma = r/3, Quality 4 uses ceil(r) with sigma^2 = (r/3)^2 + 1/6, Mirror
+// border; and from radius 5 at Quality 1 and 2 and from radius 7 at Quality 3
+// each pass is kept at even coordinates only, the odd ones interpolated. Max
+// tolerances are the measured per-channel maxima; mean tolerances are the
+// measured per-channel means rounded up to two decimal places.
 //
-// Target: max <= 2 and mean <= 0.50 per channel.
-// Cases missing the target (max <= 2, mean <= 0.50), by group:
-// - Quality 1 and 2 from radius 5 up: Paint.NET takes a faster path there that
-//   this package does not reproduce (both qualities give identical pixels,
-//   and the impulse spreads asymmetrically, as from a lower-resolution pass):
-//   237, 238, 243, 244, 255, 256, 257, 258, 261, 262, 263, 264 (258 and 264
-//   also exceed the mean target).
-// - Quality 3 from radius 7 up, on the semi-transparent edge, plus the impulse
-//   at radius 7: 11, 14, 208, 225, 226, 227, 228, 229, 230, 231, 232. The
-//   impulse at radius 8 to 300 is within the target, so the residual follows
-//   the alpha edge; its cause is not known yet.
-// - Radius 300 at Quality 3, the semi-transparent edge: 234, the only case
-//   whose mean is well above the target (3.88 on blue). The kernel is wider
-//   than the 128-pixel picture, so the border handling dominates; cause not
-//   known yet.
-// - Quality 4: 247, 265, 267, 268, 269, max 3 to 8 with means at most 0.20.
-//   The fitted variance (radius / 3)^2 + 1/6 leaves a small residual; cause
-//   not known yet.
+// Target: max <= 2 and mean <= 0.50 per channel; 72 of 90 cases meet it.
+// Cases missing the target, by group:
+// - Quality 1 and 2 from radius 10 up: 238, 244, 256, 257, 258, 262, 263, 264
+//   (max 3 to 8; 258 and 264 also exceed the mean target on red and blue).
+//   The two qualities differ there and the impulse's peak moves off center,
+//   so Paint.NET reduces the picture further in a way not yet identified; a
+//   2 x 2 box pyramid was tried and fits worse.
+// - Quality 3 from radius 20 up, on the semi-transparent edge: 14, 230, 231,
+//   232 (max 3 to 6, means at most 0.33). Evaluating every fourth coordinate
+//   fits radius 50 and 100 a little better but not exactly; cause not known yet.
+// - Radius 300 at Quality 3, the semi-transparent edge: 234, mean 3.88 on blue.
+//   The kernel is wider than the 128-pixel picture, so the border handling
+//   dominates; cause not known yet.
+// - Quality 4: 247, 265, 267, 268, 269, max 3 to 8 with means at most 0.21.
+//   Quality 4 never decimates; the fitted variance leaves a small residual.
 const TOLERANCES: &[CaseTolerance] = &[
     CaseTolerance {
         test: 1,
@@ -122,13 +121,13 @@ const TOLERANCES: &[CaseTolerance] = &[
     },
     CaseTolerance {
         test: 10,
-        max: [1, 1, 1, 0],
-        mean: [0.01, 0.01, 0.01, 0.00],
+        max: [0, 0, 0, 0],
+        mean: [0.00, 0.00, 0.00, 0.00],
     },
     CaseTolerance {
         test: 11,
-        max: [8, 1, 4, 4],
-        mean: [0.10, 0.02, 0.07, 0.13],
+        max: [1, 0, 1, 1],
+        mean: [0.01, 0.00, 0.01, 0.01],
     },
     CaseTolerance {
         test: 13,
@@ -138,7 +137,7 @@ const TOLERANCES: &[CaseTolerance] = &[
     CaseTolerance {
         test: 14,
         max: [6, 1, 3, 1],
-        mean: [0.21, 0.02, 0.14, 0.16],
+        mean: [0.17, 0.02, 0.11, 0.13],
     },
     CaseTolerance {
         test: 16,
@@ -207,18 +206,18 @@ const TOLERANCES: &[CaseTolerance] = &[
     },
     CaseTolerance {
         test: 208,
-        max: [3, 3, 3, 0],
+        max: [1, 1, 1, 0],
         mean: [0.01, 0.01, 0.01, 0.00],
     },
     CaseTolerance {
         test: 209,
-        max: [2, 2, 2, 0],
-        mean: [0.01, 0.01, 0.01, 0.00],
+        max: [0, 0, 0, 0],
+        mean: [0.00, 0.00, 0.00, 0.00],
     },
     CaseTolerance {
         test: 210,
-        max: [2, 2, 2, 0],
-        mean: [0.01, 0.01, 0.01, 0.00],
+        max: [0, 0, 0, 0],
+        mean: [0.00, 0.00, 0.00, 0.00],
     },
     CaseTolerance {
         test: 211,
@@ -292,48 +291,48 @@ const TOLERANCES: &[CaseTolerance] = &[
     },
     CaseTolerance {
         test: 225,
-        max: [14, 1, 10, 7],
-        mean: [0.14, 0.02, 0.10, 0.18],
+        max: [1, 0, 0, 1],
+        mean: [0.01, 0.00, 0.00, 0.01],
     },
     CaseTolerance {
         test: 226,
-        max: [13, 1, 8, 6],
-        mean: [0.14, 0.01, 0.11, 0.16],
+        max: [1, 0, 1, 1],
+        mean: [0.01, 0.00, 0.01, 0.01],
     },
     CaseTolerance {
         test: 227,
-        max: [8, 1, 5, 5],
-        mean: [0.11, 0.02, 0.08, 0.14],
+        max: [1, 0, 1, 1],
+        mean: [0.01, 0.00, 0.01, 0.01],
     },
     CaseTolerance {
         test: 228,
-        max: [7, 1, 4, 3],
-        mean: [0.09, 0.01, 0.08, 0.08],
+        max: [1, 0, 1, 1],
+        mean: [0.01, 0.00, 0.01, 0.01],
     },
     CaseTolerance {
         test: 229,
-        max: [4, 1, 2, 2],
-        mean: [0.07, 0.01, 0.07, 0.10],
+        max: [1, 0, 1, 1],
+        mean: [0.01, 0.00, 0.01, 0.01],
     },
     CaseTolerance {
         test: 230,
-        max: [7, 1, 3, 2],
-        mean: [0.16, 0.01, 0.14, 0.15],
+        max: [6, 1, 3, 2],
+        mean: [0.12, 0.01, 0.09, 0.10],
     },
     CaseTolerance {
         test: 231,
         max: [5, 1, 2, 1],
-        mean: [0.27, 0.02, 0.18, 0.17],
+        mean: [0.25, 0.02, 0.16, 0.16],
     },
     CaseTolerance {
         test: 232,
         max: [3, 1, 2, 1],
-        mean: [0.34, 0.04, 0.33, 0.28],
+        mean: [0.33, 0.04, 0.32, 0.27],
     },
     CaseTolerance {
         test: 233,
         max: [2, 1, 2, 2],
-        mean: [0.24, 0.05, 0.43, 0.49],
+        mean: [0.24, 0.05, 0.43, 0.48],
     },
     CaseTolerance {
         test: 234,
@@ -352,8 +351,8 @@ const TOLERANCES: &[CaseTolerance] = &[
     },
     CaseTolerance {
         test: 237,
-        max: [7, 7, 7, 0],
-        mean: [0.02, 0.02, 0.02, 0.00],
+        max: [1, 1, 1, 0],
+        mean: [0.01, 0.01, 0.01, 0.00],
     },
     CaseTolerance {
         test: 238,
@@ -382,8 +381,8 @@ const TOLERANCES: &[CaseTolerance] = &[
     },
     CaseTolerance {
         test: 243,
-        max: [7, 7, 7, 0],
-        mean: [0.02, 0.02, 0.02, 0.00],
+        max: [1, 1, 1, 0],
+        mean: [0.01, 0.01, 0.01, 0.00],
     },
     CaseTolerance {
         test: 244,
@@ -442,23 +441,23 @@ const TOLERANCES: &[CaseTolerance] = &[
     },
     CaseTolerance {
         test: 255,
-        max: [21, 2, 11, 13],
-        mean: [0.18, 0.01, 0.15, 0.24],
+        max: [1, 0, 0, 1],
+        mean: [0.01, 0.00, 0.00, 0.01],
     },
     CaseTolerance {
         test: 256,
-        max: [10, 1, 7, 5],
-        mean: [0.17, 0.03, 0.12, 0.24],
+        max: [8, 1, 6, 5],
+        mean: [0.12, 0.02, 0.10, 0.17],
     },
     CaseTolerance {
         test: 257,
-        max: [6, 1, 5, 1],
-        mean: [0.13, 0.01, 0.11, 0.11],
+        max: [7, 1, 5, 1],
+        mean: [0.15, 0.01, 0.11, 0.10],
     },
     CaseTolerance {
         test: 258,
         max: [6, 1, 4, 3],
-        mean: [0.62, 0.07, 0.67, 0.50],
+        mean: [0.62, 0.07, 0.68, 0.51],
     },
     CaseTolerance {
         test: 259,
@@ -472,23 +471,23 @@ const TOLERANCES: &[CaseTolerance] = &[
     },
     CaseTolerance {
         test: 261,
-        max: [21, 2, 11, 13],
-        mean: [0.18, 0.01, 0.15, 0.24],
+        max: [1, 0, 0, 1],
+        mean: [0.01, 0.00, 0.00, 0.01],
     },
     CaseTolerance {
         test: 262,
-        max: [8, 1, 5, 5],
-        mean: [0.14, 0.02, 0.15, 0.23],
+        max: [7, 1, 3, 4],
+        mean: [0.09, 0.01, 0.11, 0.15],
     },
     CaseTolerance {
         test: 263,
-        max: [6, 1, 5, 2],
-        mean: [0.15, 0.01, 0.11, 0.13],
+        max: [7, 1, 5, 1],
+        mean: [0.15, 0.01, 0.10, 0.11],
     },
     CaseTolerance {
         test: 264,
         max: [6, 1, 4, 3],
-        mean: [0.62, 0.07, 0.67, 0.50],
+        mean: [0.62, 0.07, 0.68, 0.51],
     },
     CaseTolerance {
         test: 265,
@@ -621,6 +620,35 @@ fn mirror_coord(at: i32, len: usize) -> usize {
     }
 }
 
+/// Paint.NET's decimated passes: from radius 5 at Quality 1 and 2 and from radius
+/// 7 at Quality 3, each pass is kept only at even coordinates, and an odd
+/// coordinate takes the mean of its even neighbors (the last even one past the end).
+fn decimate(values: &mut [[f64; 4]], len: usize, stride: usize, count: usize) {
+    let last_even = (len - 1) & !1;
+    for line in 0..count {
+        let at = |i: usize| values[line * if stride == 1 { len } else { 1 } + i * stride];
+        let mut odd = Vec::new();
+        for i in (1..len).step_by(2) {
+            let lo = at(i - 1);
+            let hi = at((i + 1).min(last_even));
+            let v = if i + 1 > last_even {
+                lo
+            } else {
+                [
+                    (lo[0] + hi[0]) * 0.5,
+                    (lo[1] + hi[1]) * 0.5,
+                    (lo[2] + hi[2]) * 0.5,
+                    (lo[3] + hi[3]) * 0.5,
+                ]
+            };
+            odd.push((i, v));
+        }
+        for (i, v) in odd {
+            values[line * if stride == 1 { len } else { 1 } + i * stride] = v;
+        }
+    }
+}
+
 fn gaussian_blur_reference(
     size: (u32, u32),
     pixels: &[Pixel],
@@ -697,8 +725,17 @@ fn gaussian_blur_reference(
         }
     }
 
-    let inv_gamma = if gb != 0.0 { 1.0 / (1.0 + gb) } else { 1.0 };
-    let mut out = Vec::with_capacity(w * h);
+    let decimated = match q {
+        1 | 2 => r >= 5.0,
+        3 => r >= 7.0,
+        _ => false,
+    };
+    if decimated {
+        // Rows: stride 1 along x, one line per row.
+        decimate(&mut horiz, w, 1, h);
+    }
+
+    let mut vert = vec![[0.0_f64; 4]; w * h];
     for y in 0..h {
         for x in 0..w {
             let mut acc = [0.0_f64; 4];
@@ -709,6 +746,19 @@ fn gaussian_blur_reference(
                     acc[c] += p[c] * weight;
                 }
             }
+            vert[y * w + x] = acc;
+        }
+    }
+    if decimated {
+        // Columns: stride w along y, one line per column.
+        decimate(&mut vert, h, w, w);
+    }
+
+    let inv_gamma = if gb != 0.0 { 1.0 / (1.0 + gb) } else { 1.0 };
+    let mut out = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let acc = vert[y * w + x];
             let a = acc[3];
             let rgb = if a > 0.0 {
                 let mut out_rgb = [0_u8; 3];
@@ -752,8 +802,9 @@ fn gaussian_blur_tiled_matches_whole_image_reference() -> io::Result<()> {
         .expect("source.png case");
     let ((src_w, src_h), src_pixels) = reference::input(&source_case);
 
-    // Tile source.png out to 600 x 300 so operations::apply splits it across 3 x 2 tiles.
-    let (w, h) = (600_u32, 300_u32);
+    // Tile source.png out to 601 x 301 so operations::apply splits it across 3 x 2 tiles;
+    // the odd size exercises the last odd column and row of the decimated passes.
+    let (w, h) = (601_u32, 301_u32);
     let mut tiled_input = Vec::with_capacity((w * h) as usize);
     for y in 0..h {
         let sy = (y % src_h) as usize;
@@ -769,6 +820,9 @@ fn gaussian_blur_tiled_matches_whole_image_reference() -> io::Result<()> {
         (3.5_f32, 1.25_f32, 3_i32),
         (6.0_f32, 0.0_f32, 4_i32),
         (0.0_f32, 0.0_f32, 4_i32),
+        (9.0_f32, 0.0_f32, 3_i32),
+        (6.0_f32, 0.5_f32, 1_i32),
+        (5.0_f32, 0.0_f32, 2_i32),
     ] {
         let mut params = ParamBag::new();
         params.set(String::from("radius"), ParamValue::Float(radius));

@@ -1,0 +1,8 @@
+{
+  "menu.edge_detect": "Detectar bordes",
+  "param.strength": "Intensidad",
+  "param.blurring": "Desenfoque",
+  "param.algorithm": "Algoritmo",
+  "option.sobel": "Sobel",
+  "option.prewitt": "Prewitt"
+}

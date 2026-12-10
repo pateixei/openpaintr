@@ -1,0 +1,8 @@
+{
+  "menu.edge_detect": "輪郭検出",
+  "param.strength": "強さ",
+  "param.blurring": "ぼかし",
+  "param.algorithm": "アルゴリズム",
+  "option.sobel": "ソーベル",
+  "option.prewitt": "プレウィット"
+}
