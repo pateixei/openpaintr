@@ -1,0 +1,6 @@
+{
+  "menu.gaussian_blur": "Desenfoque gaussiano",
+  "param.radius": "Radio",
+  "param.gamma_boost": "Aumento de gamma",
+  "param.quality": "Calidad"
+}

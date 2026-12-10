@@ -1,0 +1,6 @@
+{
+  "menu.gaussian_blur": "Flou gaussien",
+  "param.radius": "Rayon",
+  "param.gamma_boost": "Accentuation gamma",
+  "param.quality": "Qualité"
+}

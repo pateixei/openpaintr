@@ -1,0 +1,6 @@
+{
+  "menu.gaussian_blur": "تمويه غاوسي",
+  "param.radius": "نصف القطر",
+  "param.gamma_boost": "تعزيز جاما",
+  "param.quality": "الجودة"
+}

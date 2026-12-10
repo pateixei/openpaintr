@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.gaussian-blur",
+  "name": "Gaussian Blur",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "gaussian-blur",
+      "kind": "effect",
+      "label": "menu.gaussian_blur",
+      "category": "blurs",
+      "order": 20,
+      "shortcut": {
+        "action": "plugin.gaussian_blur"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 300,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

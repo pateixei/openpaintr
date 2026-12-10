@@ -1,0 +1,6 @@
+{
+  "menu.gaussian_blur": "ガウスぼかし",
+  "param.radius": "半径",
+  "param.gamma_boost": "ガンマブースト",
+  "param.quality": "品質"
+}

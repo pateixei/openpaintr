@@ -1,0 +1,6 @@
+{
+  "menu.gaussian_blur": "高斯模糊",
+  "param.radius": "半径",
+  "param.gamma_boost": "伽马增强",
+  "param.quality": "质量"
+}

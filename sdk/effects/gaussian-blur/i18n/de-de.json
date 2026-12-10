@@ -1,0 +1,6 @@
+{
+  "menu.gaussian_blur": "Gaußscher Weichzeichner",
+  "param.radius": "Radius",
+  "param.gamma_boost": "Gamma-Verstärkung",
+  "param.quality": "Qualität"
+}

@@ -1,0 +1,6 @@
+{
+  "menu.gaussian_blur": "Размытие по Гауссу",
+  "param.radius": "Радиус",
+  "param.gamma_boost": "Усиление гаммы",
+  "param.quality": "Качество"
+}

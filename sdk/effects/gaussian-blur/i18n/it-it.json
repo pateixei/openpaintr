@@ -1,0 +1,6 @@
+{
+  "menu.gaussian_blur": "Sfocatura gaussiana",
+  "param.radius": "Raggio",
+  "param.gamma_boost": "Aumento gamma",
+  "param.quality": "Qualità"
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "gaussian-blur",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "radius",
+          "label": "param.radius",
+          "control": "float",
+          "min": 0,
+          "max": 300,
+          "default": 2
+        },
+        {
+          "key": "gamma_boost",
+          "label": "param.gamma_boost",
+          "control": "float",
+          "min": -0.99,
+          "max": 2,
+          "default": 0
+        },
+        {
+          "key": "quality",
+          "label": "param.quality",
+          "control": "int",
+          "min": 1,
+          "max": 4,
+          "default": 3
+        }
+      ]
+    }
+  ]
+}

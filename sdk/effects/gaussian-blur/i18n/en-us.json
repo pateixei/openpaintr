@@ -1,0 +1,6 @@
+{
+  "menu.gaussian_blur": "Gaussian Blur",
+  "param.radius": "Radius",
+  "param.gamma_boost": "Gamma Boost",
+  "param.quality": "Quality"
+}
