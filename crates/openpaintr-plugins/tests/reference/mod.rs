@@ -169,12 +169,10 @@ pub fn difference(actual: &[Pixel], expected: &[Pixel]) -> Difference {
         if a != e {
             differing += 1;
         }
-        for c in 0..4 {
-            let diff = a.0[c].abs_diff(e.0[c]);
-            if diff > max[c] {
-                max[c] = diff;
-            }
-            sum[c] += u64::from(diff);
+        for (((ac, ec), max_c), sum_c) in a.0.into_iter().zip(e.0).zip(&mut max).zip(&mut sum) {
+            let diff = ac.abs_diff(ec);
+            *max_c = (*max_c).max(diff);
+            *sum_c += u64::from(diff);
         }
     }
 
@@ -223,12 +221,15 @@ pub fn fidelity(actual: &[Pixel], expected: &[Pixel]) -> Difference {
         let mut pixel_differs = alpha_diff > 0;
         if e.0[3] >= 32 {
             color_pixels += 1;
-            for c in 0..3 {
-                let diff = a.0[c].abs_diff(e.0[c]);
-                if diff > max[c] {
-                    max[c] = diff;
-                }
-                sum[c] += u64::from(diff);
+            for (((&ac, &ec), max_c), sum_c) in a.0[..3]
+                .iter()
+                .zip(&e.0[..3])
+                .zip(&mut max[..3])
+                .zip(&mut sum[..3])
+            {
+                let diff = ac.abs_diff(ec);
+                *max_c = (*max_c).max(diff);
+                *sum_c += u64::from(diff);
                 if diff > 0 {
                     pixel_differs = true;
                 }
@@ -383,8 +384,8 @@ pub fn stats(pixels: &[Pixel]) -> Stats {
 
     let mut sum = [0_u64; 4];
     for pixel in pixels {
-        for c in 0..4 {
-            sum[c] += u64::from(pixel.0[c]);
+        for (sum_c, channel) in sum.iter_mut().zip(pixel.0) {
+            *sum_c += u64::from(channel);
         }
     }
     let count = pixels.len() as f64;
@@ -392,9 +393,9 @@ pub fn stats(pixels: &[Pixel]) -> Stats {
 
     let mut var_sum = [0.0_f64; 4];
     for pixel in pixels {
-        for c in 0..4 {
-            let delta = f64::from(pixel.0[c]) - mean[c];
-            var_sum[c] += delta * delta;
+        for ((var_c, &mean_c), channel) in var_sum.iter_mut().zip(&mean).zip(pixel.0) {
+            let delta = f64::from(channel) - mean_c;
+            *var_c += delta * delta;
         }
     }
     let std_dev = var_sum.map(|v| (v / count).sqrt());

@@ -440,21 +440,34 @@ fn short_limits(time: Duration) -> RuntimeLimits {
     }
 }
 
+/// Compiles and instantiates `entry` into its instance pool by running `plan`,
+/// so timing tests measure only the guest call itself.
+fn warm_entry(entry: &dyn Operation) -> io::Result<()> {
+    let ctx = context((4, 4), 0);
+    entry.plan(&ctx, &ParamBag::new(), &CancelToken::new())?;
+    Ok(())
+}
+
 #[test]
 fn a_cancelled_call_stops_within_a_second() -> io::Result<()> {
     let (_dir, path) = common::sdk_package("misbehaving-loop");
     let entry = first_entry(&path, RuntimeLimits::DEFAULT)?;
+    warm_entry(entry.as_ref())?;
 
     let cancel = CancelToken::new();
-    let started = Instant::now();
-    let result = thread::scope(|scope| {
-        scope.spawn(|| {
+    let (result, finished_at, cancelled_at) = thread::scope(|scope| {
+        let canceller = scope.spawn(|| {
             thread::sleep(Duration::from_millis(100));
+            let at = Instant::now();
             cancel.cancel();
+            at
         });
-        render_once(entry.as_ref(), &cancel)
+        let result = render_once(entry.as_ref(), &cancel);
+        let finished_at = Instant::now();
+        let cancelled_at = canceller.join().expect("canceller thread");
+        (result, finished_at, cancelled_at)
     });
-    let elapsed = started.elapsed();
+    let elapsed = finished_at.saturating_duration_since(cancelled_at);
 
     let err = result.expect_err("a looping call must not succeed");
     assert_eq!(common::diagnostic_key(&err), Some("plugin-error-cancelled"));
@@ -468,7 +481,9 @@ fn a_cancelled_call_stops_within_a_second() -> io::Result<()> {
 #[test]
 fn a_call_stops_at_the_time_limit() -> io::Result<()> {
     let (_dir, path) = common::sdk_package("misbehaving-loop");
-    let entry = first_entry(&path, short_limits(Duration::from_millis(200)))?;
+    let limit = Duration::from_millis(200);
+    let entry = first_entry(&path, short_limits(limit))?;
+    warm_entry(entry.as_ref())?;
 
     let started = Instant::now();
     let err = render_once(entry.as_ref(), &CancelToken::new()).expect_err("must time out");
@@ -476,7 +491,7 @@ fn a_call_stops_at_the_time_limit() -> io::Result<()> {
 
     assert_eq!(common::diagnostic_key(&err), Some("plugin-error-run"));
     assert!(
-        elapsed < Duration::from_secs(2),
+        elapsed < limit + Duration::from_secs(1),
         "stopped after {elapsed:?}"
     );
     Ok(())

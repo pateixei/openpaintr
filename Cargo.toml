@@ -17,9 +17,12 @@ openpaintr-cli = { path = "crates/openpaintr-cli", default-features = false }
 openpaintr-engine = { path = "crates/openpaintr-engine", default-features = false }
 openpaintr-platform = { path = "crates/openpaintr-platform" }
 openpaintr-plugins = { path = "crates/openpaintr-plugins" }
-wasmtime = { version = "=51.0.0", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
-wasmtime-wasi = { version = "=51.0.0", default-features = false }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+wasmtime = { version = "=51.0.1", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
+wasmtime-wasi = { version = "=51.0.1", default-features = false }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+# zip 9 leaves flate2 without a backend; pick the pure-Rust one that png already
+# uses, so the zlib-rs backend never unifies into PNG encoding and changes its bytes.
+flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
 emath = { version = "0.33.3", default-features = false }
 epaint = { version = "0.33.3", default-features = false, features = ["default_fonts"] }
 serde = { version = "1", features = ["derive"] }

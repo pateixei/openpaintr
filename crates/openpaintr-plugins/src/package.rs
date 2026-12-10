@@ -116,6 +116,10 @@ pub fn read_entries_from_bytes(bytes: &[u8]) -> io::Result<Entries> {
         )));
     }
 
+    archive
+        .validate_header_consistency()
+        .map_err(|err| package_error(err.to_string()))?;
+
     let mut seen_names = BTreeSet::new();
     let mut file_names = Vec::new();
     let mut total_uncompressed = 0_u64;
@@ -125,7 +129,10 @@ pub fn read_entries_from_bytes(bytes: &[u8]) -> io::Result<Entries> {
         let entry = archive
             .by_index_raw(index)
             .map_err(|err| package_error(err.to_string()))?;
-        let name = entry.name().to_owned();
+        let name = entry
+            .name()
+            .map_err(|err| package_error(err.to_string()))?
+            .into_owned();
         if !is_safe_archive_path(&name) {
             return Err(path_error(name));
         }

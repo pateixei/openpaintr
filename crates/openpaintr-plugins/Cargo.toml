@@ -13,10 +13,12 @@ openpaintr-platform.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 wasmtime.workspace = true
+flate2.workspace = true
 wasmtime-wasi.workspace = true
 zip.workspace = true
 
 [build-dependencies]
+flate2.workspace = true
 zip.workspace = true
 
 [dev-dependencies]

@@ -26,7 +26,16 @@ impl EffectPlugin for Misbehaving {
         dst: &mut TileMut,
     ) -> Result<(), String> {
         let _ = dst;
-        core::arch::wasm32::unreachable()
+        // The Wasm `unreachable` instruction traps the instance; on the host,
+        // where the package's own unit tests build, a panic stands in for it.
+        #[cfg(target_arch = "wasm32")]
+        {
+            core::arch::wasm32::unreachable()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            panic!("misbehaving-trap traps only as a Wasm component")
+        }
     }
 }
 

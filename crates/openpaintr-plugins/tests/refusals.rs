@@ -309,3 +309,39 @@ fn component_missing_new_exports_is_refused_as_earlier_contract() {
         "{err}"
     );
 }
+
+#[test]
+fn archive_with_mismatched_local_header_name_is_refused() {
+    let manifest = common::valid_manifest_json(false);
+    let (_dir, path) = common::write_zip_package(
+        "mismatched-header.openpdnr-plugin",
+        &[
+            ("manifest.json", manifest.as_bytes()),
+            ("ui.json", common::valid_ui_json().as_bytes()),
+            ("plugin.wasm", b"\0asm"),
+            ("i18n/en-us.json", common::valid_english_json().as_bytes()),
+        ],
+    );
+    let mut bytes = std::fs::read(&path).expect("read archive");
+    assert!(
+        openpaintr_plugins::read_package_from_bytes(&bytes).is_ok(),
+        "unmodified archive should be readable"
+    );
+    let target = b"plugin.wasm";
+    let lfh_name_offset = bytes
+        .windows(4)
+        .enumerate()
+        .find_map(|(pos, sig)| {
+            if sig != b"PK\x03\x04" || pos + 30 + target.len() > bytes.len() {
+                return None;
+            }
+            let name_len = u16::from_le_bytes([bytes[pos + 26], bytes[pos + 27]]) as usize;
+            (name_len == target.len() && &bytes[pos + 30..pos + 30 + name_len] == target)
+                .then_some(pos + 30)
+        })
+        .expect("find local file header for plugin.wasm");
+    bytes[lfh_name_offset] = b'x';
+
+    let err = openpaintr_plugins::read_package_from_bytes(&bytes).expect_err("refused");
+    assert_eq!(diagnostic_key(&err), "plugin-error-package");
+}

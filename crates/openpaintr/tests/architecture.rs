@@ -98,7 +98,14 @@ const RULES: &[Rule] = &[
             "openpaintr-engine",
             "openpaintr-platform",
         ],
-        external: Some(&["serde", "serde_json", "wasmtime", "wasmtime-wasi", "zip"]),
+        external: Some(&[
+            "flate2",
+            "serde",
+            "serde_json",
+            "wasmtime",
+            "wasmtime-wasi",
+            "zip",
+        ]),
         headless: true,
     },
     Rule {
