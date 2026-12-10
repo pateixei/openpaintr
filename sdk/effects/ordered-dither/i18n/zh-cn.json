@@ -1,0 +1,22 @@
+{
+  "menu.ordered_dither": "有序抖动",
+  "param.matrix": "矩阵",
+  "param.levels": "色阶数",
+  "param.strength": "强度",
+  "param.randomize": "随机",
+  "option.bayer_2x2": "拜耳 2×2",
+  "option.bayer_4x4": "拜耳 4×4",
+  "option.bayer_8x8": "拜耳 8×8",
+  "option.bayer_16x16": "拜耳 16×16",
+  "option.spiral_4x4": "螺旋 4×4",
+  "option.spiral_8x8": "螺旋 8×8",
+  "option.dual_spiral_4x4": "双螺旋 4×4",
+  "option.dual_spiral_8x8": "双螺旋 8×8",
+  "option.blue_noise_16x16": "蓝噪声 16×16",
+  "option.blue_noise_32x32": "蓝噪声 32×32",
+  "option.blue_noise_64x64": "蓝噪声 64×64",
+  "option.white_noise_8x8": "白噪声 8×8",
+  "option.white_noise_16x16": "白噪声 16×16",
+  "option.white_noise_32x32": "白噪声 32×32",
+  "option.white_noise_64x64": "白噪声 64×64"
+}

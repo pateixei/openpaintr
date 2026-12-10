@@ -60,11 +60,16 @@ struct CaseTolerance {
 // Max tolerances are the measured per-channel maxima; mean tolerances are the
 // measured per-channel means rounded up to two decimal places.
 //
-// Unverified options (no Paint.NET reference fixture yet): `Bilinear` and
-// `Nearest Neighbor` sampling modes.
+// Tests 801–805 (fourth collection, measured 2026-12-10) cover Bilinear,
+// Nearest Neighbor, and three more inputs at Bicubic.
 //
 // Target: max <= 2 and mean <= 0.50 per channel.
-// Cases missing the target (3 of 6, all on max only; all means <= 0.01):
+// Cases missing the target (6 of 11, all on max only; all means <= 0.07):
+//   - 802 (Nearest Neighbor): a handful of pixels whose sample point falls
+//     almost exactly between two source pixels pick the other neighbor
+//     (max 149 on one pixel, means <= 0.01).
+//   - 803 (edge-alpha.png, 20°) and 805 (cube.png, 7.25°): max 3 and 6 on a
+//     few pixels of hard edges, for the same reason as 127 and 130 below.
 //   - 127 (edge.png, angle 5), 130 (edge.png, angle -12.5): 1–2 pixels along
 //     the 0->255 step edge at subpixel fraction t in [0.004, 0.012], where a
 //     ~0.002 linear-light difference in Direct2D's bicubic evaluation is
@@ -101,6 +106,31 @@ const TOLERANCES: &[CaseTolerance] = &[
         test: 134,
         max: [1, 1, 1, 1],
         mean: [0.23, 0.25, 0.25, 0.01],
+    },
+    CaseTolerance {
+        test: 801,
+        max: [1, 1, 1, 1],
+        mean: [0.01, 0.01, 0.01, 0.01],
+    },
+    CaseTolerance {
+        test: 802,
+        max: [16, 149, 40, 5],
+        mean: [0.01, 0.01, 0.01, 0.01],
+    },
+    CaseTolerance {
+        test: 803,
+        max: [3, 1, 1, 1],
+        mean: [0.01, 0.01, 0.01, 0.01],
+    },
+    CaseTolerance {
+        test: 804,
+        max: [0, 0, 0, 1],
+        mean: [0.00, 0.00, 0.00, 0.01],
+    },
+    CaseTolerance {
+        test: 805,
+        max: [6, 4, 1, 0],
+        mean: [0.02, 0.07, 0.01, 0.00],
     },
 ];
 
@@ -176,7 +206,7 @@ fn straighten_matches_paint_net_references() -> io::Result<()> {
     }
 
     assert_eq!(tested, TOLERANCES.len());
-    assert_eq!(tested, 6);
+    assert_eq!(tested, 11);
     Ok(())
 }
 

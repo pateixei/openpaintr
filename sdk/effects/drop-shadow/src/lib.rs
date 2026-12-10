@@ -2,10 +2,10 @@
 //! Blur Quality 3 model with `BorderMode::Transparent`) and composites the input
 //! over the shadow in linear-light premultiplied alpha.
 //!
-//! Verified against Paint.NET 5.2 references (tests 120–125) for opaque black
-//! shadow (`color = #000000ff`) and `only_shadow = false`. `color` other than
-//! opaque black and `only_shadow = true` have no Paint.NET reference fixture
-//! yet and are unverified.
+//! Verified against Paint.NET 5.2 references: tests 120–125 (opaque black
+//! shadow) and 797–800 (only the shadow, a blue shadow, the largest radius and
+//! distance, another opacity and angle). Paint.NET's Color control has no
+//! alpha field, so a semi-transparent color has no reference.
 
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, TileMut, TileView,

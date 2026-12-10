@@ -1,0 +1,22 @@
+{
+  "menu.ordered_dither": "Упорядоченный дизеринг",
+  "param.matrix": "Матрица",
+  "param.levels": "Уровни",
+  "param.strength": "Интенсивность",
+  "param.randomize": "Случайно",
+  "option.bayer_2x2": "Байер 2×2",
+  "option.bayer_4x4": "Байер 4×4",
+  "option.bayer_8x8": "Байер 8×8",
+  "option.bayer_16x16": "Байер 16×16",
+  "option.spiral_4x4": "Спираль 4×4",
+  "option.spiral_8x8": "Спираль 8×8",
+  "option.dual_spiral_4x4": "Двойная спираль 4×4",
+  "option.dual_spiral_8x8": "Двойная спираль 8×8",
+  "option.blue_noise_16x16": "Синий шум 16×16",
+  "option.blue_noise_32x32": "Синий шум 32×32",
+  "option.blue_noise_64x64": "Синий шум 64×64",
+  "option.white_noise_8x8": "Белый шум 8×8",
+  "option.white_noise_16x16": "Белый шум 16×16",
+  "option.white_noise_32x32": "Белый шум 32×32",
+  "option.white_noise_64x64": "Белый шум 64×64"
+}

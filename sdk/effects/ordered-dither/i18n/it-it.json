@@ -1,0 +1,22 @@
+{
+  "menu.ordered_dither": "Dithering ordinato",
+  "param.matrix": "Matrice",
+  "param.levels": "Livelli",
+  "param.strength": "Intensità",
+  "param.randomize": "Casuale",
+  "option.bayer_2x2": "Bayer 2×2",
+  "option.bayer_4x4": "Bayer 4×4",
+  "option.bayer_8x8": "Bayer 8×8",
+  "option.bayer_16x16": "Bayer 16×16",
+  "option.spiral_4x4": "Spirale 4×4",
+  "option.spiral_8x8": "Spirale 8×8",
+  "option.dual_spiral_4x4": "Doppia spirale 4×4",
+  "option.dual_spiral_8x8": "Doppia spirale 8×8",
+  "option.blue_noise_16x16": "Rumore blu 16×16",
+  "option.blue_noise_32x32": "Rumore blu 32×32",
+  "option.blue_noise_64x64": "Rumore blu 64×64",
+  "option.white_noise_8x8": "Rumore bianco 8×8",
+  "option.white_noise_16x16": "Rumore bianco 16×16",
+  "option.white_noise_32x32": "Rumore bianco 32×32",
+  "option.white_noise_64x64": "Rumore bianco 64×64"
+}

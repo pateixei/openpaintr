@@ -4,5 +4,6 @@
   "param.blurring": "Desenfoque",
   "param.algorithm": "Algoritmo",
   "option.sobel": "Sobel",
-  "option.prewitt": "Prewitt"
+  "option.prewitt": "Prewitt",
+  "param.overlay_edges": "Superponer bordes"
 }

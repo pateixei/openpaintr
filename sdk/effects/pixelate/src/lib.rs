@@ -5,8 +5,9 @@
 //! `anchor = (0.0, 0.0)`, `scale_down = MultisampleBilinear`, and
 //! `scale_up = Nearest`. Other parameter combinations (`anchor != (0.0, 0.0)`,
 //! `scale_down` modes `Anisotropic`, `BicubicHq`, `Bicubic`, `Bilinear`,
-//! `Nearest`, and `scale_up` modes `Bicubic`, `Bilinear`) have no Paint.NET
-//! reference fixture and are unverified.
+//! `Nearest`, and `scale_up` modes `Bicubic`, `Bilinear`) were fitted to
+//! tests 785–795: Anisotropic is trilinear filtering of a box mip chain at
+//! `log2(cell size)`; Bicubic (High Quality) stays an approximation.
 
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, SourceRect,
@@ -27,25 +28,25 @@ const MSAA4_TAPS: [(f64, f64); 4] = [
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ScaleDown {
-    /// Unverified: continuous area/box average over the cell footprint.
+    /// Trilinear filtering of a box mip chain at `log2(cell_size)` (test 785).
     Anisotropic,
-    /// Unverified: separable scaled Catmull-Rom (`a = -0.5`) over `±2 * cell_size`.
+    /// Approximation: separable scaled Catmull-Rom (`a = -0.5`) over `±2 * cell_size` (test 786 misses the target).
     BicubicHq,
     /// Verified against tests 65–81: 4-tap D3D11 MSAA bilinear average.
     MultisampleBilinear,
-    /// Unverified: 4×4 Catmull-Rom interpolation at the cell center.
+    /// 4×4 Catmull-Rom interpolation at the cell center (test 787).
     Bicubic,
-    /// Unverified: 2×2 bilinear interpolation at the cell center.
+    /// 2×2 bilinear interpolation at the cell center (test 788).
     Bilinear,
-    /// Unverified: nearest source pixel to the cell center.
+    /// Nearest source pixel to the cell center (test 789).
     Nearest,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ScaleUp {
-    /// Unverified: 4×4 Catmull-Rom interpolation between cell centers.
+    /// 4×4 Catmull-Rom interpolation between cell centers (tests 790–791).
     Bicubic,
-    /// Unverified: 2×2 bilinear interpolation between cell centers.
+    /// 2×2 bilinear interpolation between cell centers (tests 792–793).
     Bilinear,
     /// Verified against tests 65–81: nearest cell lookup.
     Nearest,
@@ -126,6 +127,35 @@ fn catmull_rom(t: f64) -> f64 {
     }
 }
 
+/// The mip level below the cell's level of detail `log2(cs)`, and the weight of
+/// the next level up (Direct3D trilinear filtering, as Direct2D's anisotropic
+/// mode uses when the scale is the same on both axes).
+fn mip_lod(cs: f64) -> (u32, f64) {
+    let lod = math::log(cs.max(1.0)) / core::f64::consts::LN_2;
+    let level = math::floor(lod);
+    (level as u32, lod - level)
+}
+
+/// The size of mip level `level` of a `doc_w × doc_h` document.
+fn mip_size(doc_w: u32, doc_h: u32, level: u32) -> (u32, u32) {
+    ((doc_w >> level).max(1), (doc_h >> level).max(1))
+}
+
+/// The document rows (or columns) that bilinear taps on mip level `level` read
+/// for sample positions `c_min..=c_max`. Level `level` has `doc_len >> level`
+/// texels (at least one) spanning the whole document, as Direct3D's mip chain
+/// does, so a texel covers `doc_len / texels` pixels.
+fn mip_rows(c_min: f64, c_max: f64, level: u32, doc_len: u32) -> (i32, i32) {
+    let texels = (doc_len >> level).max(1);
+    let scale = f64::from(doc_len) / f64::from(texels);
+    let last = i64::from(texels) - 1;
+    let first = (math::floor(c_min / scale - 0.5) as i64).clamp(0, last);
+    let end = (math::floor(c_max / scale - 0.5) as i64 + 1).clamp(0, last);
+    let lo = math::floor(first as f64 * scale) as i32;
+    let hi = (math::ceil((end + 1) as f64 * scale) as i32).min(doc_len as i32) - 1;
+    (lo, hi)
+}
+
 /// Returns the inclusive cell index range `[k_min, k_max]` needed along one
 /// axis for output pixels `out_start..out_start + out_len`.
 fn cell_range(out_start: u32, out_len: u32, center: f64, cs: f64, up: ScaleUp) -> (i32, i32) {
@@ -161,10 +191,18 @@ fn source_range(
             math::floor(s_start_min + (2.0 / 16.0) * cs - 0.5) as i32,
             math::floor(s_start_max + (14.0 / 16.0) * cs - 0.5) as i32 + 1,
         ),
-        ScaleDown::Anisotropic => (
-            math::floor(s_start_min) as i32,
-            (math::ceil(s_start_max + cs) as i32 - 1).max(math::floor(s_start_min) as i32),
-        ),
+        ScaleDown::Anisotropic => {
+            let (level, frac) = mip_lod(cs);
+            let c_min = s_start_min + 0.5 * cs;
+            let c_max = s_start_max + 0.5 * cs;
+            let (a_lo, a_hi) = mip_rows(c_min, c_max, level, doc_len);
+            if frac <= 0.0 {
+                (a_lo, a_hi)
+            } else {
+                let (b_lo, b_hi) = mip_rows(c_min, c_max, level + 1, doc_len);
+                (a_lo.min(b_lo), a_hi.max(b_hi))
+            }
+        }
         ScaleDown::BicubicHq => (
             math::floor(s_start_min + 0.5 * cs - 2.0 * cs) as i32,
             math::ceil(s_start_max + 0.5 * cs + 2.0 * cs) as i32,
@@ -194,6 +232,8 @@ struct LinearSource {
     w: usize,
     h: usize,
     pixels: Vec<[f64; 4]>,
+    doc_w: u32,
+    doc_h: u32,
 }
 
 impl LinearSource {
@@ -228,6 +268,8 @@ impl LinearSource {
             w,
             h,
             pixels,
+            doc_w: 0,
+            doc_h: 0,
         })
     }
 
@@ -237,6 +279,63 @@ impl LinearSource {
         let cx = (sx - self.x0).clamp(0, self.w as i32 - 1) as usize;
         let cy = (sy - self.y0).clamp(0, self.h as i32 - 1) as usize;
         self.pixels[cy * self.w + cx]
+    }
+
+    /// Pixel `(i, j)` of mip level `level`: the area-weighted mean of the
+    /// document pixels it covers. The level has `doc >> level` texels per axis
+    /// (at least one) spanning the whole document, so each covers
+    /// `doc / texels` pixels; the index is clamped to the level's size.
+    fn mip_pixel(&self, level: u32, i: i64, j: i64) -> [f64; 4] {
+        let (lw, lh) = mip_size(self.doc_w, self.doc_h, level);
+        let sx_scale = f64::from(self.doc_w) / f64::from(lw);
+        let sy_scale = f64::from(self.doc_h) / f64::from(lh);
+        let i = i.clamp(0, i64::from(lw) - 1) as f64;
+        let j = j.clamp(0, i64::from(lh) - 1) as f64;
+        let (x0, x1) = (i * sx_scale, (i + 1.0) * sx_scale);
+        let (y0, y1) = (j * sy_scale, (j + 1.0) * sy_scale);
+        let mut acc = [0.0_f64; 4];
+        let mut total = 0.0_f64;
+        for sy in math::floor(y0) as i32..math::ceil(y1) as i32 {
+            let wy = (y1.min(f64::from(sy + 1)) - y0.max(f64::from(sy))).max(0.0);
+            for sx in math::floor(x0) as i32..math::ceil(x1) as i32 {
+                let wx = (x1.min(f64::from(sx + 1)) - x0.max(f64::from(sx))).max(0.0);
+                let w = wx * wy;
+                let p = self.get_clamped(sx, sy);
+                acc[0] += p[0] * w;
+                acc[1] += p[1] * w;
+                acc[2] += p[2] * w;
+                acc[3] += p[3] * w;
+                total += w;
+            }
+        }
+        [
+            acc[0] / total,
+            acc[1] / total,
+            acc[2] / total,
+            acc[3] / total,
+        ]
+    }
+
+    /// Bilinear sample of mip level `level` at document position `(fx, fy)`.
+    fn sample_mip(&self, level: u32, fx: f64, fy: f64) -> [f64; 4] {
+        let (lw, lh) = mip_size(self.doc_w, self.doc_h, level);
+        let ux = fx * f64::from(lw) / f64::from(self.doc_w) - 0.5;
+        let uy = fy * f64::from(lh) / f64::from(self.doc_h) - 0.5;
+        let ix = math::floor(ux);
+        let iy = math::floor(uy);
+        let tx = ux - ix;
+        let ty = uy - iy;
+        let (ix, iy) = (ix as i64, iy as i64);
+        let p00 = self.mip_pixel(level, ix, iy);
+        let p10 = self.mip_pixel(level, ix + 1, iy);
+        let p01 = self.mip_pixel(level, ix, iy + 1);
+        let p11 = self.mip_pixel(level, ix + 1, iy + 1);
+        let mut out = [0.0_f64; 4];
+        for c in 0..4 {
+            out[c] = (p00[c] * (1.0 - tx) + p10[c] * tx) * (1.0 - ty)
+                + (p01[c] * (1.0 - tx) + p11[c] * tx) * ty;
+        }
+        out
     }
 
     fn sample_bilinear(&self, fx: f64, fy: f64) -> [f64; 4] {
@@ -315,46 +414,19 @@ impl LinearSource {
                 [acc[0] * 0.25, acc[1] * 0.25, acc[2] * 0.25, acc[3] * 0.25]
             }
             ScaleDown::Anisotropic => {
-                let ix0 = math::floor(xs) as i32;
-                let ix1 = (math::ceil(xs + cs) as i32 - 1).max(ix0);
-                let iy0 = math::floor(ys) as i32;
-                let iy1 = (math::ceil(ys + cs) as i32 - 1).max(iy0);
-
-                let mut acc = [0.0_f64; 4];
-                let mut total_w = 0.0_f64;
-                for sy in iy0..=iy1 {
-                    let y_lo = ys.max(f64::from(sy));
-                    let y_hi = (ys + cs).min(f64::from(sy + 1));
-                    let wy = (y_hi - y_lo).max(0.0);
-                    if wy == 0.0 {
-                        continue;
-                    }
-                    for sx in ix0..=ix1 {
-                        let x_lo = xs.max(f64::from(sx));
-                        let x_hi = (xs + cs).min(f64::from(sx + 1));
-                        let wx = (x_hi - x_lo).max(0.0);
-                        if wx == 0.0 {
-                            continue;
-                        }
-                        let w = wx * wy;
-                        let p = self.get_clamped(sx, sy);
-                        acc[0] += p[0] * w;
-                        acc[1] += p[1] * w;
-                        acc[2] += p[2] * w;
-                        acc[3] += p[3] * w;
-                        total_w += w;
-                    }
+                let (level, frac) = mip_lod(cs);
+                let (cx, cy) = (xs + 0.5 * cs, ys + 0.5 * cs);
+                let lo = self.sample_mip(level, cx, cy);
+                if frac <= 0.0 {
+                    return lo;
                 }
-                if total_w > 0.0 {
-                    [
-                        acc[0] / total_w,
-                        acc[1] / total_w,
-                        acc[2] / total_w,
-                        acc[3] / total_w,
-                    ]
-                } else {
-                    self.get_clamped(ix0, iy0)
-                }
+                let hi = self.sample_mip(level + 1, cx, cy);
+                [
+                    lo[0] + (hi[0] - lo[0]) * frac,
+                    lo[1] + (hi[1] - lo[1]) * frac,
+                    lo[2] + (hi[2] - lo[2]) * frac,
+                    lo[3] + (hi[3] - lo[3]) * frac,
+                ]
             }
             ScaleDown::BicubicHq => {
                 let cx = xs + 0.5 * cs;
@@ -479,7 +551,10 @@ impl EffectPlugin for Pixelate {
         let (sy_min, sy_max) = source_range(ky_min, ky_max, cy_center, cs, down, ctx.doc_height);
 
         let lut = srgb_to_linear_table();
-        let linear_src = LinearSource::from_tile_view(src, sx_min, sx_max, sy_min, sy_max, &lut)?;
+        let mut linear_src =
+            LinearSource::from_tile_view(src, sx_min, sx_max, sy_min, sy_max, &lut)?;
+        linear_src.doc_w = ctx.doc_width;
+        linear_src.doc_h = ctx.doc_height;
 
         let cell_w = (kx_max - kx_min + 1) as usize;
         let cell_h = (ky_max - ky_min + 1) as usize;

@@ -3,9 +3,8 @@
 //! appear, using linear-light premultiplied Catmull-Rom (`a = -0.5`) bicubic
 //! sampling with transparent border and unclamped alpha un-premultiplication.
 //!
-//! Verified against Paint.NET 5.2 references (tests 127, 128, 130, 131, 133,
-//! 134) for `Bicubic` sampling. `Bilinear` and `Nearest Neighbor` sampling
-//! modes have no Paint.NET reference fixture yet and are unverified.
+//! Verified against Paint.NET 5.2 references: tests 127–134 and 803–805 for
+//! `Bicubic` sampling, 801 for `Bilinear`, and 802 for `Nearest Neighbor`.
 
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, SourceRect,
@@ -19,9 +18,9 @@ pub struct Straighten;
 enum Sampling {
     /// Verified against tests 127, 128, 130, 131, 133, 134.
     Bicubic,
-    /// Unverified: 2x2 bilinear interpolation in linear-light premultiplied alpha.
+    /// 2x2 bilinear interpolation in linear-light premultiplied alpha (test 801).
     Bilinear,
-    /// Unverified: nearest source pixel lookup.
+    /// Nearest source pixel lookup (test 802).
     NearestNeighbor,
 }
 

@@ -95,11 +95,12 @@ struct CaseTolerance {
 // Max tolerances are the measured per-channel maxima; mean tolerances are the
 // measured per-channel means rounded up to two decimal places.
 //
-// Unverified options (no Paint.NET reference fixture yet): `color` other than
-// opaque black (`#000000FF`) and `only_shadow = true`.
+// Tests 797–800 (fourth collection, measured 2026-12-10) cover Only draw
+// shadow, a blue shadow, the largest radius and distance, and another opacity
+// and angle.
 //
 // Target: max <= 2 and mean <= 0.50 per channel.
-// Cases missing the target: none (0 of 6).
+// Cases missing the target: none (0 of 10).
 const TOLERANCES: &[CaseTolerance] = &[
     CaseTolerance {
         test: 120,
@@ -128,6 +129,26 @@ const TOLERANCES: &[CaseTolerance] = &[
     },
     CaseTolerance {
         test: 125,
+        max: [0, 0, 0, 1],
+        mean: [0.00, 0.00, 0.00, 0.01],
+    },
+    CaseTolerance {
+        test: 797,
+        max: [0, 0, 0, 1],
+        mean: [0.00, 0.00, 0.00, 0.01],
+    },
+    CaseTolerance {
+        test: 798,
+        max: [0, 0, 0, 1],
+        mean: [0.00, 0.00, 0.00, 0.01],
+    },
+    CaseTolerance {
+        test: 799,
+        max: [0, 0, 0, 1],
+        mean: [0.00, 0.00, 0.00, 0.08],
+    },
+    CaseTolerance {
+        test: 800,
         max: [0, 0, 0, 1],
         mean: [0.00, 0.00, 0.00, 0.01],
     },
@@ -205,7 +226,7 @@ fn drop_shadow_matches_paint_net_references() -> io::Result<()> {
     }
 
     assert_eq!(tested, TOLERANCES.len());
-    assert_eq!(tested, 6);
+    assert_eq!(tested, 10);
     Ok(())
 }
 

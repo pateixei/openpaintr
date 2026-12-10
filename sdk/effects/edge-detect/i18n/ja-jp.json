@@ -4,5 +4,6 @@
   "param.blurring": "ぼかし",
   "param.algorithm": "アルゴリズム",
   "option.sobel": "ソーベル",
-  "option.prewitt": "プレウィット"
+  "option.prewitt": "プレウィット",
+  "param.overlay_edges": "エッジを重ねる"
 }

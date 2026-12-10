@@ -4,5 +4,6 @@
   "param.blurring": "模糊",
   "param.algorithm": "算法",
   "option.sobel": "索贝尔",
-  "option.prewitt": "普雷维特"
+  "option.prewitt": "普雷维特",
+  "param.overlay_edges": "叠加边缘"
 }

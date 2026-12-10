@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "ordered-dither",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "matrix",
+          "label": "param.matrix",
+          "control": "choice",
+          "default": 2,
+          "options": ["option.bayer_2x2", "option.bayer_4x4", "option.bayer_8x8", "option.bayer_16x16", "option.spiral_4x4", "option.spiral_8x8", "option.dual_spiral_4x4", "option.dual_spiral_8x8", "option.blue_noise_16x16", "option.blue_noise_32x32", "option.blue_noise_64x64", "option.white_noise_8x8", "option.white_noise_16x16", "option.white_noise_32x32", "option.white_noise_64x64"]
+        },
+        {
+          "key": "levels",
+          "label": "param.levels",
+          "control": "int",
+          "min": 2,
+          "max": 32,
+          "default": 4
+        },
+        {
+          "key": "strength",
+          "label": "param.strength",
+          "control": "int",
+          "min": 0,
+          "max": 100,
+          "default": 100
+        },
+        {
+          "key": "seed",
+          "label": "param.randomize",
+          "control": "seed",
+          "default": 0
+        }
+      ]
+    }
+  ]
+}

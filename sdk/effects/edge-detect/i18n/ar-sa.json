@@ -4,5 +4,6 @@
   "param.blurring": "التمويه",
   "param.algorithm": "الخوارزمية",
   "option.sobel": "سوبل",
-  "option.prewitt": "بريويت"
+  "option.prewitt": "بريويت",
+  "param.overlay_edges": "تراكب الحواف"
 }

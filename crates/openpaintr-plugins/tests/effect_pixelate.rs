@@ -23,6 +23,7 @@ fn context(size: (u32, u32), selection: Option<&Selection>, seed: u64) -> Operat
 
 fn map_params(case: &reference::Case) -> ParamBag {
     let mut params = ParamBag::new();
+    let mut anchor: Option<(f32, f32)> = None;
     for (key, value) in &case.parameters {
         match key.as_str() {
             "Cell size" => {
@@ -52,8 +53,22 @@ fn map_params(case: &reference::Case) -> ParamBag {
                 };
                 params.set(String::from("scale_up"), ParamValue::Choice(idx));
             }
+            "Anchor X" | "Anchor Y" => {
+                let parsed: f32 = value
+                    .parse()
+                    .unwrap_or_else(|err| panic!("test {}: bad {key} {value:?}: {err}", case.test));
+                let (x, y) = anchor.unwrap_or((0.0, 0.0));
+                anchor = Some(if key == "Anchor X" {
+                    (parsed, y)
+                } else {
+                    (x, parsed)
+                });
+            }
             other => panic!("test {}: unexpected parameter {other:?}", case.test),
         }
+    }
+    if let Some((x, y)) = anchor {
+        params.set(String::from("anchor"), ParamValue::Pair(x, y));
     }
     params
 }
@@ -72,7 +87,16 @@ struct CaseTolerance {
 // measured per-channel means rounded up to two decimal places.
 //
 // Target: max <= 2 and mean <= 0.50 per channel.
-// Cases missing the target: none (0 of 15).
+// Cases missing the target: none of the first 15.
+//
+// Tests 785–795 (fourth collection, measured 2026-12-10) cover the other
+// modes and the anchor. Anisotropic (785) is trilinear filtering of a box mip
+// chain spanning the whole document at log2(cell size); it misses the max target on a few border cells
+// (6 levels), with means at most 0.14. Bicubic (High Quality) (786) misses it
+// clearly (max 46, mean 1.81): Paint.NET's Direct2D high-quality cubic
+// downscale is not reproduced; separable scaled Catmull-Rom is the closest
+// model tried (mip pre-reduction followed by Catmull-Rom, Mitchell, Keys, or
+// B-spline was no better).
 const TOLERANCES: &[CaseTolerance] = &[
     CaseTolerance {
         test: 65,
@@ -146,6 +170,61 @@ const TOLERANCES: &[CaseTolerance] = &[
     },
     CaseTolerance {
         test: 81,
+        max: [0, 0, 0, 0],
+        mean: [0.00, 0.00, 0.00, 0.00],
+    },
+    CaseTolerance {
+        test: 785,
+        max: [2, 3, 6, 4],
+        mean: [0.05, 0.10, 0.14, 0.13],
+    },
+    CaseTolerance {
+        test: 786,
+        max: [16, 43, 46, 0],
+        mean: [1.32, 1.81, 1.07, 0.00],
+    },
+    CaseTolerance {
+        test: 787,
+        max: [1, 1, 1, 1],
+        mean: [0.28, 0.28, 0.28, 0.04],
+    },
+    CaseTolerance {
+        test: 788,
+        max: [1, 1, 1, 0],
+        mean: [0.15, 0.15, 0.14, 0.00],
+    },
+    CaseTolerance {
+        test: 789,
+        max: [0, 0, 0, 0],
+        mean: [0.00, 0.00, 0.00, 0.00],
+    },
+    CaseTolerance {
+        test: 790,
+        max: [2, 2, 2, 1],
+        mean: [0.04, 0.04, 0.04, 0.01],
+    },
+    CaseTolerance {
+        test: 791,
+        max: [0, 1, 2, 0],
+        mean: [0.00, 0.01, 0.02, 0.00],
+    },
+    CaseTolerance {
+        test: 792,
+        max: [1, 1, 1, 1],
+        mean: [0.03, 0.03, 0.03, 0.02],
+    },
+    CaseTolerance {
+        test: 793,
+        max: [1, 1, 1, 0],
+        mean: [0.01, 0.01, 0.02, 0.00],
+    },
+    CaseTolerance {
+        test: 794,
+        max: [1, 1, 1, 0],
+        mean: [0.01, 0.01, 0.01, 0.00],
+    },
+    CaseTolerance {
+        test: 795,
         max: [0, 0, 0, 0],
         mean: [0.00, 0.00, 0.00, 0.00],
     },
@@ -223,7 +302,7 @@ fn pixelate_matches_paint_net_references() -> io::Result<()> {
     }
 
     assert_eq!(tested, TOLERANCES.len());
-    assert_eq!(tested, 15);
+    assert_eq!(tested, 26);
     Ok(())
 }
 
@@ -369,37 +448,70 @@ fn pixelate_reference(
         let ys = cy_center + (f64::from(ky) - cy_center) * cs;
         match scale_down {
             0 => {
-                let ix0 = xs.floor() as i32;
-                let ix1 = ((xs + cs).ceil() as i32 - 1).max(ix0);
-                let iy0 = ys.floor() as i32;
-                let iy1 = ((ys + cs).ceil() as i32 - 1).max(iy0);
-                let mut acc = [0.0_f64; 4];
-                let mut total_w = 0.0_f64;
-                for sy in iy0..=iy1 {
-                    let wy = ((ys + cs).min(f64::from(sy + 1)) - ys.max(f64::from(sy))).max(0.0);
-                    if wy == 0.0 {
-                        continue;
-                    }
-                    for sx in ix0..=ix1 {
-                        let wx =
-                            ((xs + cs).min(f64::from(sx + 1)) - xs.max(f64::from(sx))).max(0.0);
-                        if wx == 0.0 {
-                            continue;
+                // Trilinear filtering of a box mip chain at log2(cell size).
+                let lod = cs.ln() / std::f64::consts::LN_2;
+                let level = lod.floor();
+                let frac = lod - level;
+                let level = level as u32;
+                // Level lv has (doc >> lv).max(1) texels per axis spanning the
+                // whole document; each is the area-weighted mean of the pixels
+                // it covers.
+                let level_size = |lv: u32| ((size.0 >> lv).max(1), (size.1 >> lv).max(1));
+                let mip_pixel = |lv: u32, i: i64, j: i64| -> [f64; 4] {
+                    let (lw, lh) = level_size(lv);
+                    let (sxs, sys) = (
+                        f64::from(size.0) / f64::from(lw),
+                        f64::from(size.1) / f64::from(lh),
+                    );
+                    let i = i.clamp(0, i64::from(lw) - 1) as f64;
+                    let j = j.clamp(0, i64::from(lh) - 1) as f64;
+                    let (x0, x1, y0, y1) = (i * sxs, (i + 1.0) * sxs, j * sys, (j + 1.0) * sys);
+                    let mut acc = [0.0_f64; 4];
+                    let mut n = 0.0_f64;
+                    for sy in y0.floor() as i32..y1.ceil() as i32 {
+                        let wy = (y1.min(f64::from(sy + 1)) - y0.max(f64::from(sy))).max(0.0);
+                        for sx in x0.floor() as i32..x1.ceil() as i32 {
+                            let wx = (x1.min(f64::from(sx + 1)) - x0.max(f64::from(sx))).max(0.0);
+                            let p = get_clamped(sx, sy);
+                            for c in 0..4 {
+                                acc[c] += p[c] * wx * wy;
+                            }
+                            n += wx * wy;
                         }
-                        let weight = wx * wy;
-                        let p = get_clamped(sx, sy);
-                        for c in 0..4 {
-                            acc[c] += p[c] * weight;
-                        }
-                        total_w += weight;
                     }
+                    [acc[0] / n, acc[1] / n, acc[2] / n, acc[3] / n]
+                };
+                let sample_mip = |lv: u32, fx: f64, fy: f64| -> [f64; 4] {
+                    let (lw, lh) = level_size(lv);
+                    let ux = fx * f64::from(lw) / f64::from(size.0) - 0.5;
+                    let uy = fy * f64::from(lh) / f64::from(size.1) - 0.5;
+                    let (ixf, iyf) = (ux.floor(), uy.floor());
+                    let (tx, ty) = (ux - ixf, uy - iyf);
+                    let (ix, iy) = (ixf as i64, iyf as i64);
+                    let p00 = mip_pixel(lv, ix, iy);
+                    let p10 = mip_pixel(lv, ix + 1, iy);
+                    let p01 = mip_pixel(lv, ix, iy + 1);
+                    let p11 = mip_pixel(lv, ix + 1, iy + 1);
+                    let mut out = [0.0_f64; 4];
+                    for c in 0..4 {
+                        out[c] = (p00[c] * (1.0 - tx) + p10[c] * tx) * (1.0 - ty)
+                            + (p01[c] * (1.0 - tx) + p11[c] * tx) * ty;
+                    }
+                    out
+                };
+                let (cx, cy) = (xs + 0.5 * cs, ys + 0.5 * cs);
+                let lo = sample_mip(level, cx, cy);
+                if frac <= 0.0 {
+                    lo
+                } else {
+                    let hi = sample_mip(level + 1, cx, cy);
+                    [
+                        lo[0] + (hi[0] - lo[0]) * frac,
+                        lo[1] + (hi[1] - lo[1]) * frac,
+                        lo[2] + (hi[2] - lo[2]) * frac,
+                        lo[3] + (hi[3] - lo[3]) * frac,
+                    ]
                 }
-                [
-                    acc[0] / total_w,
-                    acc[1] / total_w,
-                    acc[2] / total_w,
-                    acc[3] / total_w,
-                ]
             }
             1 => {
                 let cx = xs + 0.5 * cs;
@@ -609,6 +721,10 @@ fn pixelate_tiled_matches_whole_image_reference() -> io::Result<()> {
         (1_i32, (0.0_f32, 0.0_f32), 2_u32, 2_u32),
         (19_i32, (-0.6_f32, 0.35_f32), 3_u32, 1_u32),
         (6_i32, (0.45_f32, 0.0_f32), 4_u32, 0_u32),
+        // Anisotropic at large cells: 600 and 300 are not multiples of the
+        // 64- and 256-pixel mip blocks, and 256 needs a frac = 0 level only.
+        (100_i32, (0.2_f32, -0.1_f32), 0_u32, 0_u32),
+        (256_i32, (0.0_f32, 0.0_f32), 0_u32, 2_u32),
     ] {
         let mut params = ParamBag::new();
         params.set(String::from("cell_size"), ParamValue::Int(cell_size));

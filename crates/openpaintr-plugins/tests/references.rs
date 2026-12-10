@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 use openpaintr_core::Pixel;
 
 #[test]
-fn index_has_182_cases_and_covers_expected_effects() {
+fn index_has_686_cases_and_covers_expected_effects() {
     let cases = reference::cases();
-    assert_eq!(cases.len(), 182);
+    assert_eq!(cases.len(), 686);
 
     let covered: BTreeSet<&str> = cases
         .iter()
@@ -20,14 +20,46 @@ fn index_has_182_cases_and_covers_expected_effects() {
         .collect();
 
     let expected = BTreeSet::from([
-        "Gaussian Blur",
-        "Square Blur",
-        "Sharpen",
-        "Pixelate",
-        "Edge Detect",
         "Add Noise",
+        "Bokeh Blur",
+        "Bulge",
         "Drop Shadow",
+        "Edge Detect",
+        "Emboss",
+        "Fragment Blur",
+        "Gaussian Blur",
+        "Glow",
+        "Halftone",
+        "Ink Sketch",
+        "Julia Fractal",
+        "Mandelbrot Fractal",
+        "Median Blur",
+        "Morphology",
+        "Mosaic",
+        "Motion Blur",
+        "Oil Painting",
+        "Ordered Dither",
+        "Outline",
+        "Pencil Sketch",
+        "Pixelate",
+        "Polar Inversion",
+        "Quantize / Dither",
+        "Radial Blur",
+        "Red Eye Removal",
+        "Reduce Noise",
+        "Relief",
+        "Sharpen",
+        "Sketch Blur",
+        "Soften Portrait",
+        "Spherize",
+        "Square Blur",
         "Straighten",
+        "Surface Blur",
+        "Tile Reflection",
+        "Twist",
+        "Vignette",
+        "Waves",
+        "Zoom Blur",
     ]);
     assert_eq!(covered, expected);
 

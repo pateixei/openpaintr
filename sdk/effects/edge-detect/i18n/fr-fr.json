@@ -4,5 +4,6 @@
   "param.blurring": "Flou",
   "param.algorithm": "Algorithme",
   "option.sobel": "Sobel",
-  "option.prewitt": "Prewitt"
+  "option.prewitt": "Prewitt",
+  "param.overlay_edges": "Superposer les contours"
 }

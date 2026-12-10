@@ -27,6 +27,12 @@
           "control": "choice",
           "default": 0,
           "options": ["option.sobel", "option.prewitt"]
+        },
+        {
+          "key": "overlay_edges",
+          "label": "param.overlay_edges",
+          "control": "checkbox",
+          "default": false
         }
       ]
     }

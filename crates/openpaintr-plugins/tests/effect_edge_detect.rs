@@ -45,6 +45,14 @@ fn map_params(case: &reference::Case) -> ParamBag {
                 };
                 params.set(String::from("algorithm"), ParamValue::Choice(idx));
             }
+            "Overlay Edges" => {
+                let checked = match value.as_str() {
+                    "checked" => true,
+                    "unchecked" => false,
+                    other => panic!("test {}: unexpected Overlay Edges {other:?}", case.test),
+                };
+                params.set(String::from("overlay_edges"), ParamValue::Bool(checked));
+            }
             other => panic!("test {}: unexpected parameter {other:?}", case.test),
         }
     }
@@ -66,7 +74,14 @@ struct CaseTolerance {
 // places.
 //
 // Target: max <= 2 and mean <= 0.50 per channel.
-// Cases missing the target: none (0 of 18).
+// Cases missing the target: none of the first 18.
+//
+// Tests 777–784 (fourth collection, measured 2026-12-10): Prewitt (780–783)
+// meets the target. With Overlay Edges, the edges are subtracted from the
+// source in straight sRGB, keeping its alpha. Tests 777, 778, and 784 miss the
+// max target (23, 13, 11 levels) on a few pixels next to the strongest edges,
+// where Paint.NET's subtraction saturates slightly differently; their means
+// stay at or below 0.15.
 const TOLERANCES: &[CaseTolerance] = &[
     CaseTolerance {
         test: 83,
@@ -158,6 +173,46 @@ const TOLERANCES: &[CaseTolerance] = &[
         max: [0, 1, 2, 0],
         mean: [0.00, 0.01, 0.04, 0.00],
     },
+    CaseTolerance {
+        test: 777,
+        max: [20, 23, 12, 0],
+        mean: [0.14, 0.14, 0.15, 0.00],
+    },
+    CaseTolerance {
+        test: 778,
+        max: [2, 13, 2, 0],
+        mean: [0.02, 0.01, 0.02, 0.00],
+    },
+    CaseTolerance {
+        test: 779,
+        max: [0, 0, 0, 0],
+        mean: [0.00, 0.00, 0.00, 0.00],
+    },
+    CaseTolerance {
+        test: 780,
+        max: [1, 1, 1, 0],
+        mean: [0.01, 0.01, 0.01, 0.00],
+    },
+    CaseTolerance {
+        test: 781,
+        max: [0, 0, 0, 0],
+        mean: [0.00, 0.00, 0.00, 0.00],
+    },
+    CaseTolerance {
+        test: 782,
+        max: [0, 0, 0, 0],
+        mean: [0.00, 0.00, 0.00, 0.00],
+    },
+    CaseTolerance {
+        test: 783,
+        max: [0, 1, 0, 0],
+        mean: [0.00, 0.01, 0.00, 0.00],
+    },
+    CaseTolerance {
+        test: 784,
+        max: [7, 10, 11, 0],
+        mean: [0.06, 0.08, 0.04, 0.00],
+    },
 ];
 
 #[test]
@@ -232,7 +287,7 @@ fn edge_detect_matches_paint_net_references() -> io::Result<()> {
     }
 
     assert_eq!(tested, TOLERANCES.len());
-    assert_eq!(tested, 18);
+    assert_eq!(tested, 26);
     Ok(())
 }
 

@@ -1,6 +1,8 @@
 //! Edge Detect: optional premultiplied sRGB Gaussian pre-blur followed by
 //! Sobel or Prewitt gradient-squared edge detection (Direct2D EdgeDetection
-//! model fitted to Paint.NET 5.2 references).
+//! model fitted to Paint.NET 5.2 references). With Overlay Edges, the edge
+//! image is subtracted from the source in straight sRGB and the source's alpha
+//! is kept (tests 777–779 and 784).
 
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, TileMut, TileView,
@@ -13,9 +15,14 @@ pub struct EdgeDetect;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Algorithm {
     Sobel,
-    /// Unverified against Paint.NET 5.2 (no Prewitt reference fixture exists);
-    /// uses the same unnormalized `strength * (gx^2 + gy^2)` scaling as Sobel.
+    /// Same unnormalized `strength * (gx^2 + gy^2)` scaling as Sobel
+    /// (tests 780–783).
     Prewitt,
+}
+
+/// The `overlay_edges` check box (default off).
+fn overlay_edges(params: &Params) -> bool {
+    params.bool_or("overlay_edges", false)
 }
 
 /// The `strength` parameter, clamped to `[0.0, 1.0]`.
@@ -190,10 +197,16 @@ impl EffectPlugin for EdgeDetect {
         dst: &mut TileMut,
     ) -> Result<(), String> {
         let s = strength(params);
+        let overlay = overlay_edges(params);
         if s <= 0.0 {
             for y in 0..dst.height() {
                 for x in 0..dst.width() {
-                    dst.set_rgba8(x, y, [0, 0, 0, 255]);
+                    let px = if overlay {
+                        src.rgba8(x as i32, y as i32)
+                    } else {
+                        [0, 0, 0, 255]
+                    };
+                    dst.set_rgba8(x, y, px);
                 }
             }
             return Ok(());
@@ -235,7 +248,18 @@ impl EffectPlugin for EdgeDetect {
                     let val = (s * (gx * gx + gy * gy)).clamp(0.0, 1.0);
                     *out_c = math::round(val * 255.0) as u8;
                 }
-                dst.set_rgba8(x as u32, y as u32, [rgb[0], rgb[1], rgb[2], 255]);
+                let px = if overlay {
+                    let [r, g, b, a] = src.rgba8(x as i32, y as i32);
+                    [
+                        r.saturating_sub(rgb[0]),
+                        g.saturating_sub(rgb[1]),
+                        b.saturating_sub(rgb[2]),
+                        a,
+                    ]
+                } else {
+                    [rgb[0], rgb[1], rgb[2], 255]
+                };
+                dst.set_rgba8(x as u32, y as u32, px);
             }
         }
         Ok(())
@@ -260,6 +284,7 @@ mod tests {
                 0,
                 &["option.sobel", "option.prewitt"],
             )
+            .checkbox("overlay_edges", "param.overlay_edges", false)
             .build();
         assert_eq!(built, include_str!("../ui.json"));
     }
@@ -305,6 +330,7 @@ mod tests {
             "option.sobel",
             "param.algorithm",
             "param.blurring",
+            "param.overlay_edges",
             "param.strength",
         ];
         let catalogs = [

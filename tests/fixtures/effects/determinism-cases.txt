@@ -22,3 +22,11 @@ drop-shadow object.png shadow_radius=10
 drop-shadow edge-alpha.png shadow_radius=15 distance=20 angle=30 opacity=0.5 color=#2040c0cc only_shadow=true
 straighten source.png angle=7.5
 straighten edge.png angle=-12.5 sampling=option.bilinear
+vignette source.png radius=0.5
+vignette edge-alpha.png center=-0.3,0.4 radius=1.67 strength=0.75
+ordered-dither source.png matrix=option.bayer_8x8 levels=4 strength=100 seed=0
+ordered-dither edge-alpha.png matrix=option.spiral_8x8 levels=13 strength=75 seed=42
+ordered-dither source.png matrix=option.white_noise_16x16 seed=42
+ordered-dither cube.png matrix=option.blue_noise_64x64 levels=3 seed=7
+pixelate object.png cell_size=64 scale_down=option.anisotropic
+edge-detect cube.png overlay_edges=true strength=0.7 blurring=2
