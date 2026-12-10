@@ -2816,6 +2816,7 @@ dependencies = [
  "openpaintr-platform",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "wasmtime",
  "wasmtime-wasi",

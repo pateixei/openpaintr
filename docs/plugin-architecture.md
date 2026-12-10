@@ -125,7 +125,7 @@ Pixels in 1.0 are always `rgba8`, so the manifest has no pixel-format field.
 ### 3.2. Discovery and precedence
 
 At startup and on reload, `PluginLoader` searches these locations in order.
-1. **Built-in packages.** Official packages compiled into the program with `include_bytes!`, so they cannot be swapped on disk. A SHA-256 list checked by a test guards their bytes.
+1. **Built-in packages.** Official packages from `sdk/effects/`, compiled for `wasm32-wasip2` by the build script of `openpaintr-plugins` on every build and embedded with `include_bytes!`, so they cannot be swapped on disk. Built packages are never committed. A committed SHA-256 list of their source files and of the SDK they build against, `sdk/effects/SOURCES.sha256`, is checked by a test; `.gitattributes` keeps those files at LF line endings so the hashes hold on every system. A package in another location with the id of a built-in package is refused.
 2. **System directory.**
    - **Linux** — `/usr/share/openpaintr/plugins`, and the `openpaintr/plugins` directory under each path in `XDG_DATA_DIRS`.
    - **Windows** — `%ProgramData%\OpenPaintR\plugins`.
@@ -137,7 +137,7 @@ At startup and on reload, `PluginLoader` searches these locations in order.
 
 The variable `OPENPAINTR_PLUGIN_PATH`, and the command line's `--plugins <directory>`, replace the system and user directories, so that tests do not depend on what a machine has installed.
 
-When IDs collide, a newer SemVer package in the user directory can override an older package only with explicit consent, given in the plugin manager and kept in `plugins.json`. Built-in packages keep their integrity check.
+When IDs collide, a newer SemVer package in the user directory can override an older system package only with explicit consent, given in the plugin manager and kept in `plugins.json`. A built-in package is never overridden: a package elsewhere with its id is refused (decision D8).
 
 ## 4. ABI and WIT contract (`openpdnr:plugin@1.0.0`)
 

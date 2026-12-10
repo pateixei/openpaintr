@@ -58,6 +58,7 @@ rayon = "1"
 libm = "0.2.16"
 wayland-client = { version = "0.31.15", features = ["system"] }
 url = "2.5"
+sha2 = { version = "0.10.9", default-features = false }
 
 # One unit per crate: split further, the compiler's layout alone made some frames
 # up to 30% slower (see the roadmap's copy-on-write measurements).

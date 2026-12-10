@@ -29,7 +29,7 @@ So group A can be *started* now. No effect is *finished* until the second collec
 | --- | --- | --- |
 | E1 | **Effects that read far from the pixel.** A tile sees at most 1024 pixels around it. That breaks group B on larger images, and even at the limit a 256-pixel tile needs a 2304 × 2304 input, 21 MB per tile. A reduction is no way out: it covers only the selection's bounds. | **Accepted.** Let an entry ask the host for source regions. Design it **before step 9 of the engine plan freezes 1.0**, since it changes what a package may import. Group B waits for it. |
 | E2 | **One package per effect.** The manifest allows several entries, but no call in the contract says which entry is running, so entries of one package cannot differ. | **Accepted: fix the contract before the freeze.** One package per effect, as `org.openpaintr.effects.<name>`. A package holds exactly one entry (settled on December 9, 2026). |
-| E3 | **Shipping the packages.** Decision D7 embeds the official packages in the program, but no code does so yet. Embedding built packages also means deciding where they are built. | Implement D7 in step 2. A release builds the packages from `sdk/effects/` first, then embeds them. They are not committed. |
+| E3 | **Shipping the packages.** Decision D7 embeds the official packages in the program, but no code does so yet. Embedding built packages also means deciding where they are built. | Implement D7 in step 2. Settled by the project owner on December 9, 2026: the build script of `openpaintr-plugins` compiles the packages from `sdk/effects/` on every build and embeds them; they are not committed, and a test checks a SHA-256 list of their sources. |
 | E4 | **GPU.** 5B asks for a WGSL path, which needs step 7 of the engine plan. | **Accepted.** Deliver the CPU path first; it is the reference anyway. Add WGSL after step 7, starting with Gaussian Blur. 5B stays open until then. |
 | E5 | **Sources.** The Paint.NET 5.2 license restricts derivative works. | Use public documentation, our own measurements, and published algorithms. Do not decompile. An excerpt of the 3.36 source follows [references.md](references.md): record file and revision, and keep the notice. |
 
@@ -71,7 +71,7 @@ Prepared here and run by Opencode in the Windows VM. Wave 1 first; later waves c
 - **Sharpen** leaves the isolated pixel and the hard edges unchanged at every setting, and the photo unchanged at the minimum Amount. Those references are kept: the plugin must reproduce the absence of change too.
 - **Add Noise** does not repeat itself. Two runs at the same setting differ by up to 255 per channel, because Paint.NET draws a new seed on each run. Its references are statistical, as section 5 says for random effects.
 
-### Step 2 — Foundations
+### Step 2 — Foundations ✓
 
 - **Built-in packages** (E3), and a `sdk/effects/` folder built by CI like `sdk/test-packages/`.
 - **SDK:** `sin`, `cos`, `atan2`, and `pow` from `libm`; alpha-weighted accumulation; kernels; bilinear sampling. Private to the effects until a second one needs it.
@@ -81,11 +81,15 @@ Prepared here and run by Opencode in the Windows VM. Wave 1 first; later waves c
 
 *Acceptance:* one trivial built-in package appears in the menu and in `openpaintr operations` with nothing installed.
 
-### Step 3 — Pilot: Gaussian Blur
+*Signed off by the project owner on December 9, 2026:* the reference fixtures and comparison harness, the SDK's `libm` functions, and built-in packages compiled by the build script of `openpaintr-plugins` (decisions D7 and D8 as revised that day). Bilinear sampling and shared kernel helpers wait for the first effect that needs them.
+
+### Step 3 — Pilot: Gaussian Blur ✓
 
 One effect from start to end, to fix the pattern and the tolerances before copying it.
 
 *Acceptance:* section 5, plus the owner's review of the pattern.
+
+*Progress, December 9, 2026.* The package is `sdk/effects/gaussian-blur/`, built into the program by step 2. Paint.NET's model, fitted to 90 references (tests 1–23 and 201–272 of `tests/fixtures/effects/`): linear light, premultiplied alpha, separable passes, mirror border; Quality 1–3 use a half-width equal to the largest odd integer not above `ceil(radius)` with `σ = radius / 3`; Quality 4 uses `ceil(radius)` with `σ² = (radius / 3)² + 1/6`. 60 of 90 cases meet the proposed target. The owner accepted the measured per-case tolerances, and the comparison of color only where the expected alpha is at least 32, and asked to **investigate before wave 1** the remaining differences: Quality 1 and 2 from radius 5 (a faster, lower-resolution path in Paint.NET), Quality 3 from radius 7 on semi-transparent edges, radius 300, and the Quality 4 residual. The owner checked the effect in the Effects menu, on a selection and on the whole picture. The eight cases of `tests/fixtures/effects/determinism-cases.txt` give identical bytes on Linux, macOS (x86_64), and Windows 11 (x86_64, an executable cross-compiled from Linux). A performance measurement, to look for optimizations, comes later. *Signed off by the project owner on December 9, 2026; benchmarks deferred by the owner.*
 
 ### Contract change (E1 and E2)
 

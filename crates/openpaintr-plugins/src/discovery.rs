@@ -9,18 +9,22 @@ use std::{
 use openpaintr_platform::{System, UserDirectory, system_plugin_dirs, user_dir, with_process};
 
 use crate::{
+    builtin::BUILT_IN,
     messages::{collision_error, override_error},
-    provider::{WasmProvider, load_package},
+    provider::{WasmProvider, load_package, load_package_bytes},
 };
 
 /// Extension of a package file.
 pub const PACKAGE_EXTENSION: &str = "openpdnr-plugin";
 
 /// Where a directory of packages comes from. Only a user package can replace
-/// a package found earlier, and only with a newer version, which the user must
-/// confirm (decision D8, step 8). Until then such a package is refused.
+/// a non-built-in package found earlier, and only with a newer version, which
+/// the user must confirm (decision D8, step 8). Until then such a package is
+/// refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Location {
+    /// Official packages compiled into the program.
+    BuiltIn,
     System,
     User,
     /// A directory given explicitly, such as by `OPENPAINTR_PLUGIN_PATH`.
@@ -108,15 +112,34 @@ struct Candidate {
     provider: WasmProvider,
 }
 
-/// Loads every package of `searches`, in order, refusing collisions.
+/// Loads built-in packages and every package of `searches`, in order, refusing
+/// collisions.
 ///
-/// A package whose `id` is already taken by an earlier search is refused. The
-/// reason is `plugin-error-override-unconfirmed` when a user package is newer,
-/// and `plugin-error-collision` otherwise. Two packages with one `id` in the
-/// same search are both refused. A failing package does not stop the others.
+/// Built-in packages are always loaded first and are never replaced by system,
+/// user, or explicit packages with the same `id`. A package whose `id` is
+/// already taken by an earlier search is refused: `plugin-error-override-unconfirmed`
+/// when a user package is newer than a non-built-in package, and
+/// `plugin-error-collision` otherwise. Two packages with one `id` in the same
+/// search are both refused. A failing package does not stop the others.
 pub fn discover(searches: &[Search]) -> Discovery {
     let mut discovery = Discovery::default();
     let mut candidates: Vec<Candidate> = Vec::new();
+
+    for &(name, bytes) in BUILT_IN {
+        let path = PathBuf::from(format!("built-in:{name}"));
+        match load_package_bytes(bytes) {
+            Ok(provider) => candidates.push(Candidate {
+                search: 0,
+                location: Location::BuiltIn,
+                path,
+                provider: provider.with_location(Location::BuiltIn),
+            }),
+            Err(error) => {
+                debug_assert!(false, "built-in package `{name}` failed to load: {error}");
+                discovery.refused.push(Refusal { path, error });
+            }
+        }
+    }
 
     for (index, search) in searches.iter().enumerate() {
         let files = match package_files(&search.dir) {
@@ -132,10 +155,10 @@ pub fn discover(searches: &[Search]) -> Discovery {
         for path in files {
             match load_package(&path) {
                 Ok(provider) => candidates.push(Candidate {
-                    search: index,
+                    search: index + 1,
                     location: search.location,
                     path,
-                    provider,
+                    provider: provider.with_location(search.location),
                 }),
                 Err(error) => discovery.refused.push(Refusal { path, error }),
             }
@@ -161,7 +184,8 @@ pub fn discover(searches: &[Search]) -> Discovery {
         let refusal = if duplicated_here {
             Some(collision_error(&id, candidate.path.display().to_string()))
         } else if let Some(earlier) = earlier {
-            if candidate.location == Location::User
+            if earlier.location != Location::BuiltIn
+                && candidate.location == Location::User
                 && is_newer(candidate.provider.version(), earlier.provider.version())
             {
                 Some(override_error(&id))

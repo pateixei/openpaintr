@@ -17,6 +17,7 @@ fn loaded_ids(discovery: &openpaintr_plugins::discovery::Discovery) -> Vec<Strin
     let mut ids: Vec<String> = discovery
         .loaded
         .iter()
+        .filter(|provider| provider.location() != Location::BuiltIn)
         .map(|provider| provider.id().to_owned())
         .collect();
     ids.sort();
@@ -72,7 +73,7 @@ fn packages_sharing_an_id_in_one_directory_are_all_refused() -> io::Result<()> {
     );
 
     let discovery = discover(&[search(system.path(), Location::System)]);
-    assert!(discovery.loaded.is_empty());
+    assert!(loaded_ids(&discovery).is_empty());
     assert_eq!(
         refusal_keys(&discovery),
         vec!["plugin-error-collision", "plugin-error-collision"]
@@ -155,7 +156,7 @@ fn an_explicit_directory_replaces_the_search_list() -> io::Result<()> {
 fn a_missing_directory_is_not_an_error() -> io::Result<()> {
     let parent = tempfile::tempdir()?;
     let discovery = discover(&[search(&parent.path().join("absent"), Location::User)]);
-    assert!(discovery.loaded.is_empty());
+    assert!(loaded_ids(&discovery).is_empty());
     assert!(discovery.refused.is_empty());
     Ok(())
 }

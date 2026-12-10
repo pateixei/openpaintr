@@ -40,7 +40,7 @@ jobs:
       - name: Install the Rust toolchain
         id: rust
         run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt --target wasm32-wasip2
           echo "release=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Cargo downloads and build output
@@ -76,7 +76,7 @@ jobs:
 
       - name: Install the Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup target add wasm32-wasip2
 
       - name: Cache Cargo downloads and build output
@@ -88,12 +88,13 @@ jobs:
             target
             sdk/openpdnr-plugin-sdk/target
             sdk/test-packages/*/target
+            sdk/effects/*/target
           key: cargo-sdk-${{ runner.os }}-${{ hashFiles('sdk/**/Cargo.lock') }}
 
-      - name: Check formatting of the SDK and the test packages
+      - name: Check formatting of the SDK and the packages
         run: |
           cargo fmt --manifest-path sdk/openpdnr-plugin-sdk/Cargo.toml --check
-          for manifest in sdk/test-packages/*/Cargo.toml; do
+          for manifest in sdk/test-packages/*/Cargo.toml sdk/effects/*/Cargo.toml; do
             cargo fmt --manifest-path "$manifest" --check
           done
 
@@ -103,9 +104,14 @@ jobs:
       - name: Build the SDK for wasm32-wasip2
         run: cargo build --locked --release --target wasm32-wasip2 --manifest-path sdk/openpdnr-plugin-sdk/Cargo.toml
 
-      - name: Test and build the test packages
+      - name: Test, lint, and build the packages
         run: |
           for manifest in sdk/test-packages/*/Cargo.toml; do
+            cargo test --locked --manifest-path "$manifest"
+            cargo build --locked --release --target wasm32-wasip2 --manifest-path "$manifest"
+          done
+          for manifest in sdk/effects/*/Cargo.toml; do
+            cargo clippy --locked --all-targets --manifest-path "$manifest" -- -D warnings
             cargo test --locked --manifest-path "$manifest"
             cargo build --locked --release --target wasm32-wasip2 --manifest-path "$manifest"
           done
@@ -135,7 +141,7 @@ jobs:
       - name: Install the Rust toolchain
         id: rust
         run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-wasip2
           echo "release=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Cargo downloads and build output

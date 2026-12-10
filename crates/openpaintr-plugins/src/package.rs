@@ -37,7 +37,27 @@ pub type Entries = BTreeMap<String, Vec<u8>>;
 
 /// Reads and validates a `.openpdnr-plugin` archive without executing any code.
 pub fn read_package(path: &Path) -> io::Result<Package> {
-    Package::from_entries(read_entries(path)?)
+    let bytes = read_package_file_bytes(path)?;
+    read_package_from_bytes(&bytes)
+}
+
+/// Reads and validates a `.openpdnr-plugin` archive from raw ZIP bytes.
+pub fn read_package_from_bytes(bytes: &[u8]) -> io::Result<Package> {
+    Package::from_entries(read_entries_from_bytes(bytes)?)
+}
+
+pub(crate) fn read_package_file_bytes(path: &Path) -> io::Result<Vec<u8>> {
+    openpaintr_engine::files::read_capped(path, MAX_PACKAGE_BYTES).map_err(|err| {
+        if err
+            .get_ref()
+            .and_then(|source| source.downcast_ref::<Diagnostic>())
+            .is_some()
+        {
+            err
+        } else {
+            package_error(err.to_string())
+        }
+    })
 }
 
 impl Package {
@@ -74,17 +94,17 @@ impl Package {
 
 /// Reads every file of an archive, within the limits, without parsing them.
 pub fn read_entries(path: &Path) -> io::Result<Entries> {
-    let bytes = openpaintr_engine::files::read_capped(path, MAX_PACKAGE_BYTES).map_err(|err| {
-        if err
-            .get_ref()
-            .and_then(|source| source.downcast_ref::<Diagnostic>())
-            .is_some()
-        {
-            err
-        } else {
-            package_error(err.to_string())
-        }
-    })?;
+    let bytes = read_package_file_bytes(path)?;
+    read_entries_from_bytes(&bytes)
+}
+
+/// Reads every file of an archive from raw ZIP bytes, within the limits.
+pub fn read_entries_from_bytes(bytes: &[u8]) -> io::Result<Entries> {
+    if bytes.len() as u64 > MAX_PACKAGE_BYTES {
+        return Err(package_error(format!(
+            "package exceeds {MAX_PACKAGE_BYTES} bytes"
+        )));
+    }
 
     let mut archive =
         ZipArchive::new(io::Cursor::new(bytes)).map_err(|err| package_error(err.to_string()))?;
@@ -192,7 +212,7 @@ pub fn read_directory(dir: &Path) -> io::Result<Entries> {
 }
 
 fn read_entry(
-    archive: &mut ZipArchive<io::Cursor<Vec<u8>>>,
+    archive: &mut ZipArchive<io::Cursor<&[u8]>>,
     name: &str,
     cap: u64,
     total_read: &mut u64,

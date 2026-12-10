@@ -1,0 +1,4 @@
+# The built-in effect packages and the SDK are hashed byte for byte
+# (sdk/effects/SOURCES.sha256), so their text files keep LF line endings
+# on every system.
+sdk/** text=auto eol=lf
