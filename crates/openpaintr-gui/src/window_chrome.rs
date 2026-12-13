@@ -4,8 +4,9 @@ use eframe::egui::{
 };
 
 use super::{
+    app_settings::GlobalSettings,
     i18n::text as tr,
-    theme::{CARD_CORNER_RADIUS, Theme},
+    theme::{ResolvedAppearance, Theme},
     tool_icons::{ActionIcon, icon_button},
 };
 
@@ -17,7 +18,10 @@ pub fn corner_radius(ctx: &egui::Context, fullscreen: bool) -> u8 {
     if fullscreen || is_maximized(ctx) {
         0
     } else {
-        CARD_CORNER_RADIUS
+        ResolvedAppearance::active(ctx)
+            .settings
+            .corners
+            .card_radius()
     }
 }
 
@@ -90,12 +94,17 @@ pub fn divider(ui: &mut egui::Ui, theme: Theme) {
 
 /// The title bar's right side, drawn right to left: the window's buttons, a
 /// divider, the theme as a sun and moon pill, and the preferences gear.
-pub fn controls(ui: &mut egui::Ui, theme: &mut Theme, fullscreen: bool) -> Requests {
+pub fn controls(
+    ui: &mut egui::Ui,
+    settings: &mut GlobalSettings,
+    display_theme: Theme,
+    fullscreen: bool,
+) -> Requests {
     let maximized = is_maximized(ui.ctx());
     let mut requests = Requests {
         close: caption_button(
             ui,
-            *theme,
+            display_theme,
             ActionIcon::CloseWindow,
             tr("window-close"),
             None,
@@ -107,7 +116,7 @@ pub fn controls(ui: &mut egui::Ui, theme: &mut Theme, fullscreen: bool) -> Reque
     } else {
         (ActionIcon::MaximizeWindow, "window-maximize")
     };
-    if caption_button(ui, *theme, size_icon, tr(size_label), None) {
+    if caption_button(ui, display_theme, size_icon, tr(size_label), None) {
         if fullscreen {
             requests.exit_fullscreen = true;
             ui.ctx()
@@ -119,7 +128,7 @@ pub fn controls(ui: &mut egui::Ui, theme: &mut Theme, fullscreen: bool) -> Reque
     }
     if caption_button(
         ui,
-        *theme,
+        display_theme,
         ActionIcon::MinimizeWindow,
         tr("window-minimize"),
         None,
@@ -127,30 +136,47 @@ pub fn controls(ui: &mut egui::Ui, theme: &mut Theme, fullscreen: bool) -> Reque
         ui.ctx().send_viewport_cmd(ViewportCommand::Minimized(true));
     }
 
-    divider(ui, *theme);
-    let previous = *theme;
+    divider(ui, display_theme);
+    let previous = settings.theme;
+    let favorite_dark = if settings.last_dark_theme.is_dark() {
+        settings.last_dark_theme
+    } else {
+        Theme::Dark
+    };
+    let favorite_light = if settings.last_light_theme.is_dark() {
+        Theme::Light
+    } else {
+        settings.last_light_theme
+    };
     egui::Frame::new()
-        .fill(previous.card_fill())
-        .stroke(Stroke::new(1.0_f32, previous.border_color()))
+        .fill(display_theme.card_fill())
+        .stroke(Stroke::new(1.0_f32, display_theme.border_color()))
         .corner_radius(CornerRadius::same(14))
         .inner_margin(egui::Margin::same(1))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            for (mode, icon, label) in [
-                (Theme::Dark, ActionIcon::Moon, "dark"),
-                (Theme::Light, ActionIcon::Sun, "light"),
+            for (target, icon, is_selected) in [
+                (favorite_dark, ActionIcon::Moon, display_theme.is_dark()),
+                (favorite_light, ActionIcon::Sun, !display_theme.is_dark()),
             ] {
-                if caption_button(ui, previous, icon, tr(label), Some(previous == mode)) {
-                    *theme = mode;
+                if caption_button(
+                    ui,
+                    display_theme,
+                    icon,
+                    tr(target.label_key()),
+                    Some(is_selected),
+                ) {
+                    settings.set_theme(target);
                 }
             }
         });
-    if previous != *theme {
-        theme.apply(ui.ctx());
+    if previous != settings.theme {
+        settings.resolved_appearance().apply(ui.ctx());
         ui.ctx().request_repaint();
     }
     ui.add_space(2.0);
-    requests.preferences = caption_button(ui, *theme, ActionIcon::Gear, tr("preferences"), None);
+    requests.preferences =
+        caption_button(ui, display_theme, ActionIcon::Gear, tr("preferences"), None);
     requests
 }
 

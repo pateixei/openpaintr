@@ -44,7 +44,7 @@ impl App {
                     ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
                     if tool_icons::move_button(
                         ui,
-                        self.settings.theme,
+                        self.active_appearance().theme,
                         self.tab()
                             .session
                             .as_ref()
@@ -63,14 +63,14 @@ impl App {
                                 let resp = if tool == Tool::DrawShape {
                                     tool_icons::shape_tool_button(
                                         ui,
-                                        self.settings.theme,
+                                        self.active_appearance().theme,
                                         self.tool_settings.shape.kind,
                                         self.tool == Tool::DrawShape,
                                     )
                                 } else {
                                     tool_icons::button(
                                         ui,
-                                        self.settings.theme,
+                                        self.active_appearance().theme,
                                         tool,
                                         self.tool == tool,
                                     )
@@ -156,7 +156,7 @@ impl App {
         ui.vertical_centered(|ui| {
             if tool_icons::rail_collapse_button(
                 ui,
-                self.settings.theme,
+                self.active_appearance().theme,
                 vec2(28.0, 28.0),
                 true,
                 crate::i18n::text("expand-tools-panel"),

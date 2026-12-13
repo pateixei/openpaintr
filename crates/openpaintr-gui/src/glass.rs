@@ -10,20 +10,16 @@ use std::{cell::RefCell, sync::Arc};
 
 use eframe::egui::{self, Color32, Mesh, Painter, Pos2, Rect, Shadow, TextureId, Vec2, pos2, vec2};
 
-use super::theme::Theme;
+use super::theme::{ResolvedAppearance, SurfaceStyle, Theme};
 
-/// How opaque a panel over the image is.
-pub const PANEL_OPACITY: f32 = 0.80;
-/// How opaque the window's bars, menus, and dialogs are.
+/// How opaque the window's bars, menus, and dialogs are by default.
+#[cfg(test)]
 pub const CHROME_OPACITY: f32 = 0.85;
 /// How much more saturated what shows through is.
 pub const BACKDROP_SATURATION: f32 = 1.3;
-/// The radius of dialogs.
+/// The default radius of dialogs.
+#[cfg(test)]
 pub const DIALOG_RADIUS: u8 = 18;
-/// The radius of toolbars and panels.
-pub const BAR_RADIUS: u8 = 12;
-/// The radius of menus and other popups.
-pub const MENU_RADIUS: u8 = 12;
 
 /// Arc segments in each rounded corner.
 const CORNER_STEPS: usize = 8;
@@ -43,42 +39,39 @@ pub struct Material {
 
 impl Material {
     pub fn of(theme: Theme) -> Self {
-        match theme {
-            Theme::Dark => Self {
-                tint: Color32::from_rgb(30, 29, 48),
-                border: Color32::from_white_alpha(31),
-                highlight: Color32::from_white_alpha(46),
-                shadow: Shadow {
-                    offset: [0, 10],
-                    blur: 30,
-                    spread: 0,
-                    color: Color32::from_black_alpha(64),
-                },
-                glow: Shadow {
-                    offset: [0, 0],
-                    blur: 20,
-                    spread: 0,
-                    color: Color32::from_rgba_unmultiplied(120, 90, 255, 51),
-                },
+        let palette = theme.palette();
+        Self {
+            tint: palette.glass_tint,
+            border: palette.glass_border,
+            highlight: palette.glass_highlight,
+            shadow: Shadow {
+                offset: [0, 10],
+                blur: 30,
+                spread: 0,
+                color: Color32::from_black_alpha(palette.glass_shadow_alpha),
             },
-            Theme::Light => Self {
-                tint: Color32::from_rgb(250, 250, 255),
-                border: Color32::from_rgba_unmultiplied(40, 36, 90, 30),
-                highlight: Color32::from_white_alpha(200),
-                shadow: Shadow {
-                    offset: [0, 10],
-                    blur: 30,
-                    spread: 0,
-                    color: Color32::from_black_alpha(38),
-                },
-                glow: Shadow {
-                    offset: [0, 0],
-                    blur: 20,
-                    spread: 0,
-                    color: Color32::from_rgba_unmultiplied(120, 90, 255, 30),
-                },
+            glow: Shadow {
+                offset: [0, 0],
+                blur: 20,
+                spread: 0,
+                color: palette.glass_glow,
             },
         }
+    }
+
+    /// Material adjusted for the active surface style and glow toggle.
+    pub fn for_appearance(appearance: ResolvedAppearance) -> Self {
+        let mut material = Self::of(appearance.theme);
+        if !appearance.settings.glass_glow || appearance.settings.surface == SurfaceStyle::Solid {
+            material.glow.color = Color32::TRANSPARENT;
+        }
+        if appearance.settings.surface == SurfaceStyle::Solid {
+            material.border = appearance.theme.border_color();
+            material.highlight = appearance.theme.border_color();
+            material.shadow.blur = 18;
+            material.shadow.offset = [0, 6];
+        }
+        material
     }
 
     /// The tint at `opacity`.
@@ -86,13 +79,14 @@ impl Material {
         self.tint.gamma_multiply(opacity)
     }
 
-    /// A frame of the material, for the window's bars, menus, and dialogs.
-    pub fn frame(self, radius: u8) -> egui::Frame {
+    /// A frame of the material configured for `appearance`.
+    pub fn frame_for(appearance: ResolvedAppearance, radius: u8) -> egui::Frame {
+        let material = Self::for_appearance(appearance);
         egui::Frame::new()
-            .fill(self.fill(CHROME_OPACITY))
-            .stroke(egui::Stroke::new(1.0_f32, self.border))
+            .fill(material.fill(appearance.settings.surface.chrome_opacity()))
+            .stroke(egui::Stroke::new(1.0_f32, material.border))
             .corner_radius(radius)
-            .shadow(self.shadow)
+            .shadow(material.shadow)
     }
 }
 
@@ -333,15 +327,17 @@ pub fn triangulate(points: &[Pos2]) -> Vec<[u32; 3]> {
 fn shapes(
     silhouette: &Silhouette,
     outline: &Outline,
-    theme: Theme,
+    material: Material,
     fill_opacity: f32,
     opacity: f32,
 ) -> (Vec<egui::Shape>, Vec<egui::Shape>) {
-    let material = Material::of(theme);
     let mut under = Vec::new();
     for (rect, radius) in silhouette.shadow_parts() {
         let radius = radius.round().clamp(0.0, 255.0) as u8;
         for shadow in [material.glow, material.shadow] {
+            if shadow.color.a() == 0 {
+                continue;
+            }
             let shadow = Shadow {
                 color: shadow.color.gamma_multiply(opacity),
                 ..shadow
@@ -477,7 +473,7 @@ impl Outline {
 pub fn paint(
     painter: &Painter,
     silhouette: &Silhouette,
-    theme: Theme,
+    appearance: ResolvedAppearance,
     fill_opacity: f32,
     backdrop: Option<Backdrop>,
     opacity: f32,
@@ -486,10 +482,12 @@ pub fn paint(
     let Some(outline) = Outline::of(silhouette).filter(|_| opacity > 0.0) else {
         return;
     };
-    let (under, over) = shapes(silhouette, &outline, theme, fill_opacity, opacity);
+    let material = Material::for_appearance(appearance);
+    let (under, over) = shapes(silhouette, &outline, material, fill_opacity, opacity);
     painter.extend(under);
-    // What lies behind, blurred, where the image is.
-    if let Some(backdrop) = backdrop
+    // What lies behind, blurred, where the image is (skipped for solid surfaces).
+    if appearance.settings.surface.uses_backdrop()
+        && let Some(backdrop) = backdrop
         && backdrop.image.is_positive()
     {
         let clip = painter.clip_rect().intersect(backdrop.image);
@@ -522,7 +520,7 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 /// Shows `contents` on a floating panel of the material, with `margin` inside.
 pub fn show_panel<R>(
     ui: &mut egui::Ui,
-    theme: Theme,
+    appearance: ResolvedAppearance,
     radius: u8,
     margin: egui::Margin,
     contents: impl FnOnce(&mut egui::Ui) -> R,
@@ -534,7 +532,14 @@ pub fn show_panel<R>(
     });
     let silhouette = Silhouette::rect(inner.response.rect, f32::from(radius));
     if let Some(outline) = Outline::of(&silhouette) {
-        let (mut under, over) = shapes(&silhouette, &outline, theme, CHROME_OPACITY, 1.0);
+        let material = Material::for_appearance(appearance);
+        let (mut under, over) = shapes(
+            &silhouette,
+            &outline,
+            material,
+            appearance.settings.surface.chrome_opacity(),
+            1.0,
+        );
         under.extend(over);
         ui.painter().set(where_to_paint, egui::Shape::Vec(under));
     }

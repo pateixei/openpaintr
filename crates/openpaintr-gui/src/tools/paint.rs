@@ -22,7 +22,7 @@ impl ToolController for PaintTool {
 
     fn options_ui(&mut self, ui: &mut egui::Ui, cx: &mut ToolContext, second_row: bool) {
         let app = &mut *cx.app;
-        let theme = app.settings.theme;
+        let theme = app.active_appearance().theme;
         match self.0 {
             Tool::Pencil => {
                 ui.add_space(6.0);

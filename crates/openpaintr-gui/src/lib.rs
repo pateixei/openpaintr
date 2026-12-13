@@ -67,7 +67,7 @@ use color_profile_dialog::ColorProfileDialog;
 use colors::ColorPalette;
 use dialogs::{LayerAlertDialog, LayerPropertiesDialog, RecentFiles, SaveOptionsDialog};
 use eframe::egui;
-use eframe::egui::{Color32, ColorImage, Rect, TextureHandle, TextureOptions, TextureWrapMode};
+use eframe::egui::{ColorImage, Rect, TextureHandle, TextureOptions, TextureWrapMode};
 use file_actions::new_document;
 use geometry_dialogs::SizeDialog;
 use history_budget::HistoryBudget;
@@ -99,6 +99,7 @@ const DEFAULT_SIZE: (u32, u32) = (640, 480);
 /// The height of the title bar.
 const TITLE_BAR_HEIGHT: f32 = 42.0;
 /// The space between floating bars and the window's edges.
+#[cfg(test)]
 const FLOAT_GAP: i8 = 8;
 /// The width of the tool rail, its gap included.
 const TOOL_RAIL_WIDTH: f32 = 84.0;
@@ -254,6 +255,7 @@ struct App {
     /// The renderer drawing the window, for the Credits window.
     renderer: renderer::ActiveRenderer,
     checker: TextureHandle,
+    checker_style: theme::CheckerStyle,
     history_budget: HistoryBudget,
     notice: Option<(String, bool)>,
     notice_action: Option<frame::NoticeAction>,
@@ -276,6 +278,11 @@ struct App {
     print_backend: Option<Arc<dyn printing::PrintBackend>>,
 }
 
+fn checker_image(style: theme::CheckerStyle) -> ColorImage {
+    let (light, dark) = style.colors();
+    ColorImage::new([2, 2], vec![light, dark, dark, light])
+}
+
 impl App {
     #[cfg(test)]
     fn new(ctx: &egui::Context, document: Document) -> Self {
@@ -283,13 +290,12 @@ impl App {
     }
 
     fn with_settings(ctx: &egui::Context, document: Document, settings: GlobalSettings) -> Self {
-        settings.theme.apply(ctx);
+        settings.resolved_appearance().apply(ctx);
         let tool_defaults = ToolDefaults::load();
-        let light = Color32::from_gray(215);
-        let dark = Color32::from_gray(172);
+        let checker_style = settings.appearance.checker_style;
         let checker = ctx.load_texture(
             tr("transparency"),
-            ColorImage::new([2, 2], vec![light, dark, dark, light]),
+            checker_image(checker_style),
             TextureOptions {
                 wrap_mode: TextureWrapMode::Repeat,
                 ..TextureOptions::NEAREST
@@ -345,6 +351,7 @@ impl App {
             settings,
             renderer: renderer::ActiveRenderer::default(),
             checker,
+            checker_style,
             history_budget: HistoryBudget::default(),
             notice: None,
             notice_action: None,
@@ -365,6 +372,27 @@ impl App {
             print_title: String::new(),
             print_backend: None,
         }
+    }
+
+    pub(crate) fn active_appearance(&self) -> theme::ResolvedAppearance {
+        self.preferences
+            .as_ref()
+            .map(|preferences| preferences.settings.resolved_appearance())
+            .unwrap_or_else(|| self.settings.resolved_appearance())
+    }
+
+    pub(crate) fn sync_checker(&mut self, style: theme::CheckerStyle) {
+        if self.checker_style == style {
+            return;
+        }
+        self.checker.set(
+            checker_image(style),
+            TextureOptions {
+                wrap_mode: TextureWrapMode::Repeat,
+                ..TextureOptions::NEAREST
+            },
+        );
+        self.checker_style = style;
     }
 
     fn finish_opacity(&mut self) {

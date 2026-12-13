@@ -7,7 +7,6 @@ use crate::i18n::text as tr;
 use crate::mouse_shortcuts::{MouseAction, Scope};
 use crate::panels::dock;
 use crate::shortcuts::Command;
-use crate::theme::CARD_CORNER_RADIUS;
 use crate::widgets::{blend_mode_combo, opacity_slider, paint_thumbnail};
 use crate::{App, LAYERS_ID, i18n, tool_icons};
 use eframe::egui;
@@ -126,7 +125,7 @@ impl App {
         salt: &'static str,
     ) -> (egui::Response, Rect) {
         use tool_icons::{ActionIcon, icon_button};
-        let theme = self.settings.theme;
+        let theme = self.active_appearance().theme;
         let selected = self.tab().editor.selected;
         let meta = self.tab().editor.document.layer_meta(layer);
         // A layer that no longer exists leaves an empty card.
@@ -178,7 +177,7 @@ impl App {
                             theme,
                             eye_icon,
                             true,
-                            false,
+                            active,
                             vec2(20.0, 20.0),
                             tr("layer-visibility"),
                         )
@@ -265,7 +264,7 @@ impl App {
 
     pub(crate) fn layers(&mut self, ui: &mut egui::Ui, height: f32) {
         use tool_icons::{ActionIcon, icon_button};
-        let theme = self.settings.theme;
+        let theme = self.active_appearance().theme;
         let mut add_layer = false;
         let list_max = (height - 135.0).max(48.0);
         let mut move_pair: Option<(usize, usize)> = None;
@@ -293,7 +292,7 @@ impl App {
         );
         let pinned = self.dock.pinned;
         let mut request = None;
-        let card = self.settings.theme.glass_card(
+        let card = self.active_appearance().theme.glass_card(
             ui,
             tr("layers"),
             |ui| {
@@ -459,19 +458,21 @@ impl App {
                                 pos2(ui.min_rect().left(), place.top),
                                 vec2(ui.available_width(), drag.height),
                             );
-                            let theme = self.settings.theme;
+                            let appearance = self.active_appearance();
+                            let theme = appearance.theme;
                             let shadow = egui::Shadow {
                                 offset: [0, 3],
                                 blur: 10,
                                 spread: 0,
                                 color: Color32::from_black_alpha(70),
                             };
-                            ui.painter().add(shadow.as_shape(rect, 6));
+                            let radius = appearance.settings.corners.widget_radius().max(2);
+                            ui.painter().add(shadow.as_shape(rect, radius));
                             ui.painter().rect_filled(
                                 rect,
-                                6,
-                                crate::glass::Material::of(theme)
-                                    .fill(crate::glass::CHROME_OPACITY),
+                                radius,
+                                crate::glass::Material::for_appearance(appearance)
+                                    .fill(appearance.settings.surface.chrome_opacity()),
                             );
                             let mut above = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                             self.layer_card(&mut above, drag.layer, "dragged_layer");
@@ -631,9 +632,10 @@ impl App {
             });
         }
         if card_focused {
+            let focus_radius = self.active_appearance().settings.corners.card_radius();
             ui.painter().rect_stroke(
                 card.rect,
-                CARD_CORNER_RADIUS,
+                focus_radius,
                 egui::Stroke::new(2.0_f32, theme.accent()),
                 egui::StrokeKind::Inside,
             );

@@ -5,7 +5,6 @@ use crate::canvas::refresh::sanitize_scale_factor;
 use crate::canvas::ruler_insets;
 use crate::canvas::viewport::Placement;
 use crate::selection::Point;
-use crate::theme::Theme;
 use crate::view::CanvasViewport;
 use crate::widgets::paint_checker;
 use crate::{App, CANVAS_ID};
@@ -77,10 +76,8 @@ impl App {
         );
         let outer = ui.painter();
         let canvas_overlay = ui.painter_at(canvas_clip);
-        let shadow_alpha = match self.settings.theme {
-            Theme::Light => 14,
-            Theme::Dark => 56,
-        };
+        let appearance = self.active_appearance();
+        let shadow_alpha = appearance.theme.palette().canvas_shadow_alpha;
         outer.rect_filled(
             rect.translate(vec2(0.0, 2.0)).expand(2.0),
             4.0,
@@ -89,14 +86,15 @@ impl App {
         outer.rect_stroke(
             rect,
             0.0,
-            egui::Stroke::new(1.0_f32, self.settings.theme.border_color()),
+            egui::Stroke::new(1.0_f32, appearance.theme.border_color()),
             egui::StrokeKind::Outside,
         );
         self.dock.image = rect;
         self.dock.area = canvas_clip;
         let painter = ui.painter_at(rect);
         let viewport = CanvasViewport { rect, zoom };
-        paint_checker(&painter, &self.checker, rect, pixels / 16.0);
+        let checker_tile = appearance.settings.checker_size.tile_px();
+        paint_checker(&painter, &self.checker, rect, pixels / checker_tile);
         let image_slot = painter.add(egui::Shape::Noop);
         let pointer_position = response
             .hover_pos()

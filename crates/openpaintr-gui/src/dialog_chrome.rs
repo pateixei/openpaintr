@@ -6,11 +6,11 @@
 //! is would make it grow on every frame. The header and footer take the width
 //! the dialog's contents had on the frame before, which settles at once.
 
-use eframe::egui::{self, Align, Color32, Layout, RichText, Stroke, vec2};
+use eframe::egui::{self, Align, Layout, RichText, Stroke, vec2};
 
 use super::dialogs::drag;
 use super::i18n::text as tr;
-use super::theme::Theme;
+use super::theme::{ResolvedAppearance, Theme};
 use super::tool_icons::{ActionIcon, icon_button};
 
 /// The height of the dialogs' buttons.
@@ -88,11 +88,7 @@ impl Chrome {
             .clamp(min_width, max_width);
         ui.set_min_width(width);
         ui.spacing_mut().item_spacing.y = 8.0;
-        let theme = if ui.visuals().dark_mode {
-            Theme::Dark
-        } else {
-            Theme::Light
-        };
+        let theme = ResolvedAppearance::active(ui.ctx()).theme;
         let had_focus = focus_blocks_enter(ui.ctx());
         Self {
             id,
@@ -206,7 +202,7 @@ impl Chrome {
 
     fn button(&self, ui: &mut egui::Ui, button: Button<'_>) -> egui::Response {
         let mut widget = if button.primary {
-            egui::Button::new(RichText::new(button.label).color(Color32::WHITE))
+            egui::Button::new(RichText::new(button.label).color(self.theme.primary_fg()))
                 .fill(self.theme.primary_fill())
         } else {
             egui::Button::new(button.label)

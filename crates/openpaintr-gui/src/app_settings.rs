@@ -6,7 +6,11 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 pub use super::render_settings::{AaMode, TextStyle};
-use super::{history_budget::HistoryMemory, renderer::RendererChoice, theme::Theme};
+use super::{
+    history_budget::HistoryMemory,
+    renderer::RendererChoice,
+    theme::{AppearanceSettings, ResolvedAppearance, Theme},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -29,12 +33,26 @@ impl PasteResizeBehavior {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+fn default_light_theme() -> Theme {
+    Theme::Light
+}
+
+fn default_dark_theme() -> Theme {
+    Theme::Dark
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GlobalSettings {
     #[serde(default)]
     pub antialiasing: AaMode,
     #[serde(default)]
     pub theme: Theme,
+    #[serde(default = "default_light_theme")]
+    pub last_light_theme: Theme,
+    #[serde(default = "default_dark_theme")]
+    pub last_dark_theme: Theme,
+    #[serde(default)]
+    pub appearance: AppearanceSettings,
     #[serde(default)]
     pub text_style: TextStyle,
     #[serde(default)]
@@ -46,7 +64,46 @@ pub struct GlobalSettings {
     pub paste_resize: PasteResizeBehavior,
 }
 
+impl Default for GlobalSettings {
+    fn default() -> Self {
+        Self {
+            antialiasing: AaMode::default(),
+            theme: Theme::Light,
+            last_light_theme: Theme::Light,
+            last_dark_theme: Theme::Dark,
+            appearance: AppearanceSettings::default(),
+            text_style: TextStyle::default(),
+            history_memory: HistoryMemory::default(),
+            renderer: RendererChoice::default(),
+            paste_resize: PasteResizeBehavior::default(),
+        }
+    }
+}
+
 impl GlobalSettings {
+    pub fn resolved_appearance(&self) -> ResolvedAppearance {
+        ResolvedAppearance::new(self.theme, self.appearance)
+    }
+
+    /// Selects `theme` and remembers it as the favorite preset for its polarity
+    /// so the title bar's Sun/Moon toggle switches between the user's chosen
+    /// light and dark themes.
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
+        if theme.is_dark() {
+            self.last_dark_theme = theme;
+        } else {
+            self.last_light_theme = theme;
+        }
+    }
+
+    pub fn reset_appearance(&mut self) {
+        self.theme = Theme::Light;
+        self.last_light_theme = Theme::Light;
+        self.last_dark_theme = Theme::Dark;
+        self.appearance = AppearanceSettings::default();
+    }
+
     pub fn load() -> Self {
         Self::settings_path()
             .and_then(|path| Self::load_at(&path))
@@ -69,9 +126,27 @@ impl GlobalSettings {
                 "settings root must be a JSON object",
             ));
         };
+        let theme: Theme = setting_field(map, "theme");
+        let last_light_theme = map
+            .get("last_light_theme")
+            .and_then(|v| serde_json::from_value::<Theme>(v.clone()).ok())
+            .filter(|t| !t.is_dark())
+            .unwrap_or_else(|| if theme.is_dark() { Theme::Light } else { theme });
+        let last_dark_theme = map
+            .get("last_dark_theme")
+            .and_then(|v| serde_json::from_value::<Theme>(v.clone()).ok())
+            .filter(|t| t.is_dark())
+            .unwrap_or_else(|| if theme.is_dark() { theme } else { Theme::Dark });
+        let appearance = map
+            .get("appearance")
+            .map(AppearanceSettings::from_json_value)
+            .unwrap_or_default();
         Ok(Self {
             antialiasing: setting_field(map, "antialiasing"),
-            theme: setting_field(map, "theme"),
+            theme,
+            last_light_theme,
+            last_dark_theme,
+            appearance,
             text_style: setting_field(map, "text_style"),
             history_memory: setting_field(map, "history_memory"),
             renderer: setting_field(map, "renderer"),
@@ -91,9 +166,16 @@ impl GlobalSettings {
             Err(error) if error.kind() == io::ErrorKind::NotFound => serde_json::Map::new(),
             Err(error) => return Err(error),
         };
-        if let serde_json::Value::Object(current) =
+        let existing_appearance = map.get("appearance").and_then(|v| v.as_object()).cloned();
+        if let serde_json::Value::Object(mut current) =
             serde_json::to_value(self).map_err(io::Error::other)?
         {
+            if let Some(mut merged) = existing_appearance
+                && let Some(serde_json::Value::Object(next)) = current.remove("appearance")
+            {
+                merged.extend(next);
+                current.insert("appearance".to_owned(), serde_json::Value::Object(merged));
+            }
             map.extend(current);
         }
         super::storage::write_json_atomic(
@@ -120,6 +202,10 @@ fn setting_field<T: serde::de::DeserializeOwned + Default>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{
+        CheckerSize, CheckerStyle, CornerStyle, SelectionTint, SurfaceStyle, UiDensity, UiScale,
+        WorkspaceBackdrop,
+    };
 
     #[test]
     fn default_antialiasing_is_analytical() {
@@ -132,16 +218,51 @@ mod tests {
         let path = dir.path().join("openpaintr").join("settings.json");
 
         for mode in AaMode::ALL {
-            for (theme, text_style, history_memory, renderer, paste_resize) in [
+            for (
+                theme,
+                last_light,
+                last_dark,
+                appearance,
+                text_style,
+                history_memory,
+                renderer,
+                paste_resize,
+            ) in [
                 (
-                    Theme::Light,
+                    Theme::GithubLight,
+                    Theme::GithubLight,
+                    Theme::VsDark,
+                    AppearanceSettings {
+                        surface: SurfaceStyle::Frosted,
+                        glass_glow: false,
+                        corners: CornerStyle::Subtle,
+                        workspace_backdrop: WorkspaceBackdrop::Flat,
+                        density: UiDensity::Compact,
+                        ui_scale: UiScale::Scale110,
+                        checker_style: CheckerStyle::Medium,
+                        checker_size: CheckerSize::Small,
+                        selection_tint: SelectionTint::Cyan,
+                    },
                     TextStyle::Smooth,
                     HistoryMemory::Gib2,
                     RendererChoice::OpenGl,
                     PasteResizeBehavior::Expand,
                 ),
                 (
-                    Theme::Dark,
+                    Theme::Dracula,
+                    Theme::WarmPaper,
+                    Theme::Dracula,
+                    AppearanceSettings {
+                        surface: SurfaceStyle::Solid,
+                        glass_glow: true,
+                        corners: CornerStyle::Sharp,
+                        workspace_backdrop: WorkspaceBackdrop::Gradient,
+                        density: UiDensity::Spacious,
+                        ui_scale: UiScale::Scale125,
+                        checker_style: CheckerStyle::Dark,
+                        checker_size: CheckerSize::Large,
+                        selection_tint: SelectionTint::Amber,
+                    },
                     TextStyle::Sharp,
                     HistoryMemory::Mib512,
                     RendererChoice::Native,
@@ -151,6 +272,9 @@ mod tests {
                 let saved = GlobalSettings {
                     antialiasing: mode,
                     theme,
+                    last_light_theme: last_light,
+                    last_dark_theme: last_dark,
+                    appearance,
                     text_style,
                     history_memory,
                     renderer,
@@ -168,11 +292,7 @@ mod tests {
             GlobalSettings::load_at(&path)?,
             GlobalSettings {
                 antialiasing: AaMode::Ssaa4x4,
-                theme: Theme::Light,
-                text_style: TextStyle::Sharp,
-                history_memory: HistoryMemory::Automatic,
-                renderer: RendererChoice::Automatic,
-                paste_resize: PasteResizeBehavior::Ask,
+                ..GlobalSettings::default()
             }
         );
         Ok(())
@@ -185,16 +305,22 @@ mod tests {
 
         std::fs::write(
             &path,
-            br#"{"theme":"dark","antialiasing":"future-mode","extra_flag":42}"#,
+            br#"{"theme":"one-dark","last_light_theme":"dracula","antialiasing":"future-mode","appearance":{"surface":"future-glass","ui_scale":"scale125","future_opt":true},"extra_flag":42}"#,
         )?;
         let loaded = GlobalSettings::load_at(&path)?;
-        assert_eq!(loaded.theme, Theme::Dark);
+        assert_eq!(loaded.theme, Theme::OneDark);
+        assert_eq!(loaded.last_light_theme, Theme::Light);
+        assert_eq!(loaded.last_dark_theme, Theme::OneDark);
         assert_eq!(loaded.antialiasing, AaMode::Analytical);
+        assert_eq!(loaded.appearance.surface, SurfaceStyle::Glass);
+        assert_eq!(loaded.appearance.ui_scale, UiScale::Scale125);
+        assert!(loaded.appearance.glass_glow);
 
         loaded.save_at(&path)?;
         let raw: serde_json::Value = super::super::storage::read_json(&path)?;
         assert_eq!(raw["extra_flag"], 42);
-        assert_eq!(raw["theme"], "dark");
+        assert_eq!(raw["theme"], "one-dark");
+        assert_eq!(raw["appearance"]["future_opt"], true);
 
         std::fs::write(&path, b"{not valid json")?;
         assert!(loaded.save_at(&path).is_err());

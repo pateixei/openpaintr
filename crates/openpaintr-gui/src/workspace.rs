@@ -389,25 +389,32 @@ impl App {
                                     tsz,
                                 )
                             };
+                            let tab_radius = self
+                                .active_appearance()
+                                .settings
+                                .corners
+                                .widget_radius()
+                                .saturating_add(1)
+                                .min(6);
                             let frame = if active {
                                 egui::Frame::new()
-                                    .fill(self.settings.theme.card_fill())
+                                    .fill(self.active_appearance().theme.card_fill())
                                     .stroke(egui::Stroke::new(
                                         1.0_f32,
-                                        self.settings.theme.border_color(),
+                                        self.active_appearance().theme.border_color(),
                                     ))
                                     .corner_radius(egui::CornerRadius {
-                                        nw: 6,
-                                        ne: 6,
-                                        sw: 2,
-                                        se: 2,
+                                        nw: tab_radius,
+                                        ne: tab_radius,
+                                        sw: tab_radius.min(2),
+                                        se: tab_radius.min(2),
                                     })
                                     .inner_margin(egui::Margin::symmetric(8, 3))
                             } else {
                                 egui::Frame::new()
                                     .fill(Color32::TRANSPARENT)
                                     .stroke(egui::Stroke::NONE)
-                                    .corner_radius(6)
+                                    .corner_radius(tab_radius)
                                     .inner_margin(egui::Margin::symmetric(8, 3))
                             };
                             let dropped = reorderable_item(ui, ("tab_dnd", index), index, |ui| {
@@ -431,16 +438,16 @@ impl App {
                                                 2.0,
                                                 egui::Stroke::new(
                                                     0.8_f32,
-                                                    self.settings.theme.border_color(),
+                                                    self.active_appearance().theme.border_color(),
                                                 ),
                                                 egui::StrokeKind::Outside,
                                             );
                                         }
                                         let label =
                                             RichText::new(title).size(12.5).color(if active {
-                                                self.settings.theme.text_primary()
+                                                self.active_appearance().theme.text_primary()
                                             } else {
-                                                self.settings.theme.text_muted()
+                                                self.active_appearance().theme.text_muted()
                                             });
                                         let label_resp = ui
                                             .add(egui::Button::new(label).frame(false))
@@ -455,9 +462,9 @@ impl App {
                                         if ui
                                             .add(
                                                 egui::Button::new(
-                                                    RichText::new("×")
-                                                        .size(13.0)
-                                                        .color(self.settings.theme.text_muted()),
+                                                    RichText::new("×").size(13.0).color(
+                                                        self.active_appearance().theme.text_muted(),
+                                                    ),
                                                 )
                                                 .frame(false),
                                             )
@@ -475,7 +482,7 @@ impl App {
                         }
                         if tool_icons::icon_button(
                             ui,
-                            self.settings.theme,
+                            self.active_appearance().theme,
                             tool_icons::ActionIcon::Plus,
                             true,
                             false,

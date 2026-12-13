@@ -165,6 +165,8 @@ impl App {
                 ui.ctx().set_cursor_icon(hit.cursor());
             }
 
+            let appearance = self.active_appearance();
+            let checker_tile = appearance.settings.checker_size.tile_px();
             let overlay = ui.painter();
             let paint_checker_strip = |strip: Rect| {
                 if strip.is_positive() {
@@ -173,8 +175,8 @@ impl App {
                         &self.checker,
                         strip,
                         vec2(
-                            (strip.width() / (16.0 * zoom)).max(0.25),
-                            (strip.height() / (16.0 * zoom)).max(0.25),
+                            (strip.width() / (checker_tile * zoom)).max(0.25),
+                            (strip.height() / (checker_tile * zoom)).max(0.25),
                         ),
                     );
                 }
@@ -215,7 +217,7 @@ impl App {
             overlay.rect_stroke(
                 preview_rect,
                 0.0,
-                egui::Stroke::new(1.2_f32, self.settings.theme.accent()),
+                egui::Stroke::new(1.2_f32, appearance.theme.accent()),
                 egui::StrokeKind::Outside,
             );
             for handle_pos in [
