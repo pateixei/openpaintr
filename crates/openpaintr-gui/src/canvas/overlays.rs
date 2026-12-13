@@ -8,6 +8,7 @@ use std::{
 use crate::App;
 use crate::selection::{Mask, Point, Region, Selection, Shape};
 use crate::session::rectangle_outline;
+use crate::theme::ResolvedAppearance;
 use eframe::egui;
 use eframe::egui::{Color32, Rect, Vec2, vec2};
 
@@ -20,6 +21,7 @@ struct MaskOverlayKey {
     clip: [u32; 4],
     zoom: u32,
     size: Point,
+    tint_rgb: [u8; 3],
 }
 
 struct CachedMaskOverlay {
@@ -48,9 +50,11 @@ fn build_mask_overlay_shapes(
     (start, end): (Point, Point),
     stride: u32,
     selection: &Selection,
+    tint_rgb: [u8; 3],
 ) -> Vec<egui::Shape> {
     let mut shapes = Vec::new();
-    let coverage = build_selection_coverage_mesh(canvas, zoom, (start, end), stride, selection);
+    let coverage =
+        build_selection_coverage_mesh(canvas, zoom, (start, end), stride, selection, tint_rgb);
     if !coverage.is_empty() {
         shapes.push(egui::Shape::mesh(coverage));
     }
@@ -152,6 +156,8 @@ pub(crate) fn paint_selection_overlay(
         (to.y.ceil() as u32).min(size.1),
     );
     let stride = (1.0 / zoom).ceil().max(1.0) as u32;
+    let appearance = ResolvedAppearance::active(painter.ctx());
+    let tint_rgb = appearance.settings.selection_tint.rgb(appearance.theme);
 
     match &selection.region {
         Region::Shape(shape, (min, max)) => {
@@ -160,14 +166,30 @@ pub(crate) fn paint_selection_overlay(
                 canvas.min + zoom * vec2(max.0 as f32 + 1.0, max.1 as f32 + 1.0),
             );
             if selection.inverted {
-                paint_selection_coverage(painter, canvas, zoom, (start, end), stride, selection);
+                paint_selection_coverage(
+                    painter,
+                    canvas,
+                    zoom,
+                    (start, end),
+                    stride,
+                    selection,
+                    tint_rgb,
+                );
             } else if *shape == Shape::Rectangle {
-                painter.rect_filled(bounds, 0, selection_tint(255 / 3));
+                painter.rect_filled(bounds, 0, selection_tint_with_rgb(tint_rgb, 255 / 3));
             } else {
                 // Restrict ellipse coverage sampling to its visible bounds.
                 let start = (start.0.max(min.0), start.1.max(min.1));
                 let end = (end.0.min(max.0 + 1), end.1.min(max.1 + 1));
-                paint_selection_coverage(painter, canvas, zoom, (start, end), stride, selection);
+                paint_selection_coverage(
+                    painter,
+                    canvas,
+                    zoom,
+                    (start, end),
+                    stride,
+                    selection,
+                    tint_rgb,
+                );
             }
             match shape {
                 Shape::Rectangle => paint_dashed_line(painter, &rectangle_outline(bounds)),
@@ -189,6 +211,7 @@ pub(crate) fn paint_selection_overlay(
                 clip: rect_bits(clip),
                 zoom: zoom.to_bits(),
                 size,
+                tint_rgb,
             };
             let cached = MASK_OVERLAY_CACHE.with(|cache| {
                 let cache = cache.borrow();
@@ -202,8 +225,15 @@ pub(crate) fn paint_selection_overlay(
                 })
             });
             let shapes = cached.unwrap_or_else(|| {
-                let shapes =
-                    build_mask_overlay_shapes(canvas, zoom, size, (start, end), stride, selection);
+                let shapes = build_mask_overlay_shapes(
+                    canvas,
+                    zoom,
+                    size,
+                    (start, end),
+                    stride,
+                    selection,
+                    tint_rgb,
+                );
                 MASK_OVERLAY_CACHE.with(|cache| {
                     let mut cache = cache.borrow_mut();
                     cache.retain(|entry| entry.mask.strong_count() > 0);
@@ -229,8 +259,8 @@ pub(crate) fn paint_selection_overlay(
     }
 }
 
-pub(crate) fn selection_tint(opacity: u8) -> Color32 {
-    Color32::from_rgba_unmultiplied(105, 80, 230, opacity)
+fn selection_tint_with_rgb([r, g, b]: [u8; 3], opacity: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(r, g, b, opacity)
 }
 
 pub(crate) fn paint_selection_coverage(
@@ -240,8 +270,10 @@ pub(crate) fn paint_selection_coverage(
     (start, end): (Point, Point),
     stride: u32,
     selection: &Selection,
+    tint_rgb: [u8; 3],
 ) {
-    let mesh = build_selection_coverage_mesh(canvas, zoom, (start, end), stride, selection);
+    let mesh =
+        build_selection_coverage_mesh(canvas, zoom, (start, end), stride, selection, tint_rgb);
     if !mesh.is_empty() {
         painter.add(egui::Shape::mesh(mesh));
     }
@@ -253,6 +285,7 @@ fn build_selection_coverage_mesh(
     (start, end): (Point, Point),
     stride: u32,
     selection: &Selection,
+    tint_rgb: [u8; 3],
 ) -> egui::Mesh {
     let mut mesh = egui::Mesh::default();
     for y in (start.1..end.1).step_by(stride as usize) {
@@ -273,7 +306,7 @@ fn build_selection_coverage_mesh(
                         );
                 mesh.add_colored_rect(
                     Rect::from_min_max(top_left, bottom_right),
-                    selection_tint(opacity),
+                    selection_tint_with_rgb(tint_rgb, opacity),
                 );
             }
             x = next;

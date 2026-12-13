@@ -252,11 +252,21 @@ impl App {
     /// Redraws the thumbnails of what changed in the active document.
     pub(crate) fn refresh_thumbnails(&mut self, ctx: &egui::Context) {
         let busy = self.has_active_session() || ctx.input(|input| input.pointer.any_down());
+        let backdrop_matte = self
+            .active_appearance()
+            .settings
+            .checker_style
+            .average_luma();
         let tab = &mut self.tabs[self.active_tab];
         let changes = tab.editor.take_layer_changes();
         tab.thumbnails.layers_changed(changes);
-        tab.thumbnails
-            .refresh(ctx, &tab.editor.document, &mut tab.display, busy);
+        tab.thumbnails.refresh(
+            ctx,
+            &tab.editor.document,
+            &mut tab.display,
+            busy,
+            backdrop_matte,
+        );
     }
 
     pub(crate) fn refresh_image(&mut self, ctx: &egui::Context, physical_scale: f32) {

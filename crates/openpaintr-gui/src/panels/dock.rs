@@ -27,8 +27,6 @@ const BUTTON: f32 = 32.0;
 const BAR_PADDING: f32 = 6.0;
 /// The side of a cell of the minimal bar.
 const CELL: f32 = 40.0;
-const RADIUS: f32 = 16.0;
-const FILLET: f32 = 12.0;
 /// How long the minimal bar stays after the pointer leaves, in seconds.
 pub(crate) const LINGER: f64 = 0.3;
 /// How long the dock takes to open, and to close.
@@ -202,7 +200,8 @@ impl App {
             return;
         }
         let now = ctx.input(|input| input.time);
-        let theme = self.settings.theme;
+        let appearance = self.active_appearance();
+        let theme = appearance.theme;
         let bar = Rect::from_min_size(
             pos2(area.right() - MARGIN - BAR_WIDTH, area.top() + MARGIN),
             vec2(BAR_WIDTH, BAR_PADDING * 3.0 + BUTTON * 2.0),
@@ -239,8 +238,8 @@ impl App {
         let silhouette = Silhouette {
             content,
             bar,
-            radius: RADIUS,
-            fillet: FILLET,
+            radius: appearance.settings.corners.dock_radius(),
+            fillet: appearance.settings.corners.dock_fillet(),
         };
         let backdrop = self
             .tab()
@@ -267,8 +266,8 @@ impl App {
                 glass::paint(
                     &painter,
                     &silhouette,
-                    theme,
-                    glass::PANEL_OPACITY,
+                    appearance,
+                    appearance.settings.surface.panel_opacity(),
                     backdrop,
                     1.0,
                 );
@@ -397,7 +396,8 @@ impl App {
 
     /// The layers' thumbnails, top layer first, the active one ringed.
     fn minimal_layers(&mut self, ui: &mut egui::Ui) {
-        let theme = self.settings.theme;
+        let appearance = self.active_appearance();
+        let theme = appearance.theme;
         let count = self.tab().editor.document.layer_count();
         let selected = self.tab().editor.selected;
         let mut chosen = None;
@@ -437,7 +437,7 @@ impl App {
                             4.0,
                             Some(egui::Stroke::new(
                                 1.0_f32,
-                                glass::Material::of(theme).border,
+                                glass::Material::for_appearance(appearance).border,
                             )),
                             8.0,
                         );
@@ -473,7 +473,7 @@ impl App {
     /// The history's icons, oldest first, the current state ringed and the
     /// states that can be redone dimmed.
     fn minimal_history(&mut self, ui: &mut egui::Ui) {
-        let theme = self.settings.theme;
+        let theme = self.active_appearance().theme;
         let editor = &self.tab().editor;
         let undo_len = editor.undo_len();
         let rows = history_rows(editor, &self.plugin_texts);
@@ -540,7 +540,7 @@ fn mode_button(
     };
     ui.painter().rect_filled(rect, 10.0, fill);
     let color = if active {
-        Color32::WHITE
+        theme.primary_fg()
     } else {
         theme.text_primary()
     };

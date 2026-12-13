@@ -4,7 +4,13 @@ use eframe::egui::{
     pos2, vec2,
 };
 
-use super::{Tool, icon_atlas::Icon, selection::Shape, shortcuts::Command, theme::Theme};
+use super::{
+    Tool,
+    icon_atlas::Icon,
+    selection::Shape,
+    shortcuts::Command,
+    theme::{ResolvedAppearance, Theme},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionIcon {
@@ -87,6 +93,14 @@ pub fn paint_logo(ui: &mut egui::Ui) {
         ],
         Stroke::new(2.2_f32, Color32::WHITE),
     );
+}
+
+const fn icon_uses_dark_atlas(theme: Theme, active: bool) -> bool {
+    if active {
+        theme.active_pill_is_dark()
+    } else {
+        theme.is_dark()
+    }
 }
 
 fn button_fill(theme: Theme, enabled: bool, active: bool, hot: bool, close: bool) -> Color32 {
@@ -194,7 +208,7 @@ pub fn shape_tool_button(
         Icon::ShapeRect.paint(
             ui.painter(),
             Rect::from_center_size(rect.center(), vec2(24.0, 24.0)),
-            theme == Theme::Dark,
+            icon_uses_dark_atlas(theme, selected),
             ui.is_enabled(),
         );
     } else {
@@ -245,6 +259,7 @@ pub fn button(ui: &mut egui::Ui, theme: Theme, tool: Tool, selected: bool) -> eg
         Rect::from_center_size(rect.center(), vec2(24.0, 24.0)),
         theme,
         ui.is_enabled(),
+        selected,
         tool,
     );
     tool_tooltip(response, ui, tool.label())
@@ -281,12 +296,8 @@ pub fn move_button(ui: &mut egui::Ui, theme: Theme, selected: bool) -> egui::Res
 
 pub fn paint_small_tool(ui: &mut egui::Ui, tool: Tool) {
     let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::hover());
-    let theme = if ui.visuals().dark_mode {
-        Theme::Dark
-    } else {
-        Theme::Light
-    };
-    paint_tool_symbol(ui.painter(), rect, theme, ui.is_enabled(), tool);
+    let theme = ResolvedAppearance::active(ui.ctx()).theme;
+    paint_tool_symbol(ui.painter(), rect, theme, ui.is_enabled(), false, tool);
 }
 
 pub fn paint_shape_preview(
@@ -350,7 +361,7 @@ pub fn icon_button(
         icon.paint(
             ui.painter(),
             Rect::from_center_size(rect.center(), vec2(size, size)),
-            theme == Theme::Dark,
+            icon_uses_dark_atlas(theme, active),
             enabled,
         );
     } else {
@@ -392,15 +403,29 @@ fn tool_icon(tool: Tool) -> Option<Icon> {
     })
 }
 
-fn paint_tool_symbol(painter: &Painter, rect: Rect, theme: Theme, enabled: bool, tool: Tool) {
+fn paint_tool_symbol(
+    painter: &Painter,
+    rect: Rect,
+    theme: Theme,
+    enabled: bool,
+    selected: bool,
+    tool: Tool,
+) {
     if let Some(icon) = tool_icon(tool) {
-        icon.paint(painter, rect, theme == Theme::Dark, enabled);
+        icon.paint(
+            painter,
+            rect,
+            icon_uses_dark_atlas(theme, selected),
+            enabled,
+        );
         return;
     }
-    let ink = if enabled {
-        theme.text_primary()
-    } else {
+    let ink = if !enabled {
         theme.text_primary().gamma_multiply(0.45)
+    } else if selected {
+        theme.pill_active_fg()
+    } else {
+        theme.text_primary()
     };
     let s = rect.width().min(rect.height());
     let c = rect.center();
@@ -521,7 +546,7 @@ pub fn paint_icon(
         atlas.paint(
             painter,
             Rect::from_center_size(rect.center(), vec2(size, size)),
-            theme == Theme::Dark,
+            icon_uses_dark_atlas(theme, active),
             enabled,
         );
     } else {
@@ -537,8 +562,15 @@ pub fn paint_icon(
 }
 
 /// Paints the symbol of `tool` in `rect`.
-pub fn paint_tool(painter: &Painter, rect: Rect, theme: Theme, enabled: bool, tool: Tool) {
-    paint_tool_symbol(painter, rect, theme, enabled, tool);
+pub fn paint_tool(
+    painter: &Painter,
+    rect: Rect,
+    theme: Theme,
+    enabled: bool,
+    active: bool,
+    tool: Tool,
+) {
+    paint_tool_symbol(painter, rect, theme, enabled, active, tool);
 }
 
 /// Paints one of the drawn icons, those without a picture in the atlas.

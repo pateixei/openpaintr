@@ -2,7 +2,6 @@ use super::file_actions::display_name;
 use super::history_budget::HistoryMemory;
 use super::i18n::text as tr;
 use super::shortcuts::Command;
-use super::theme::Theme;
 use super::view::Unit;
 use super::workspace::Action;
 use super::{APP_NAME, App, i18n, tool_icons, window_chrome};
@@ -74,9 +73,14 @@ impl App {
 
     pub(super) fn menu_bar(&mut self, ui: &mut egui::Ui) {
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            let display_theme = self.active_appearance().theme;
             let previous = self.settings.theme;
-            let requests = window_chrome::controls(ui, &mut self.settings.theme, self.fullscreen);
+            let requests =
+                window_chrome::controls(ui, &mut self.settings, display_theme, self.fullscreen);
             if self.settings.theme != previous {
+                if let Some(preferences) = &mut self.preferences {
+                    preferences.settings.set_theme(self.settings.theme);
+                }
                 self.save_settings();
             }
             if requests.exit_fullscreen {
@@ -101,22 +105,26 @@ impl App {
     }
 
     pub(super) fn main_menus(&mut self, ui: &mut egui::Ui) {
+        let appearance = self.active_appearance();
         egui::MenuBar::new()
-            .style(Theme::menu_bar_style as fn(&mut egui::Style))
-            .config(
-                egui::containers::menu::MenuConfig::new()
-                    .style(Theme::menu_popup_style as fn(&mut egui::Style)),
-            )
+            .style(egui::style::StyleModifier::new(move |style| {
+                appearance.style_menu_bar(style);
+            }))
+            .config(egui::containers::menu::MenuConfig::new().style(
+                egui::style::StyleModifier::new(move |style| {
+                    appearance.style_menu_popup(style);
+                }),
+            ))
             .ui(ui, |ui| {
                 tool_icons::paint_logo(ui);
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(APP_NAME)
                         .strong()
-                        .color(self.settings.theme.text_primary())
+                        .color(appearance.theme.text_primary())
                         .size(13.5),
                 );
-                window_chrome::divider(ui, self.settings.theme);
+                window_chrome::divider(ui, appearance.theme);
                 ui.menu_button(tr("file"), |ui| self.file_menu(ui));
                 self.phase2_menus(ui);
                 ui.menu_button(tr("help"), |ui| {

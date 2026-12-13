@@ -11,8 +11,6 @@ const TAB_SIDE: u32 = 24;
 const LAYER_SIDE: u32 = 28;
 /// The longer side of the blurred copy of the image behind glass panels.
 const BACKDROP_SIDE: u32 = 48;
-/// What a transparent pixel shows behind glass: the checkerboard's average.
-const BACKDROP_MATTE: f32 = 194.0 / 255.0;
 /// Shortest interval between redraws while the pointer or a session is busy.
 const BUSY_INTERVAL: f64 = 0.25;
 
@@ -24,6 +22,7 @@ pub struct Thumbnails {
     pub backdrop: Option<TextureHandle>,
     backdrop_samples: Vec<Pixel>,
     backdrop_grid: Option<ThumbnailGrid>,
+    backdrop_matte_bits: u32,
     /// The state of the layer each of `layers` was drawn from.
     drawn: Vec<Option<u64>>,
     /// The tab thumbnail's pixels, taken from the composites on display.
@@ -74,6 +73,11 @@ impl Thumbnails {
         &self.samples
     }
 
+    #[cfg(test)]
+    pub fn backdrop_matte(&self) -> f32 {
+        f32::from_bits(self.backdrop_matte_bits)
+    }
+
     pub fn layers_changed(&mut self, changes: LayerChanges) {
         self.changed_layers.merge(changes);
     }
@@ -85,10 +89,13 @@ impl Thumbnails {
         document: &Document,
         display: &mut DisplayTransform,
         busy: bool,
+        backdrop_matte: f32,
     ) {
         // At once: waiting would show other layers' thumbnails beside the names.
         self.follow_layers(document);
-        if !self.tab_changed && self.changed_layers.is_empty() {
+        let matte_changed =
+            self.backdrop_grid.is_some() && self.backdrop_matte_bits != backdrop_matte.to_bits();
+        if !self.tab_changed && !matte_changed && self.changed_layers.is_empty() {
             return;
         }
         let now = ctx.input(|input| input.time);
@@ -98,16 +105,18 @@ impl Thumbnails {
             return;
         }
         self.drawn_at = now;
-        if std::mem::take(&mut self.tab_changed)
-            && let Some(grid) = self.grid
-        {
+        let redraw_tab = std::mem::take(&mut self.tab_changed);
+        if redraw_tab && let Some(grid) = self.grid {
             let size = (grid.width, grid.height);
             update(ctx, &mut self.tab, "tab_thumb", size, &self.samples);
-            if let Some(grid) = self.backdrop_grid {
-                let size = (grid.width, grid.height);
-                let pixels = backdrop_pixels(size, &self.backdrop_samples);
-                update(ctx, &mut self.backdrop, "glass_backdrop", size, &pixels);
-            }
+        }
+        if (redraw_tab || matte_changed)
+            && let Some(grid) = self.backdrop_grid
+        {
+            let size = (grid.width, grid.height);
+            let pixels = backdrop_pixels(size, &self.backdrop_samples, backdrop_matte);
+            update(ctx, &mut self.backdrop, "glass_backdrop", size, &pixels);
+            self.backdrop_matte_bits = backdrop_matte.to_bits();
         }
         let changes = std::mem::take(&mut self.changed_layers);
         let count = document.layer_count();
@@ -168,12 +177,12 @@ fn update(
 
 /// The image's samples over the checkerboard's average, blurred and a little
 /// more saturated, as glass shows them.
-fn backdrop_pixels((width, height): (u32, u32), samples: &[Pixel]) -> Vec<Pixel> {
+fn backdrop_pixels((width, height): (u32, u32), samples: &[Pixel], matte: f32) -> Vec<Pixel> {
     let mut colors: Vec<[f32; 3]> = samples
         .iter()
         .map(|Pixel([r, g, b, a])| {
             let alpha = f32::from(*a) / 255.0;
-            let over = |c: u8| f32::from(c) / 255.0 * alpha + BACKDROP_MATTE * (1.0 - alpha);
+            let over = |c: u8| f32::from(c) / 255.0 * alpha + matte * (1.0 - alpha);
             [over(*r), over(*g), over(*b)]
         })
         .collect();

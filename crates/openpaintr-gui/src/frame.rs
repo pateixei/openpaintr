@@ -3,8 +3,8 @@ use std::sync::Arc;
 use eframe::egui::{self, Align, Color32, RichText, vec2};
 
 use super::{
-    App, CANVAS_ID, COLLAPSED_TOOL_RAIL_WIDTH, FLOAT_GAP, LAYERS_ID, TITLE_BAR_HEIGHT,
-    TOOL_RAIL_WIDTH, colors, credits, glass,
+    App, CANVAS_ID, COLLAPSED_TOOL_RAIL_WIDTH, LAYERS_ID, TITLE_BAR_HEIGHT, TOOL_RAIL_WIDTH,
+    colors, credits, glass,
     i18n::{self, text as tr},
     session::ActiveSession,
     shortcuts::Command,
@@ -545,10 +545,16 @@ impl App {
     }
 
     fn show_top_chrome(&mut self, ctx: &egui::Context) -> colors::RibbonOutput {
-        let theme = self.settings.theme;
+        let appearance = self.active_appearance();
+        let theme = appearance.theme;
+        let density = appearance.settings.density;
+        let gap = density.float_gap();
+        let bar_radius = appearance.settings.corners.bar_radius();
+        let (bar_mx, bar_my) = density.bar_margin();
+        let material = glass::Material::for_appearance(appearance);
         let window_radius = window_chrome::corner_radius(ctx, self.fullscreen);
-        // Everything floats over the window's gradient.
-        theme.paint_workspace(
+        // Everything floats over the window's workspace backdrop.
+        appearance.paint_workspace(
             &ctx.layer_painter(egui::LayerId::background()),
             ctx.content_rect(),
             f32::from(window_radius),
@@ -556,12 +562,12 @@ impl App {
 
         window_chrome::resize_edges(ctx, self.fullscreen);
 
-        // The title bar, a sheet of glass over the gradient.
+        // The title bar, a sheet of glass over the workspace.
         egui::TopBottomPanel::top("menubar")
             .exact_height(TITLE_BAR_HEIGHT)
             .frame(
                 egui::Frame::new()
-                    .fill(glass::Material::of(theme).fill(glass::CHROME_OPACITY))
+                    .fill(material.fill(appearance.settings.surface.chrome_opacity()))
                     .corner_radius(egui::CornerRadius {
                         nw: window_radius,
                         ne: window_radius,
@@ -577,27 +583,27 @@ impl App {
                 ui.painter().hline(
                     ctx.content_rect().x_range(),
                     rect.bottom() + 0.5,
-                    egui::Stroke::new(1.0_f32, glass::Material::of(theme).border),
+                    egui::Stroke::new(1.0_f32, material.border),
                 );
                 self.menu_bar(ui);
             });
 
         // The toolbar: icons floating on a translucent bar.
         egui::TopBottomPanel::top("command_bar")
-            .default_height(26.0 + 18.0 + f32::from(FLOAT_GAP))
+            .default_height(26.0 + f32::from(bar_my) * 2.0 + f32::from(gap))
             .frame(egui::Frame::new().inner_margin(egui::Margin {
-                left: FLOAT_GAP,
-                right: FLOAT_GAP,
-                top: FLOAT_GAP,
+                left: gap,
+                right: gap,
+                top: gap,
                 bottom: 0,
             }))
             .show_separator_line(false)
             .show(ctx, |ui| {
                 glass::show_panel(
                     ui,
-                    theme,
-                    glass::BAR_RADIUS,
-                    egui::Margin::symmetric(10, 9),
+                    appearance,
+                    bar_radius,
+                    egui::Margin::symmetric(bar_mx, bar_my),
                     |ui| self.command_bar(ui),
                 );
             });
@@ -606,8 +612,8 @@ impl App {
             // The content sizes the panel; the first frame already has its height.
             .default_height(colors::RIBBON_CONTENT_HEIGHT + 10.0 + 4.0)
             .frame(egui::Frame::new().inner_margin(egui::Margin {
-                left: FLOAT_GAP,
-                right: FLOAT_GAP,
+                left: gap,
+                right: gap,
                 top: 4,
                 bottom: 0,
             }))
@@ -615,8 +621,8 @@ impl App {
             .show(ctx, |ui| {
                 glass::show_panel(
                     ui,
-                    theme,
-                    glass::BAR_RADIUS,
+                    appearance,
+                    bar_radius,
                     egui::Margin::symmetric(8, 5),
                     |ui| {
                         colors::ribbon(
@@ -643,27 +649,29 @@ impl App {
     }
 
     fn show_status_bar(&mut self, ctx: &egui::Context) {
-        let theme = self.settings.theme;
+        let appearance = self.active_appearance();
+        let theme = appearance.theme;
+        let gap = appearance.settings.density.float_gap();
+        let bar_radius = appearance.settings.corners.bar_radius();
         let mut triggered_notice_action = None;
         egui::TopBottomPanel::bottom("status")
-            .default_height(32.0 + f32::from(FLOAT_GAP))
+            .default_height(32.0 + f32::from(gap))
             .frame(egui::Frame::new().inner_margin(egui::Margin {
-                left: FLOAT_GAP,
-                right: FLOAT_GAP,
+                left: gap,
+                right: gap,
                 top: 0,
-                bottom: FLOAT_GAP,
+                bottom: gap,
             }))
             .show_separator_line(false)
             .show(ctx, |ui| {
                 glass::show_panel(
                     ui,
-                    theme,
-                    glass::BAR_RADIUS,
+                    appearance,
+                    bar_radius,
                     egui::Margin::symmetric(10, 4),
                     |ui| {
                         ui.horizontal(|ui| {
                             if let Some((notice, error)) = &self.notice {
-                                let theme = self.settings.theme;
                                 let mut color = if *error {
                                     theme.error()
                                 } else {
@@ -700,14 +708,14 @@ impl App {
                                 }
                             } else {
                                 self.notice_action = None;
-                                ui.label(self.settings.theme.muted_label(tr("ready")));
+                                ui.label(theme.muted_label(tr("ready")));
                             }
 
                             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                                 ui.spacing_mut().item_spacing.x = 6.0;
                                 if icon_button(
                                     ui,
-                                    self.settings.theme,
+                                    theme,
                                     ActionIcon::ZoomIn,
                                     true,
                                     false,
@@ -734,7 +742,7 @@ impl App {
                                 }
                                 if icon_button(
                                     ui,
-                                    self.settings.theme,
+                                    theme,
                                     ActionIcon::ZoomOut,
                                     true,
                                     false,
@@ -751,7 +759,7 @@ impl App {
                                         self.tab().display_zoom * 100.0
                                     ))
                                     .size(12.0)
-                                    .color(self.settings.theme.text_primary()),
+                                    .color(theme.text_primary()),
                                     |ui| {
                                         if ui.button(tr("fit-window")).clicked() {
                                             let tab = self.tab_mut();
@@ -773,13 +781,11 @@ impl App {
                                 ui.separator();
                                 let tab = self.tab();
                                 if let Some(coords) = tab.view.coords(&tab.editor.document) {
-                                    ui.label(self.settings.theme.muted_label(coords));
+                                    ui.label(theme.muted_label(coords));
                                     ui.separator();
                                 }
                                 ui.label(
-                                    self.settings
-                                        .theme
-                                        .muted_label(tab.view.dimensions(&tab.editor.document)),
+                                    theme.muted_label(tab.view.dimensions(&tab.editor.document)),
                                 );
                             });
                         });
@@ -792,7 +798,9 @@ impl App {
     }
 
     fn show_workspace(&mut self, ctx: &egui::Context) {
-        let theme = self.settings.theme;
+        let appearance = self.active_appearance();
+        let gap = appearance.settings.density.float_gap();
+        let bar_radius = appearance.settings.corners.bar_radius();
         let tool_rail_width = if self.tool_rail_open {
             TOOL_RAIL_WIDTH
         } else {
@@ -802,16 +810,16 @@ impl App {
             .exact_width(tool_rail_width)
             .show_separator_line(false)
             .frame(egui::Frame::new().inner_margin(egui::Margin {
-                left: FLOAT_GAP,
+                left: gap,
                 right: 0,
-                top: FLOAT_GAP,
-                bottom: FLOAT_GAP,
+                top: gap,
+                bottom: gap,
             }))
             .show(ctx, |ui| {
                 glass::show_panel(
                     ui,
-                    theme,
-                    glass::BAR_RADIUS,
+                    appearance,
+                    bar_radius,
                     egui::Margin::symmetric(4, 6),
                     |ui| {
                         if self.tool_rail_open {
@@ -826,7 +834,7 @@ impl App {
         // The canvas takes the rest of the window; the Layers and History
         // dock floats over its right side.
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(FLOAT_GAP, 4)))
+            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(gap, 4)))
             .show(ctx, |ui| {
                 self.workspace_tabs(ui);
                 ui.add_space(2.0);
@@ -862,6 +870,6 @@ impl App {
         {
             self.shortcut_dialog = Some(dialog);
         }
-        window_chrome::window_border(ctx, self.settings.theme, self.fullscreen);
+        window_chrome::window_border(ctx, self.active_appearance().theme, self.fullscreen);
     }
 }

@@ -21,7 +21,7 @@ impl App {
     ) -> bool {
         tool_icons::icon_button(
             ui,
-            self.settings.theme,
+            self.active_appearance().theme,
             icon,
             enabled,
             false,
@@ -96,7 +96,7 @@ impl App {
                     }
 
                     ui.separator();
-                    let theme = self.settings.theme;
+                    let theme = self.active_appearance().theme;
                     match self.tab().session.as_ref() {
                         Some(ActiveSession::Transform(t)) => {
                             let (target, mut method, shift, scale, degrees) = (

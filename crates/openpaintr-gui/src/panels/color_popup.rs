@@ -26,7 +26,8 @@ impl App {
             .min(screen.right() - card_w - 4.0)
             .max(4.0);
         let y = (ribbon.chevron_rect.bottom() + 6.0).min((screen.bottom() - 80.0).max(4.0));
-        let theme = self.settings.theme;
+        let appearance = self.active_appearance();
+        let theme = appearance.theme;
         let eraser_active = self.tool == Tool::Eraser;
         let checker = self.checker.clone();
         let mut palette_action = PaletteAction::None;
@@ -34,8 +35,7 @@ impl App {
             .order(egui::Order::Foreground)
             .fixed_pos(pos2(x, y))
             .show(ctx, |ui| {
-                glass::Material::of(theme)
-                    .frame(glass::BAR_RADIUS)
+                glass::Material::frame_for(appearance, appearance.settings.corners.bar_radius())
                     .inner_margin(egui::Margin::same(10))
                     .show(ui, |ui| {
                         ui.set_width(card_w - 20.0);

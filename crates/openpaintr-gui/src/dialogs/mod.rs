@@ -6,8 +6,8 @@ pub use save_dialog::{SaveDialogAction, SaveOptionsDialog};
 
 use super::dialog_chrome::{Button, Chrome};
 use super::file_actions::{SaveAim, new_document};
-use super::glass;
 use super::i18n::text as tr;
+use super::theme::ResolvedAppearance;
 use super::widgets::{blend_mode_combo, dimension_inputs, max_canvas_side, opacity_slider};
 use super::{App, MAX_BRUSH_DIAMETER, i18n, window_chrome};
 use eframe::egui;
@@ -83,9 +83,13 @@ pub(super) fn escaped<T>(response: &egui::ModalResponse<T>) -> bool {
 }
 
 fn unshaded(modal: egui::Modal, ctx: &egui::Context) -> egui::Modal {
+    let radius = ResolvedAppearance::active(ctx)
+        .settings
+        .corners
+        .dialog_radius();
     modal
         .backdrop_color(Color32::TRANSPARENT)
-        .frame(egui::Frame::popup(&ctx.style()).corner_radius(glass::DIALOG_RADIUS))
+        .frame(egui::Frame::popup(&ctx.style()).corner_radius(radius))
 }
 
 pub struct LayerPropertiesDialog {

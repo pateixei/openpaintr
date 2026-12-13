@@ -28,7 +28,9 @@ impl HistoryGlyph {
         current: bool,
     ) {
         match self {
-            Self::Tool(tool) => tool_icons::paint_tool(painter, rect, theme, enabled, tool),
+            Self::Tool(tool) => {
+                tool_icons::paint_tool(painter, rect, theme, enabled, current, tool);
+            }
             Self::Action(icon) => {
                 tool_icons::paint_icon(painter, rect, theme, icon, enabled, current);
             }
@@ -134,7 +136,7 @@ impl App {
 
     /// The full history panel: every entry with its icon and name.
     pub(crate) fn history(&mut self, ui: &mut egui::Ui) {
-        let theme = self.settings.theme;
+        let theme = self.active_appearance().theme;
         let pinned = self.dock.pinned;
         let undo_len = self.tab().editor.undo_len();
         let mut target_state: Option<usize> = None;

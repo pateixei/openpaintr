@@ -233,7 +233,7 @@ impl ToolController for MagicWand {
 
 /// The options of the selection tools, including the Magic Wand.
 fn selection_options(ui: &mut egui::Ui, app: &mut App, tool: Tool, second_row: bool) {
-    let theme = app.settings.theme;
+    let theme = app.active_appearance().theme;
     ui.add_space(6.0);
     ui.label(theme.muted_label(tr("mode-field")));
     app.combine_selector(ui);
