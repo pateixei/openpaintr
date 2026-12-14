@@ -7,6 +7,7 @@ use std::{
     io::{self, Cursor},
     panic,
     path::{Path, PathBuf},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -98,47 +99,69 @@ fn seeds(codec: &dyn Codec) -> io::Result<Vec<Vec<u8>>> {
 #[test]
 fn damaged_files_are_refused_without_panicking() -> io::Result<()> {
     let registry = Registry::builtin();
-    for codec in registry.readable() {
-        let id = codec.format().id;
-        let seeds = seeds(codec)?;
-        assert!(!seeds.is_empty(), "{id} has no reference file");
-        let mut random = Random(0x9e37_79b9_7f4a_7c15);
-        let mut refused = 0;
-        for case in 0..CASES {
-            let data = damage(&seeds[random.below(seeds.len())], &mut random);
-            let started = Instant::now();
-            let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| {
-                let cancel = CancelToken::new();
-                let job = Job {
-                    limits: ReadLimits {
-                        max_pixels: MAX_PIXELS,
-                        ..ReadLimits::default()
-                    },
-                    ..Job::new(&cancel)
-                };
-                codec.decode(&mut Cursor::new(&data), &job).map(|decoded| {
-                    let (width, height) = decoded.document.dimensions();
-                    u64::from(width) * u64::from(height) * decoded.document.layer_count() as u64
+    let codecs: Vec<&dyn Codec> = registry.readable().collect();
+    thread::scope(|scope| -> io::Result<()> {
+        let handles: Vec<_> = codecs
+            .into_iter()
+            .map(|codec| {
+                scope.spawn(move || -> io::Result<()> {
+                    let id = codec.format().id;
+                    let seeds = seeds(codec)?;
+                    assert!(!seeds.is_empty(), "{id} has no reference file");
+                    let mut random = Random(0x9e37_79b9_7f4a_7c15);
+                    let mut refused = 0;
+                    for case in 0..CASES {
+                        let data = damage(&seeds[random.below(seeds.len())], &mut random);
+                        let started = Instant::now();
+                        let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+                            let cancel = CancelToken::new();
+                            let job = Job {
+                                limits: ReadLimits {
+                                    max_pixels: MAX_PIXELS,
+                                    ..ReadLimits::default()
+                                },
+                                ..Job::new(&cancel)
+                            };
+                            codec.decode(&mut Cursor::new(&data), &job).map(|decoded| {
+                                let (width, height) = decoded.document.dimensions();
+                                u64::from(width)
+                                    * u64::from(height)
+                                    * decoded.document.layer_count() as u64
+                            })
+                        }));
+                        // Keeps a failing file, to reproduce the failure.
+                        let keep = || {
+                            let path =
+                                Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{id}-{case}"));
+                            let _ = fs::write(&path, &data);
+                            path
+                        };
+                        match outcome {
+                            Ok(Ok(pixels)) => {
+                                assert!(pixels <= MAX_PIXELS, "{id} case {case}: {pixels}")
+                            }
+                            Ok(Err(_)) => refused += 1,
+                            Err(_) => {
+                                panic!("{id} case {case} panicked; the file is {:?}", keep())
+                            }
+                        }
+                        assert!(
+                            started.elapsed() < Duration::from_secs(10),
+                            "{id} case {case} was slow; the file is {:?}",
+                            keep()
+                        );
+                    }
+                    assert!(refused > 0, "{id}: no damage was noticed");
+                    Ok(())
                 })
-            }));
-            // Keeps a failing file, to reproduce the failure.
-            let keep = || {
-                let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{id}-{case}"));
-                let _ = fs::write(&path, &data);
-                path
-            };
-            match outcome {
-                Ok(Ok(pixels)) => assert!(pixels <= MAX_PIXELS, "{id} case {case}: {pixels}"),
-                Ok(Err(_)) => refused += 1,
-                Err(_) => panic!("{id} case {case} panicked; the file is {:?}", keep()),
+            })
+            .collect();
+        for handle in handles {
+            match handle.join() {
+                Ok(result) => result?,
+                Err(payload) => panic::resume_unwind(payload),
             }
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "{id} case {case} was slow; the file is {:?}",
-                keep()
-            );
         }
-        assert!(refused > 0, "{id}: no damage was noticed");
-    }
-    Ok(())
+        Ok(())
+    })
 }

@@ -90,7 +90,7 @@ cargo test --locked --workspace
 cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-codecs -p openpaintr-core
 ```
 
-Always pass `--workspace`: at the root, Cargo otherwise checks only the program's crate. The benchmark is `cargo test --release --locked -p openpaintr-gui perf_baseline -- --ignored --nocapture`; keep its filter, because other ignored tests rewrite versioned fixtures.
+Always pass `--workspace`: at the root, Cargo otherwise checks only the program's crate. During active iteration, run targeted crate tests (`cargo test --locked -p <crate> --lib`) for fast feedback, and run the full Rule F4 suite once before requesting sign-off. The benchmark is `cargo test --release --locked -p openpaintr-gui perf_baseline -- --ignored --nocapture`; keep its filter, because other ignored tests rewrite versioned fixtures.
 
 ## Recipes
 
