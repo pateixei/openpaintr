@@ -11,6 +11,12 @@ pub fn make_fifo(path: &Path) -> io::Result<bool> {
     system::make_fifo(path)
 }
 
+/// Creates a symbolic link at `link` pointing to `original`; `false` where
+/// the system does not create unprivileged symlinks.
+pub fn make_symlink(original: &Path, link: &Path) -> io::Result<bool> {
+    system::make_symlink(original, link)
+}
+
 /// Sets the Unix permission bits of `path`; `false` where there are none.
 pub fn set_mode(path: &Path, mode: u32) -> io::Result<bool> {
     system::set_mode(path, mode)

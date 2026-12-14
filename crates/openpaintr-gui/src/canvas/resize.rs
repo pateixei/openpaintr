@@ -42,14 +42,24 @@ impl App {
                 ui.id().with("canvas_resize_drag"),
                 egui::Sense::click_and_drag(),
             );
-            let handle_hit = |pos: egui::Pos2| {
+            let handle_hit = |pos: egui::Pos2| -> Option<CanvasResizeDrag> {
                 let box_for = |c: egui::Pos2| Rect::from_center_size(c, Vec2::splat(18.0));
-                if box_for(r_handle).contains(pos) {
-                    CanvasResizeDrag::RightEdge
-                } else if box_for(b_handle).contains(pos) {
-                    CanvasResizeDrag::BottomEdge
+                if box_for(preview_rect.right_bottom()).contains(pos) {
+                    Some(CanvasResizeDrag::BottomRight)
+                } else if box_for(r_handle).contains(pos)
+                    || ((pos.x - preview_rect.right()).abs() <= 9.0
+                        && pos.y >= preview_rect.top()
+                        && pos.y <= preview_rect.bottom())
+                {
+                    Some(CanvasResizeDrag::RightEdge)
+                } else if box_for(b_handle).contains(pos)
+                    || ((pos.y - preview_rect.bottom()).abs() <= 9.0
+                        && pos.x >= preview_rect.left()
+                        && pos.x <= preview_rect.right())
+                {
+                    Some(CanvasResizeDrag::BottomEdge)
                 } else {
-                    CanvasResizeDrag::BottomRight
+                    None
                 }
             };
             let ruler_area = surface.rulers.then(|| ruler_rects(rect, ui.clip_rect()));
@@ -70,7 +80,7 @@ impl App {
                             && ui.ctx().layer_id_at(*p) == Some(surface.response.layer_id)
                             && ruler_area.is_none_or(|(h, v)| !h.contains(*p) && !v.contains(*p))
                     })
-                    .map(&handle_hit)
+                    .and_then(&handle_hit)
             } else {
                 None
             };
@@ -112,7 +122,9 @@ impl App {
                             if shift && orig.0 > 0 && orig.1 > 0 {
                                 let sx = f64::from(next_w) / f64::from(orig.0);
                                 let sy = f64::from(next_h) / f64::from(orig.1);
-                                let scale = if sx > sy { sx } else { sy };
+                                let max_scale = (f64::from(limit) / f64::from(orig.0))
+                                    .min(f64::from(limit) / f64::from(orig.1));
+                                let scale = sx.max(sy).min(max_scale);
                                 preview_size = (
                                     ((f64::from(orig.0) * scale).round() as u32).clamp(1, limit),
                                     ((f64::from(orig.1) * scale).round() as u32).clamp(1, limit),
@@ -147,8 +159,10 @@ impl App {
                 {
                     cr.dragging = None;
                 }
-            } else if let Some(ptr) = hovered_on_canvas {
-                ui.ctx().set_cursor_icon(handle_hit(ptr).cursor());
+            } else if let Some(ptr) = hovered_on_canvas
+                && let Some(hit) = handle_hit(ptr)
+            {
+                ui.ctx().set_cursor_icon(hit.cursor());
             }
 
             let overlay = ui.painter();
@@ -217,13 +231,23 @@ impl App {
                     egui::StrokeKind::Outside,
                 );
             }
-            let badge_pos = preview_rect.right_bottom() + vec2(8.0, 8.0);
             let badge_galley = overlay.layout_no_wrap(
                 format!("{} × {} px", preview_size.0, preview_size.1),
                 egui::FontId::proportional(11.5),
                 Color32::WHITE,
             );
-            let badge_rect = Rect::from_min_size(badge_pos, badge_galley.size() + vec2(10.0, 6.0));
+            let badge_size = badge_galley.size() + vec2(10.0, 6.0);
+            let clip = ui.clip_rect().shrink(4.0);
+            let desired = preview_rect.right_bottom() + vec2(8.0, 8.0);
+            let max_min = pos2(
+                (clip.right() - badge_size.x).max(clip.left()),
+                (clip.bottom() - badge_size.y).max(clip.top()),
+            );
+            let badge_pos = pos2(
+                desired.x.clamp(clip.left(), max_min.x),
+                desired.y.clamp(clip.top(), max_min.y),
+            );
+            let badge_rect = Rect::from_min_size(badge_pos, badge_size);
             overlay.rect_filled(badge_rect, 4.0, Color32::from_black_alpha(190));
             overlay.galley(badge_pos + vec2(5.0, 3.0), badge_galley, Color32::WHITE);
 
@@ -260,7 +284,7 @@ impl App {
                 .double_clicked_in(ui.ctx(), Scope::CanvasCorner)
                 .and_then(|(_, act)| {
                     (act == MouseAction::CanvasCornerResize)
-                        .then(|| ui.input(|input| input.modifiers.ctrl))
+                        .then(|| ui.input(|input| input.modifiers.ctrl || input.modifiers.command))
                 })
         } else {
             None

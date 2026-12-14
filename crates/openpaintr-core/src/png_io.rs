@@ -317,7 +317,9 @@ impl Document {
             })
             .collect();
         encoder.set_palette(rgb);
-        if let Ok(transparent) = usize::try_from(transparent) {
+        if let Ok(transparent) = usize::try_from(transparent)
+            && transparent < entries.len()
+        {
             // Entries up to the transparent one; the others are opaque.
             let mut alphas = vec![255; transparent + 1];
             alphas[transparent] = 0;

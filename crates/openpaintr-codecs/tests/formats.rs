@@ -601,3 +601,194 @@ fn jxr_previews_24_bits_flattened_as_written() -> io::Result<()> {
     assert!(largest <= Some(1), "{largest:?}");
     Ok(())
 }
+
+#[test]
+fn jxr_decode_does_not_copy_image_into_exif() -> io::Result<()> {
+    let jxr = codec("openpaintr.jxr");
+    let document = sample()?;
+    let encoded = write(&*jxr, &document, &[("quality", "100")])?;
+    let decoded = read(&*jxr, &encoded)?;
+    assert!(
+        decoded.document.metadata().exif.is_empty(),
+        "JXR decode must not attach raw container bytes as EXIF"
+    );
+    Ok(())
+}
+
+#[test]
+fn dds_one_bit_alpha_only_warns_on_partial_alpha() -> io::Result<()> {
+    let dds = codec("openpaintr.dds");
+    let mut binary = Document::new(4, 4)?;
+    binary.set_pixel(0, 0, 0, Pixel([200, 100, 50, 0]))?;
+    binary.set_pixel(0, 1, 0, Pixel([200, 100, 50, 255]))?;
+    for format in ["bc1", "bgr5a1"] {
+        assert!(
+            !losses(&*dds, &binary, &[("format", format)]).contains(&Loss::TransparencyReduced),
+            "{format} must not warn when alpha is strictly 0 or 255"
+        );
+    }
+
+    let mut partial = Document::new(4, 4)?;
+    partial.set_pixel(0, 0, 0, Pixel([200, 100, 50, 128]))?;
+    for format in ["bc1", "bgr5a1"] {
+        assert!(
+            losses(&*dds, &partial, &[("format", format)]).contains(&Loss::TransparencyReduced),
+            "{format} must warn when partial alpha is quantized to 1 bit"
+        );
+    }
+    assert!(
+        !losses(&*dds, &partial, &[("format", "bc7")])
+            .iter()
+            .any(|loss| matches!(loss, Loss::TransparencyRemoved | Loss::TransparencyReduced)),
+        "bc7 preserves full alpha"
+    );
+    Ok(())
+}
+
+#[test]
+fn jxl_quality_100_is_not_lossy_and_max_side_matches_jflib() -> io::Result<()> {
+    let jxl = codec("openpaintr.jxl");
+    assert_eq!(jxl.format().capabilities.max_side, Some(65535));
+    let document = sample()?;
+    assert!(
+        !losses(&*jxl, &document, &[("quality", "100")]).contains(&Loss::Lossy),
+        "quality 100 encodes losslessly in JXL"
+    );
+    Ok(())
+}
+
+#[test]
+fn dds_dxt2_premultiplied_alpha_decodes_to_straight_rgba() -> io::Result<()> {
+    let dds = codec("openpaintr.dds");
+    // Minimal 4x4 DXT2 (premultiplied alpha) DDS: 128-byte header + 16-byte block.
+    let mut bytes = vec![0_u8; 128 + 16];
+    bytes[0..4].copy_from_slice(b"DDS ");
+    bytes[4..8].copy_from_slice(&124_u32.to_le_bytes()); // dwSize
+    bytes[8..12].copy_from_slice(&0x1007_u32.to_le_bytes()); // CAPS | HEIGHT | WIDTH | PIXELFORMAT
+    bytes[12..16].copy_from_slice(&4_u32.to_le_bytes()); // dwHeight
+    bytes[16..20].copy_from_slice(&4_u32.to_le_bytes()); // dwWidth
+    bytes[76..80].copy_from_slice(&32_u32.to_le_bytes()); // ddspf.dwSize
+    bytes[80..84].copy_from_slice(&4_u32.to_le_bytes()); // DDPF_FOURCC
+    bytes[84..88].copy_from_slice(b"DXT2");
+    bytes[108..112].copy_from_slice(&0x1000_u32.to_le_bytes()); // DDSCAPS_TEXTURE
+    // Explicit 4-bit alpha block: 0x88 -> alpha ~136 (~53% opaque) for every pixel.
+    bytes[128..136].fill(0x88);
+    // Color block: c0 = c1 = RGB565(16, 0, 0) (~50% red premultiplied) => straight red ~255.
+    let color0: u16 = 16 << 11;
+    bytes[136..138].copy_from_slice(&color0.to_le_bytes());
+    bytes[138..140].copy_from_slice(&color0.to_le_bytes());
+    let decoded = read(&*dds, &bytes)?;
+    let pixel = decoded.document.composite()?[0];
+    assert_eq!(pixel.0[3], 0x88);
+    assert!(
+        pixel.0[0] >= 220,
+        "premultiplied DXT2 red channel should be unpremultiplied, got {pixel:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn dds_dx10_texture_array_reports_mipmaps_loss() -> io::Result<()> {
+    let dds = codec("openpaintr.dds");
+    // Minimal 1x1 DX10 B8G8R8A8_UNORM texture array with arraySize = 2 (no mipmaps).
+    let mut bytes = vec![0_u8; 128 + 20 + 8];
+    bytes[0..4].copy_from_slice(b"DDS ");
+    bytes[4..8].copy_from_slice(&124_u32.to_le_bytes());
+    bytes[8..12].copy_from_slice(&0x1007_u32.to_le_bytes());
+    bytes[12..16].copy_from_slice(&1_u32.to_le_bytes());
+    bytes[16..20].copy_from_slice(&1_u32.to_le_bytes());
+    bytes[76..80].copy_from_slice(&32_u32.to_le_bytes());
+    bytes[80..84].copy_from_slice(&4_u32.to_le_bytes());
+    bytes[84..88].copy_from_slice(b"DX10");
+    bytes[108..112].copy_from_slice(&0x1000_u32.to_le_bytes());
+    // DX10 extended header: dxgiFormat = 87 (B8G8R8A8_UNORM), resourceDimension = 3 (2D), arraySize = 2.
+    bytes[128..132].copy_from_slice(&87_u32.to_le_bytes());
+    bytes[132..136].copy_from_slice(&3_u32.to_le_bytes());
+    bytes[140..144].copy_from_slice(&2_u32.to_le_bytes());
+    bytes[148..156].copy_from_slice(&[10, 20, 30, 255, 40, 50, 60, 255]);
+    let decoded = read(&*dds, &bytes)?;
+    assert!(
+        decoded.losses.contains(&Loss::Mipmaps),
+        "DDS texture array must report Loss::Mipmaps, got {:?}",
+        decoded.losses
+    );
+    Ok(())
+}
+
+#[test]
+fn webp_and_jxl_losses_report_stale_preview_and_maker_note() -> io::Result<()> {
+    // 1. MakerNote: build an EXIF block through TIFF so it matches the rebuilt layout.
+    let mut exif_maker = Vec::new();
+    exif_maker.extend_from_slice(b"II");
+    exif_maker.extend_from_slice(&42_u16.to_le_bytes());
+    exif_maker.extend_from_slice(&8_u32.to_le_bytes());
+    exif_maker.extend_from_slice(&1_u16.to_le_bytes());
+    exif_maker.extend_from_slice(&0x8769_u16.to_le_bytes()); // ExifIFD
+    exif_maker.extend_from_slice(&4_u16.to_le_bytes());
+    exif_maker.extend_from_slice(&1_u32.to_le_bytes());
+    exif_maker.extend_from_slice(&26_u32.to_le_bytes());
+    exif_maker.extend_from_slice(&0_u32.to_le_bytes());
+    exif_maker.extend_from_slice(&1_u16.to_le_bytes());
+    exif_maker.extend_from_slice(&0x927C_u16.to_le_bytes()); // MakerNote
+    exif_maker.extend_from_slice(&7_u16.to_le_bytes());
+    exif_maker.extend_from_slice(&8_u32.to_le_bytes());
+    exif_maker.extend_from_slice(&44_u32.to_le_bytes());
+    exif_maker.extend_from_slice(&0_u32.to_le_bytes());
+    exif_maker.extend_from_slice(b"MAKER001");
+
+    let mut maker_doc = Document::new(4, 4)?;
+    maker_doc.set_metadata(openpaintr_core::Metadata {
+        exif: exif_maker,
+        ..Default::default()
+    })?;
+    let tiff = codec("openpaintr.tiff");
+    let from_tiff = read(&*tiff, &write(&*tiff, &maker_doc, &[])?)?.document;
+
+    // 2. StalePreview: IFD1 with non-JPEG thumbnail (Compression=1 + StripOffsets=0x0111)
+    //    on a document whose picture changed since opening.
+    let mut exif_thumb = Vec::new();
+    exif_thumb.extend_from_slice(b"II");
+    exif_thumb.extend_from_slice(&42_u16.to_le_bytes());
+    exif_thumb.extend_from_slice(&8_u32.to_le_bytes());
+    // IFD0 at 8: 1 entry (ImageWidth), next IFD1 at 26.
+    exif_thumb.extend_from_slice(&1_u16.to_le_bytes());
+    exif_thumb.extend_from_slice(&0x0100_u16.to_le_bytes());
+    exif_thumb.extend_from_slice(&4_u16.to_le_bytes());
+    exif_thumb.extend_from_slice(&1_u32.to_le_bytes());
+    exif_thumb.extend_from_slice(&4_u32.to_le_bytes());
+    exif_thumb.extend_from_slice(&26_u32.to_le_bytes());
+    // IFD1 at 26: Compression=1 (uncompressed) + StripOffsets=56.
+    exif_thumb.extend_from_slice(&2_u16.to_le_bytes());
+    exif_thumb.extend_from_slice(&0x0103_u16.to_le_bytes());
+    exif_thumb.extend_from_slice(&3_u16.to_le_bytes());
+    exif_thumb.extend_from_slice(&1_u32.to_le_bytes());
+    exif_thumb.extend_from_slice(&1_u32.to_le_bytes());
+    exif_thumb.extend_from_slice(&0x0111_u16.to_le_bytes());
+    exif_thumb.extend_from_slice(&4_u16.to_le_bytes());
+    exif_thumb.extend_from_slice(&1_u32.to_le_bytes());
+    exif_thumb.extend_from_slice(&56_u32.to_le_bytes());
+    exif_thumb.extend_from_slice(&0_u32.to_le_bytes());
+    exif_thumb.extend_from_slice(&[0_u8; 4]);
+
+    let mut stale_doc = Document::new(4, 4)?;
+    stale_doc.set_metadata(openpaintr_core::Metadata {
+        exif: exif_thumb,
+        ..Default::default()
+    })?;
+    stale_doc.mark_source_picture();
+    stale_doc.set_pixel(0, 0, 0, Pixel([200, 100, 50, 255]))?;
+
+    for id in ["openpaintr.webp", "openpaintr.jxl"] {
+        let maker_losses = losses(&*codec(id), &from_tiff, &[]);
+        assert!(
+            maker_losses.contains(&Loss::MakerNote),
+            "{id} must report Loss::MakerNote, got {maker_losses:?}"
+        );
+        let stale_losses = losses(&*codec(id), &stale_doc, &[]);
+        assert!(
+            stale_losses.contains(&Loss::StalePreview),
+            "{id} must report Loss::StalePreview, got {stale_losses:?}"
+        );
+    }
+    Ok(())
+}

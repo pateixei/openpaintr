@@ -6,13 +6,13 @@ use std::{
 use openpaintr_core::{BlendMode, Pixel, for_each_row, try_vec_filled, try_vec_with_capacity};
 
 use super::{
-    Editor, Join, blit_onto_blank, canvas_fitting,
+    Editor, Join, Storage, blit_onto_blank, canvas_fitting,
     history::{EdgeChange, Edit, HistoryLabel, Restoring},
     over, summed,
 };
 use crate::{
     bucket_edges,
-    engine_messages::{EMPTY_SELECTION, failed},
+    engine_messages::{EMPTY_SELECTION, MISSING_ACTIVE_LAYER, failed},
     floating::Image,
     geometry::{self, Affine, Area, Resampling},
     paint,
@@ -218,28 +218,108 @@ impl Editor {
         let Some((min, max)) = bounds else {
             return Ok(false);
         };
-        let mut pixels = Vec::new();
+        let layer = self.selected;
+        let source = self
+            .document
+            .layer_pixels(layer)
+            .ok_or_else(|| failed(MISSING_ACTIVE_LAYER))?;
+        let (box_w, box_h) = bounds_size((min, max));
+        let whole_layer =
+            u64::from(box_w) * u64::from(box_h) * 10 >= u64::from(size.0) * u64::from(size.1) * 9;
+        let (buf_min, buf_size) = if whole_layer {
+            ((0, 0), size)
+        } else {
+            (min, (box_w, box_h))
+        };
+        let mut buffer = if whole_layer {
+            let mut full = try_vec_with_capacity(source.len())?;
+            full.extend_from_slice(source);
+            full
+        } else {
+            paint::crop(source, size, (min, max))?
+        };
+        let mut changed = 0_usize;
+        let mut tight: Option<Bounds> = None;
+        let canvas_w = size.0 as usize;
+        let buf_w = buf_size.0 as usize;
         for y in min.1..=max.1 {
-            for x in min.0..=max.0 {
+            let buf_row = (y - buf_min.1) as usize * buf_w + (min.0 - buf_min.0) as usize;
+            let row = &mut buffer[buf_row..buf_row + box_w as usize];
+            for (dx, slot) in row.iter_mut().enumerate() {
+                let x = min.0 + dx as u32;
                 let coverage = selection.coverage_u8((x, y));
-                if coverage != 0
-                    && let Some(previous) = self.document.pixel(self.selected, x, y)
-                {
-                    let after = match color {
-                        Some(color) if coverage == 255 => color,
-                        Some(color) => stroke_raster::apply_u8(color, previous, coverage),
-                        None => stroke_raster::erase_u8(previous, coverage),
-                    };
-                    if previous != after {
-                        pixels
-                            .try_reserve(1)
-                            .map_err(|_| openpaintr_core::out_of_memory())?;
-                        pixels.push(((x, y), previous, after));
-                    }
+                if coverage == 0 {
+                    continue;
+                }
+                let previous = *slot;
+                let after = match color {
+                    Some(color) if coverage == 255 => color,
+                    Some(color) => stroke_raster::apply_u8(color, previous, coverage),
+                    None => stroke_raster::erase_u8(previous, coverage),
+                };
+                if after != previous {
+                    *slot = after;
+                    changed += 1;
+                    tight = Some(match tight {
+                        Some((tmin, tmax)) => (
+                            (tmin.0.min(x), tmin.1.min(y)),
+                            (tmax.0.max(x), tmax.1.max(y)),
+                        ),
+                        None => ((x, y), (x, y)),
+                    });
                 }
             }
         }
-        self.commit_changes(pixels, label)
+        let Some(rect) = tight else {
+            return Ok(false);
+        };
+        let edit = match Storage::for_change(changed, rect, size) {
+            Storage::Sparse => {
+                let mut pixels = try_vec_with_capacity(changed)?;
+                for y in rect.0.1..=rect.1.1 {
+                    let src_row = y as usize * canvas_w;
+                    let buf_row = (y - buf_min.1) as usize * buf_w;
+                    for x in rect.0.0..=rect.1.0 {
+                        let previous = source[src_row + x as usize];
+                        let after = buffer[buf_row + (x - buf_min.0) as usize];
+                        if previous != after {
+                            pixels.push(((x, y), previous, after));
+                        }
+                    }
+                }
+                Edit::Raster {
+                    layer,
+                    pixels,
+                    selection: None,
+                }
+            }
+            Storage::Rect => {
+                let other = if rect
+                    == (
+                        buf_min,
+                        (buf_min.0 + buf_size.0 - 1, buf_min.1 + buf_size.1 - 1),
+                    ) {
+                    buffer
+                } else {
+                    let sub_min = (rect.0.0 - buf_min.0, rect.0.1 - buf_min.1);
+                    let sub_max = (rect.1.0 - buf_min.0, rect.1.1 - buf_min.1);
+                    paint::crop(&buffer, buf_size, (sub_min, sub_max))?
+                };
+                Edit::RasterRect {
+                    layer,
+                    rect,
+                    other,
+                    selection: None,
+                }
+            }
+            Storage::Layer => Edit::LayerPixels {
+                layer,
+                other: buffer.into(),
+                selection: None,
+            },
+        };
+        self.apply_and_record(label, edit)?;
+        Ok(true)
     }
 
     pub fn copy_image(&self, flattened: bool) -> io::Result<Image> {

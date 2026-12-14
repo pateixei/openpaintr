@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish = false
 # `cargo run` opens the editor; `openpaintr-console` is the Windows command line.
 default-run = "openpaintr"
-description = "Layered raster image editor for Linux with Paint.NET file support"
+description = "Layered raster image editor with Paint.NET file support"
 readme = "../../README.md"
 
 [features]
@@ -35,7 +35,7 @@ name = "openpaintr"
 section = "graphics"
 priority = "optional"
 maintainer = "Paulo Teixeira"
-depends = "$auto, libegl1 | libgl1"
+depends = "$auto, libegl1 | libgl1, libxkbcommon0"
 # Vulkan lets the interface use its native renderer; without it, OpenGL draws.
 recommends = "xdg-desktop-portal, libvulkan1"
 extended-description = "OpenPaintR is a layered raster image editor with Paint.NET inspired workflows. It opens and saves Paint.NET documents with their layers, and includes a command line for batch work."
@@ -43,6 +43,7 @@ assets = [
     ["target/release/openpaintr", "usr/bin/", "755"],
     ["../../packaging/openpaintr.desktop", "usr/share/applications/", "644"],
     ["../../packaging/openpaintr.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["../../packaging/openpaintr.xml", "usr/share/mime/packages/", "644"],
     ["../../LICENSE", "usr/share/doc/openpaintr/", "644"],
     ["../../THIRD-PARTY-NOTICES.md", "usr/share/doc/openpaintr/", "644"],
     ["../../README.md", "usr/share/doc/openpaintr/", "644"],
@@ -59,6 +60,8 @@ assets = [
     { source = "../../target/release/openpaintr", dest = "/usr/bin/openpaintr", mode = "755" },
     { source = "../../packaging/openpaintr.desktop", dest = "/usr/share/applications/openpaintr.desktop", mode = "644" },
     { source = "../../packaging/openpaintr.svg", dest = "/usr/share/icons/hicolor/scalable/apps/openpaintr.svg", mode = "644" },
+    { source = "../../packaging/openpaintr.xml", dest = "/usr/share/mime/packages/openpaintr.xml", mode = "644" },
     { source = "../../LICENSE", dest = "/usr/share/doc/openpaintr/LICENSE", mode = "644", doc = true },
     { source = "../../THIRD-PARTY-NOTICES.md", dest = "/usr/share/doc/openpaintr/THIRD-PARTY-NOTICES.md", mode = "644", doc = true },
+    { source = "../../README.md", dest = "/usr/share/doc/openpaintr/README.md", mode = "644", doc = true },
 ]

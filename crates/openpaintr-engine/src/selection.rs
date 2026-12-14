@@ -143,13 +143,54 @@ impl Mask {
 
     fn bounds(&self, inverted: bool) -> Option<Bounds> {
         let bbox = if inverted {
-            let mut copy = self.inner.clone();
-            copy.invert();
-            copy.bbox()
+            self.inverted_bbox()
         } else {
             self.inner.bbox()
         };
         bbox.map(|[x0, y0, x1, y1]| ((x0 as u32, y0 as u32), ((x1 - 1) as u32, (y1 - 1) as u32)))
+    }
+
+    /// Bounding box `[x0, y0, x1, y1)` (exclusive) of pixels where `255 - v != 0`
+    /// (`v < 255`), scanned directly over tile spans without cloning the mask.
+    fn inverted_bbox(&self) -> Option<[i32; 4]> {
+        let w = self.inner.w as i32;
+        let h = self.inner.h as i32;
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let mut min_x = i32::MAX;
+        let mut min_y = i32::MAX;
+        let mut max_x = -1_i32;
+        let mut max_y = -1_i32;
+        for y in 0..h {
+            let mut x = 0;
+            while x < w {
+                let (span, n) = self.inner.span(x, y, w - x);
+                if n <= 0 {
+                    break;
+                }
+                match span {
+                    gfx::tmask::Span::Full => {}
+                    gfx::tmask::Span::Empty => {
+                        min_x = min_x.min(x);
+                        min_y = min_y.min(y);
+                        max_x = max_x.max(x + n - 1);
+                        max_y = max_y.max(y);
+                    }
+                    gfx::tmask::Span::Bytes(bytes) => {
+                        if let Some(lo) = bytes.iter().position(|&b| b < 255) {
+                            let hi = bytes.iter().rposition(|&b| b < 255).unwrap_or(lo);
+                            min_x = min_x.min(x + lo as i32);
+                            min_y = min_y.min(y);
+                            max_x = max_x.max(x + hi as i32);
+                            max_y = max_y.max(y);
+                        }
+                    }
+                }
+                x += n;
+            }
+        }
+        (max_x >= 0).then_some([min_x, min_y, max_x + 1, max_y + 1])
     }
 }
 
@@ -453,36 +494,50 @@ impl Selection {
     }
 
     pub fn bounds(&self, size: Point) -> Option<Bounds> {
+        if size.0 == 0 || size.1 == 0 {
+            return None;
+        }
         match &self.region {
             Region::Mask(mask) => mask.bounds(self.inverted),
             Region::Shape(shape, (min, max)) => {
                 if !self.inverted {
-                    return Some((*min, *max));
-                }
-                if *shape == Shape::Rectangle {
-                    if *min == (0, 0) && *max == (size.0 - 1, size.1 - 1) {
+                    if min.0 >= size.0 || min.1 >= size.1 {
                         return None;
                     }
-                    let y0 = if min.0 == 0 && max.0 + 1 == size.0 && min.1 == 0 {
-                        max.1 + 1
+                    return Some((*min, (max.0.min(size.0 - 1), max.1.min(size.1 - 1))));
+                }
+                if *shape == Shape::Rectangle {
+                    if min.0 >= size.0 || min.1 >= size.1 {
+                        return Some(((0, 0), (size.0 - 1, size.1 - 1)));
+                    }
+                    let clamped_max = (max.0.min(size.0 - 1), max.1.min(size.1 - 1));
+                    if *min == (0, 0) && clamped_max == (size.0 - 1, size.1 - 1) {
+                        return None;
+                    }
+                    let y0 = if min.0 == 0 && clamped_max.0 + 1 == size.0 && min.1 == 0 {
+                        clamped_max.1 + 1
                     } else {
                         0
                     };
-                    let y1 = if min.0 == 0 && max.0 + 1 == size.0 && max.1 + 1 == size.1 {
-                        min.1.saturating_sub(1)
-                    } else {
-                        size.1 - 1
-                    };
-                    let x0 = if min.1 == 0 && max.1 + 1 == size.1 && min.0 == 0 {
-                        max.0 + 1
+                    let y1 =
+                        if min.0 == 0 && clamped_max.0 + 1 == size.0 && clamped_max.1 + 1 == size.1
+                        {
+                            min.1.saturating_sub(1)
+                        } else {
+                            size.1 - 1
+                        };
+                    let x0 = if min.1 == 0 && clamped_max.1 + 1 == size.1 && min.0 == 0 {
+                        clamped_max.0 + 1
                     } else {
                         0
                     };
-                    let x1 = if min.1 == 0 && max.1 + 1 == size.1 && max.0 + 1 == size.0 {
-                        min.0.saturating_sub(1)
-                    } else {
-                        size.0 - 1
-                    };
+                    let x1 =
+                        if min.1 == 0 && clamped_max.1 + 1 == size.1 && clamped_max.0 + 1 == size.0
+                        {
+                            min.0.saturating_sub(1)
+                        } else {
+                            size.0 - 1
+                        };
                     if x0 > x1 || y0 > y1 {
                         return None;
                     }
@@ -494,7 +549,7 @@ impl Selection {
                 let mut result: Option<Bounds> = None;
                 for y in 0..size.1 {
                     for x in 0..size.0 {
-                        if self.contains((x, y)) {
+                        if self.coverage_u8((x, y)) > 0 {
                             result = Some(match result {
                                 None => ((x, y), (x, y)),
                                 Some((bmin, bmax)) => ((bmin.0.min(x), bmin.1), (bmax.0.max(x), y)),
@@ -777,5 +832,70 @@ mod tests {
         let top_band = wide_ellipse.coverage_u8((0, 1));
         let inner_check = (1..255).contains(&wide_ellipse.coverage_u8((0, 2)));
         assert!(top_band > 0 || inner_check);
+    }
+
+    #[test]
+    fn bounds_clamps_out_of_canvas_shapes_and_handles_zero_canvas() {
+        let outside = Selection::new(Shape::Rectangle, (20, 20), (30, 30));
+        assert_eq!(outside.bounds((10, 10)), None);
+        assert_eq!(outside.bounds((0, 0)), None);
+
+        let oversized = Selection::new(Shape::Rectangle, (0, 0), (20, 20));
+        assert_eq!(oversized.bounds((10, 10)), Some(((0, 0), (9, 9))));
+
+        let mut inverted_oversized = oversized;
+        inverted_oversized.inverted = true;
+        assert_eq!(inverted_oversized.bounds((10, 10)), None);
+
+        let mut inverted_outside = outside;
+        inverted_outside.inverted = true;
+        assert_eq!(inverted_outside.bounds((10, 10)), Some(((0, 0), (9, 9))));
+
+        // Inverted narrow 1x1 ellipse has partial AA coverage < 128 on (0, 0),
+        // which bounds() must include rather than dropping via contains().
+        let mut inverted_ellipse =
+            Selection::new_with_aa(Shape::Ellipse, (0, 0), (0, 0), AaMode::Analytical);
+        inverted_ellipse.inverted = true;
+        assert!(inverted_ellipse.coverage_u8((0, 0)) > 0);
+        assert_eq!(inverted_ellipse.bounds((1, 1)), Some(((0, 0), (0, 0))));
+    }
+
+    #[test]
+    fn inverted_mask_bounds_matches_clone_invert_bbox() -> io::Result<()> {
+        let sizes = [(1, 1), (16, 16), (130, 130)];
+        for size in sizes {
+            let mut masks = Vec::new();
+            // Empty mask
+            masks.push(Mask::empty(size)?);
+            // Full mask
+            let mut full = Mask::empty(size)?;
+            full.inner.clear(255);
+            masks.push(full);
+            // Single pixel at corner
+            let mut single = Mask::empty(size)?;
+            single.set((0, 0), 255);
+            masks.push(single);
+            // Partial coverage (< 255) on a full mask
+            let mut hole = Mask::empty(size)?;
+            hole.inner.clear(255);
+            hole.set((size.0 / 2, size.1 / 2), 128);
+            masks.push(hole);
+            // Tile boundary mask on larger canvas
+            if size.0 >= 130 {
+                let mut border = Mask::empty(size)?;
+                border.inner.clear(255);
+                border.set((63, 64), 0);
+                border.set((64, 63), 254);
+                border.set((129, 129), 10);
+                masks.push(border);
+            }
+
+            for mask in masks {
+                let mut reference = mask.inner.clone();
+                reference.invert();
+                assert_eq!(mask.inverted_bbox(), reference.bbox(), "size={size:?}");
+            }
+        }
+        Ok(())
     }
 }

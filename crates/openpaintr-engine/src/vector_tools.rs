@@ -10,7 +10,7 @@ use gfx::{
     },
     path::Path as GfxPath,
     raster::Raster,
-    {JOIN_ROUND, RULE_EVENODD, RULE_NONZERO},
+    {JOIN_MITER, JOIN_ROUND, RULE_EVENODD, RULE_NONZERO},
 };
 use openpaintr_core::Pixel;
 use openpaintr_core::math;
@@ -44,17 +44,84 @@ pub(super) fn trace_path(
     }
 }
 
-fn stroke_style(thickness: u32, scale: f32, dash: u32, cap0: u32, cap1: u32) -> DStyle<'static> {
+fn stroke_style(
+    thickness: u32,
+    scale: f32,
+    dash: u32,
+    join: u32,
+    cap0: u32,
+    cap1: u32,
+) -> DStyle<'static> {
     DStyle {
         width: (f64::from(thickness.max(1)) * f64::from(scale)).max(0.2),
         pat: dash_pattern(dash),
-        join: JOIN_ROUND,
+        join,
         cap0,
         cap1,
         dcap: LCAP_FLAT,
         offset: 0.0,
         miter: 4.0,
     }
+}
+
+/// Blends the non-overlapping fill, stroke-over-fill overlap, and stroke-only
+/// subpixel weights into a single combined foreground pixel over total weight
+/// `f_only + overlap + s_only`, honoring `blend` (`Normal` composites outline
+/// over fill in the overlap region; `Overwrite` replaces fill with outline).
+fn composite_fill_and_outline_weights(
+    fill_px: Pixel,
+    outline_px: Pixel,
+    f_only: u32,
+    overlap: u32,
+    s_only: u32,
+    blend: StrokeBlend,
+) -> Pixel {
+    let total = f_only + overlap + s_only;
+    if total == 0 {
+        return Pixel::default();
+    }
+    if overlap == 0 && s_only == 0 {
+        return fill_px;
+    }
+    if f_only == 0 && (overlap == 0 || blend == StrokeBlend::Overwrite || outline_px.0[3] == 255) {
+        return if outline_px.0[3] == 0 {
+            Pixel::default()
+        } else {
+            outline_px
+        };
+    }
+    let over_px = if overlap > 0 {
+        match blend {
+            StrokeBlend::Normal => stroke_raster::apply_u8(outline_px, fill_px, 255),
+            StrokeBlend::Overwrite => {
+                if outline_px.0[3] == 0 {
+                    Pixel::default()
+                } else {
+                    outline_px
+                }
+            }
+        }
+    } else {
+        Pixel::default()
+    };
+    let fa = u32::from(fill_px.0[3]);
+    let oa = u32::from(over_px.0[3]);
+    let sa = u32::from(outline_px.0[3]);
+    let sum_a = f_only * fa + overlap * oa + s_only * sa;
+    let out_a = ((sum_a + total / 2) / total).min(255) as u8;
+    if out_a == 0 {
+        return Pixel::default();
+    }
+    let half = sum_a / 2;
+    let mut out = [0_u8; 4];
+    for ch in 0..3 {
+        let sum_c = f_only * u32::from(fill_px.0[ch]) * fa
+            + overlap * u32::from(over_px.0[ch]) * oa
+            + s_only * u32::from(outline_px.0[ch]) * sa;
+        out[ch] = ((sum_c + half) / sum_a).min(255) as u8;
+    }
+    out[3] = out_a;
+    Pixel(out)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -294,6 +361,25 @@ impl ShapeKind {
         Self::Freeform,
     ];
 
+    pub fn stroke_join(self) -> u32 {
+        match self {
+            Self::RoundedRect
+            | Self::Ellipse
+            | Self::CurvedArrow
+            | Self::UTurnArrow
+            | Self::PointingHand
+            | Self::LocationPin
+            | Self::Target
+            | Self::Heart
+            | Self::Prohibition
+            | Self::CalloutOval
+            | Self::ThoughtCallout
+            | Self::CurlyBrace
+            | Self::Freeform => JOIN_ROUND,
+            _ => JOIN_MITER,
+        }
+    }
+
     pub fn family(self) -> ShapeFamily {
         match self {
             Self::Rectangle
@@ -397,8 +483,36 @@ pub struct CoverageMask<T> {
 }
 
 impl<T: Copy + Default + PartialEq> CoverageMask<T> {
+    fn empty() -> Self {
+        Self {
+            columns: 0..0,
+            rows: 0..0,
+            data: Vec::new(),
+        }
+    }
+
+    fn allocated(columns: Range<u32>, rows: Range<u32>) -> Self {
+        let Some(area) = columns.len().checked_mul(rows.len()) else {
+            return Self::empty();
+        };
+        if area == 0 {
+            return Self::empty();
+        }
+        match openpaintr_core::try_vec_filled(area, T::default()) {
+            Ok(data) => Self {
+                columns,
+                rows,
+                data,
+            },
+            Err(_) => Self::empty(),
+        }
+    }
+
     /// An empty mask for `path`, whose coordinates are `scale` units per pixel.
     fn around(path: &mut GfxPath, scale: f32, size: Point) -> Self {
+        if size.0 == 0 || size.1 == 0 {
+            return Self::empty();
+        }
         let points = path.pts_mut();
         let range = |values: fn(&(f32, f32)) -> f32, limit: u32| {
             if points.is_empty() {
@@ -415,12 +529,60 @@ impl<T: Copy + Default + PartialEq> CoverageMask<T> {
         };
         let columns = range(|point| point.0, size.0);
         let rows = range(|point| point.1, size.1);
-        let area = columns.len() * rows.len();
-        Self {
-            columns,
-            rows,
-            data: vec![T::default(); area],
+        Self::allocated(columns, rows)
+    }
+
+    /// The stored value at `(x, y)`, or `T::default()` outside the mask bounds.
+    pub fn get(&self, (x, y): Point) -> T {
+        if !self.columns.contains(&x) || !self.rows.contains(&y) {
+            return T::default();
         }
+        let width = self.columns.len();
+        let index = (y - self.rows.start) as usize * width + (x - self.columns.start) as usize;
+        self.data[index]
+    }
+
+    /// Sets the stored value at `(x, y)` if it lies within the mask bounds.
+    fn set(&mut self, (x, y): Point, value: T) {
+        if !self.columns.contains(&x) || !self.rows.contains(&y) {
+            return;
+        }
+        let width = self.columns.len();
+        let index = (y - self.rows.start) as usize * width + (x - self.columns.start) as usize;
+        self.data[index] = value;
+    }
+
+    /// Combines two masks without cloning either input into a new mask.
+    pub fn union_with<U: Copy + Default + PartialEq>(
+        &self,
+        other: &Self,
+        merge: impl Fn(T, T) -> U,
+    ) -> CoverageMask<U> {
+        let span =
+            |a: &Range<u32>, b: &Range<u32>| match (self.data.is_empty(), other.data.is_empty()) {
+                (true, true) => 0..0,
+                (false, true) => a.clone(),
+                (true, false) => b.clone(),
+                (false, false) => a.start.min(b.start)..a.end.max(b.end),
+            };
+        let columns = span(&self.columns, &other.columns);
+        let rows = span(&self.rows, &other.rows);
+        let mut out = CoverageMask::<U>::allocated(columns.clone(), rows.clone());
+        if out.data.is_empty() {
+            return out;
+        }
+        let width = columns.len();
+        for y in rows {
+            let row_start = (y - out.rows.start) as usize * width;
+            for x in columns.clone() {
+                let a = self.get((x, y));
+                let b = other.get((x, y));
+                if a != T::default() || b != T::default() {
+                    out.data[row_start + (x - columns.start) as usize] = merge(a, b);
+                }
+            }
+        }
+        out
     }
 
     /// The stored values of row `y`, one for each of `self.columns`.
@@ -465,11 +627,10 @@ impl<T: Copy + Default + PartialEq> CoverageMask<T> {
         };
         let columns = span(|mask| &mask.columns);
         let rows = span(|mask| &mask.rows);
-        let mut all = Self {
-            data: vec![T::default(); columns.len() * rows.len()],
-            columns,
-            rows,
-        };
+        let mut all = Self::allocated(columns, rows);
+        if all.data.is_empty() {
+            return all;
+        }
         for mask in &masks {
             let offset = (mask.columns.start.saturating_sub(all.columns.start)) as usize;
             let rows = mask.data.chunks_exact(mask.columns.len().max(1));
@@ -496,18 +657,26 @@ impl<T: Copy + Default + PartialEq> CoverageMask<T> {
         };
         let columns = shrink(&self.columns);
         let rows = shrink(&self.rows);
-        let mut sums = vec![0_u32; columns.len() * rows.len()];
+        let Some(area) = columns.len().checked_mul(rows.len()) else {
+            return CoverageMask::empty();
+        };
+        let Ok(mut sums) = openpaintr_core::try_vec_filled(area, 0_u32) else {
+            return CoverageMask::empty();
+        };
         for ((x, y), value) in self.pixels() {
             let column = (x / factor - columns.start) as usize;
             let row = (y / factor - rows.start) as usize;
             sums[row * columns.len() + column] += u32::from(convert(value));
         }
         let samples = factor * factor;
+        let Ok(mut data) = openpaintr_core::try_vec_with_capacity(area) else {
+            return CoverageMask::empty();
+        };
+        for sum in sums {
+            data.push(((sum + samples / 2) / samples) as u8);
+        }
         CoverageMask {
-            data: sums
-                .into_iter()
-                .map(|sum| ((sum + samples / 2) / samples) as u8)
-                .collect(),
+            data,
             columns,
             rows,
         }
@@ -525,13 +694,18 @@ impl<T: Copy + Default + PartialEq> CoverageMask<T> {
 /// The 4 x 4 subsample bits of each pixel covered by a path in 4x coordinates.
 pub fn rasterize_path_ssaa(path_4x: &mut GfxPath, rule: u32, size: Point) -> CoverageMask<u16> {
     let mut mask = CoverageMask::around(path_4x, 4.0, size);
-    if size.0 == 0 || size.1 == 0 || path_4x.is_empty() {
+    if size.0 == 0 || size.1 == 0 || path_4x.is_empty() || mask.data.is_empty() {
         return mask;
     }
     let mut ras = Raster::default();
     path_4x.fill_lines(&mut ras);
     ras.fill_rows(
-        [0, 0, (size.0 * 4) as i32, (size.1 * 4) as i32],
+        [
+            0,
+            0,
+            size.0.saturating_mul(4).min(i32::MAX as u32) as i32,
+            size.1.saturating_mul(4).min(i32::MAX as u32) as i32,
+        ],
         rule,
         &mut |sub_y, sub_x, covs| {
             let sy = sub_y as u32;
@@ -564,13 +738,18 @@ pub fn rasterize_path_analytical(
     size: Point,
 ) -> CoverageMask<u8> {
     let mut mask = CoverageMask::around(path_1x, 1.0, size);
-    if size.0 == 0 || size.1 == 0 || path_1x.is_empty() {
+    if size.0 == 0 || size.1 == 0 || path_1x.is_empty() || mask.data.is_empty() {
         return mask;
     }
     let mut ras = Raster::default();
     path_1x.fill_lines(&mut ras);
     ras.fill_rows(
-        [0, 0, size.0 as i32, size.1 as i32],
+        [
+            0,
+            0,
+            size.0.min(i32::MAX as u32) as i32,
+            size.1.min(i32::MAX as u32) as i32,
+        ],
         rule,
         &mut |y, x, covs| {
             // The clip keeps spans on the canvas, and each row comes only once.
@@ -592,6 +771,150 @@ pub fn rasterize_path_analytical(
         },
     );
     mask
+}
+
+/// Compact row-indexed (CSR) storage for ambiguous boundary pixels (`0 < f < 255`
+/// and `0 < s < 255`), avoiding per-row heap allocations and `HashMap` hashing.
+#[derive(Default)]
+struct AmbiguousRows {
+    y_start: u32,
+    y_end: u32,
+    max_non_empty_y: u32,
+    row_offsets: Vec<u32>,
+    xs: Vec<u32>,
+    weights: Vec<[u16; 3]>,
+}
+
+impl AmbiguousRows {
+    fn collect(fill: &CoverageMask<u8>, stroke: &CoverageMask<u8>) -> Self {
+        let Some(((_, y_start), (_, y_last))) = stroke.bounds() else {
+            return Self::default();
+        };
+        let y_end = y_last.saturating_add(1);
+        let num_rows = (y_end - y_start) as usize;
+        let Ok(mut row_offsets) = openpaintr_core::try_vec_filled(num_rows + 1, 0_u32) else {
+            return Self::default();
+        };
+        let mut xs = Vec::new();
+        let mut max_non_empty_y = y_start;
+        // `stroke.pixels()` yields ascending `y` and ascending `x` within each row,
+        // keeping every row slice of `xs` sorted for `partition_point` / `binary_search`.
+        for (pt, s) in stroke.pixels() {
+            if (1..255).contains(&s) {
+                let f = fill.get(pt);
+                if (1..255).contains(&f) {
+                    if xs.try_reserve(1).is_err() {
+                        return Self::default();
+                    }
+                    xs.push(pt.0);
+                    let row_idx = (pt.1 - y_start) as usize;
+                    row_offsets[row_idx + 1] += 1;
+                    max_non_empty_y = pt.1;
+                }
+            }
+        }
+        if xs.is_empty() {
+            return Self::default();
+        }
+        for i in 1..row_offsets.len() {
+            row_offsets[i] += row_offsets[i - 1];
+        }
+        Self {
+            y_start,
+            y_end,
+            max_non_empty_y,
+            row_offsets,
+            xs,
+            weights: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.xs.is_empty()
+    }
+
+    #[inline]
+    fn row_range(&self, py: u32) -> Range<usize> {
+        if py < self.y_start || py >= self.y_end {
+            return 0..0;
+        }
+        let idx = (py - self.y_start) as usize;
+        self.row_offsets[idx] as usize..self.row_offsets[idx + 1] as usize
+    }
+
+    #[inline]
+    fn get_weights(&self, (x, y): Point) -> Option<[u16; 3]> {
+        if self.weights.is_empty() {
+            return None;
+        }
+        let range = self.row_range(y);
+        let pos = self.xs[range.clone()].binary_search(&x).ok()?;
+        Some(self.weights[range.start + pos])
+    }
+}
+
+/// Samples 4x4 analytical subpixel coverages only for the sparse pixels indexed
+/// in `rows`.
+fn sample_subpixels_4x(
+    path_4x: &mut GfxPath,
+    rule: u32,
+    size: Point,
+    rows: &AmbiguousRows,
+) -> Option<Vec<[u8; 16]>> {
+    if size.0 == 0 || size.1 == 0 || path_4x.is_empty() || rows.is_empty() {
+        return None;
+    }
+    let mut out = openpaintr_core::try_vec_filled(rows.xs.len(), [0_u8; 16]).ok()?;
+    let mut ras = Raster::default();
+    path_4x.fill_lines(&mut ras);
+    let clip_y = rows
+        .max_non_empty_y
+        .saturating_add(1)
+        .min(size.1)
+        .saturating_mul(4)
+        .min(i32::MAX as u32) as i32;
+    ras.fill_rows(
+        [
+            0,
+            0,
+            size.0.saturating_mul(4).min(i32::MAX as u32) as i32,
+            clip_y,
+        ],
+        rule,
+        &mut |sub_y, sub_x, covs| {
+            if covs.is_empty() {
+                return;
+            }
+            let (Ok(sy), Ok(sx0)) = (u32::try_from(sub_y), u32::try_from(sub_x)) else {
+                return;
+            };
+            let py = sy >> 2;
+            let range = rows.row_range(py);
+            if range.is_empty() {
+                return;
+            }
+            let row_xs = &rows.xs[range.clone()];
+            let sx_end = sx0.saturating_add(covs.len() as u32);
+            let px_start = sx0 >> 2;
+            let px_end = (sx_end - 1) >> 2;
+            let sub_row = ((sy & 3) * 4) as usize;
+            let start = row_xs.partition_point(|&x| x < px_start);
+            for (offset, &px) in row_xs[start..].iter().enumerate() {
+                if px > px_end {
+                    break;
+                }
+                let slot = range.start + start + offset;
+                let p_sx0 = px << 2;
+                let from = p_sx0.max(sx0);
+                let to = (p_sx0 + 4).min(sx_end);
+                for sx in from..to {
+                    out[slot][sub_row + (sx & 3) as usize] = covs[(sx - sx0) as usize];
+                }
+            }
+        },
+    );
+    Some(out)
 }
 
 fn rasterize_path(path: &mut GfxPath, rule: u32, size: Point, aa_mode: AaMode) -> CoverageMask<u8> {
@@ -676,6 +999,9 @@ impl LineCurveSession {
         aa_mode: AaMode,
     ) -> Vec<Pixel> {
         let mut out = base_layer.to_vec();
+        if size.0 == 0 || size.1 == 0 {
+            return out;
+        }
         let paints = self.paints(size, aa_mode);
         paint::apply(&mut out, paint::whole(size), selection, &paints);
         out
@@ -685,9 +1011,7 @@ impl LineCurveSession {
     pub fn paints(&self, size: Point, aa_mode: AaMode) -> Vec<Paint<'_>> {
         let mut path = GfxPath::default();
         let scale = aa_mode.path_scale();
-        if scale > 1.0 {
-            path.set_tolerance(0.2 / scale);
-        }
+        path.set_tolerance(shape_paths::CURVE_TOLERANCE_PX);
         let s = |v: Vec2| (v.x, v.y);
         let [p0, p1, p2, p3] = self.points;
         let (ax, ay) = s(p0);
@@ -713,6 +1037,7 @@ impl LineCurveSession {
             self.params.thickness,
             1.0,
             self.params.dash.code(),
+            JOIN_ROUND,
             self.params.start_cap.code(),
             self.params.end_cap.code(),
         );
@@ -846,6 +1171,9 @@ impl ShapeSession {
         aa_mode: AaMode,
     ) -> Vec<Pixel> {
         let mut out = base_layer.to_vec();
+        if size.0 == 0 || size.1 == 0 {
+            return out;
+        }
         let paints = self.paints(size, aa_mode);
         paint::apply(&mut out, paint::whole(size), selection, &paints);
         out
@@ -884,18 +1212,159 @@ impl ShapeSession {
             ShapeFillMode::Outline | ShapeFillMode::Both
         );
 
+        let join = self.params.kind.stroke_join();
+        if do_fill && do_outline {
+            let fg = self.fill_color;
+            let bg = self.outline_color;
+            let outline = self.outline_color;
+            let pattern = self.params.pattern;
+            let style = stroke_style(
+                self.params.thickness,
+                scale,
+                DASH_SOLID,
+                join,
+                LCAP_ROUND,
+                LCAP_ROUND,
+            );
+            let blend = self.params.blend;
+            match aa_mode {
+                AaMode::Analytical => {
+                    let fill = rasterize_path_analytical(&mut fill_path, RULE_EVENODD, size);
+                    dash_stroke(&mut fill_path, &style);
+                    let stroke = rasterize_path_analytical(&mut fill_path, RULE_NONZERO, size);
+                    let mut union = fill.union_with(&stroke, u8::max);
+
+                    // Pixels where both fill and stroke have partial coverage cannot
+                    // be partitioned from scalar `(f, s)` alone without alpha holes
+                    // or fill bleed. Refine only that sparse boundary set using 4x
+                    // analytical subpixels (at 4x, stroke half-width >= 2.0 > sqrt(2),
+                    // so per-subpixel `max(f, s)` is geometrically exact).
+                    let mut rows = AmbiguousRows::collect(&fill, &stroke);
+                    if !rows.is_empty() {
+                        let mut path_4x = shape_paths::build_gfx_path(
+                            self.params.kind,
+                            self.bounds,
+                            self.params.corner_radius,
+                            &self.freeform_pts,
+                            self.affine,
+                            4.0,
+                        );
+                        let style_4x = stroke_style(
+                            self.params.thickness,
+                            4.0,
+                            DASH_SOLID,
+                            join,
+                            LCAP_ROUND,
+                            LCAP_ROUND,
+                        );
+                        if let Some(fill_subs) =
+                            sample_subpixels_4x(&mut path_4x, RULE_EVENODD, size, &rows)
+                        {
+                            dash_stroke(&mut path_4x, &style_4x);
+                            if let Some(stroke_subs) =
+                                sample_subpixels_4x(&mut path_4x, RULE_NONZERO, size, &rows)
+                                && let Ok(mut weights) =
+                                    openpaintr_core::try_vec_filled(rows.xs.len(), [0_u16; 3])
+                            {
+                                for row_idx in 0..(rows.y_end - rows.y_start) as usize {
+                                    let py = rows.y_start + row_idx as u32;
+                                    let start = rows.row_offsets[row_idx] as usize;
+                                    let end = rows.row_offsets[row_idx + 1] as usize;
+                                    for slot in start..end {
+                                        let pt = (rows.xs[slot], py);
+                                        let mut f_only = 0_u32;
+                                        let mut overlap = 0_u32;
+                                        let mut s_only = 0_u32;
+                                        for k in 0..16 {
+                                            let fs = u32::from(fill_subs[slot][k]);
+                                            let ss = u32::from(stroke_subs[slot][k]);
+                                            f_only += fs.saturating_sub(ss);
+                                            overlap += fs.min(ss);
+                                            s_only += ss.saturating_sub(fs);
+                                        }
+                                        let u =
+                                            ((f_only + overlap + s_only + 8) / 16).min(255) as u8;
+                                        union.set(pt, u);
+                                        weights[slot] =
+                                            [f_only as u16, overlap as u16, s_only as u16];
+                                    }
+                                }
+                                rows.weights = weights;
+                            }
+                        }
+                    }
+
+                    paints.push(Paint {
+                        coverage: union,
+                        color: Box::new(move |pt| {
+                            let f = fill.get(pt);
+                            let s = stroke.get(pt);
+                            if f == 0 {
+                                outline
+                            } else {
+                                let fill_px = pattern.sample(pt.0, pt.1, fg, bg);
+                                if s == 0 {
+                                    fill_px
+                                } else {
+                                    let (f_only, overlap, s_only) = if (1..255).contains(&f)
+                                        && (1..255).contains(&s)
+                                        && let Some([fo, ov, so]) = rows.get_weights(pt)
+                                    {
+                                        (u32::from(fo), u32::from(ov), u32::from(so))
+                                    } else {
+                                        let f = u32::from(f);
+                                        let s = u32::from(s);
+                                        (f.saturating_sub(s), f.min(s), s.saturating_sub(f))
+                                    };
+                                    composite_fill_and_outline_weights(
+                                        fill_px, outline, f_only, overlap, s_only, blend,
+                                    )
+                                }
+                            }
+                        }),
+                        blend,
+                    });
+                }
+                AaMode::Ssaa4x4 => {
+                    let fill_bits = rasterize_path_ssaa(&mut fill_path, RULE_EVENODD, size);
+                    dash_stroke(&mut fill_path, &style);
+                    let stroke_bits = rasterize_path_ssaa(&mut fill_path, RULE_NONZERO, size);
+                    let union = fill_bits
+                        .union_with(&stroke_bits, |f, s| stroke_raster::mask16_to_u8(f | s));
+                    paints.push(Paint {
+                        coverage: union,
+                        color: Box::new(move |pt| {
+                            let fb = fill_bits.get(pt);
+                            let sb = stroke_bits.get(pt);
+                            if fb == 0 {
+                                outline
+                            } else {
+                                let fill_px = pattern.sample(pt.0, pt.1, fg, bg);
+                                if sb == 0 {
+                                    fill_px
+                                } else {
+                                    composite_fill_and_outline_weights(
+                                        fill_px,
+                                        outline,
+                                        (fb & !sb).count_ones(),
+                                        (fb & sb).count_ones(),
+                                        (sb & !fb).count_ones(),
+                                        blend,
+                                    )
+                                }
+                            }
+                        }),
+                        blend,
+                    });
+                }
+            }
+            return paints;
+        }
+
         if do_fill {
             let fill = rasterize_path(&mut fill_path, RULE_EVENODD, size, aa_mode);
-            let fg = if self.params.fill_mode == ShapeFillMode::Fill {
-                self.outline_color
-            } else {
-                self.fill_color
-            };
-            let bg = if self.params.fill_mode == ShapeFillMode::Fill {
-                self.fill_color
-            } else {
-                self.outline_color
-            };
+            let fg = self.outline_color;
+            let bg = self.fill_color;
             paints.push(Paint {
                 coverage: fill,
                 color: Box::new(move |pt| self.params.pattern.sample(pt.0, pt.1, fg, bg)),
@@ -907,6 +1376,7 @@ impl ShapeSession {
                 self.params.thickness,
                 scale,
                 DASH_SOLID,
+                join,
                 LCAP_ROUND,
                 LCAP_ROUND,
             );
@@ -945,7 +1415,7 @@ mod tests {
             if kind == ShapeKind::Freeform {
                 continue;
             }
-            let session = ShapeSession::new(
+            let mut session = ShapeSession::new(
                 vec2(4.0, 4.0),
                 vec2(44.0, 44.0),
                 Pixel([220, 40, 30, 255]),
@@ -959,6 +1429,12 @@ mod tests {
                     blend: StrokeBlend::Normal,
                 },
             );
+            // Axis-aligned integer mitered rectangles have crisp pixel-aligned
+            // edges by design; nudge slightly off-integer so every shape tests
+            // partial-alpha antialiasing on its boundary.
+            if kind == ShapeKind::Rectangle {
+                session.bounds = (vec2(4.25, 4.25), vec2(43.75, 43.75));
+            }
             for mode in AaMode::ALL {
                 let rendered = session.render_preview(&base, size, None, mode);
                 assert!(
@@ -971,6 +1447,262 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn shape_both_mode_eliminates_fill_bleed_and_preserves_opaque_interior() {
+        let size = (64, 64);
+        let base = vec![Pixel::default(); (size.0 * size.1) as usize];
+        let outline = Pixel([255, 0, 0, 255]);
+        let fill = Pixel([0, 0, 255, 255]);
+
+        // 1. Ellipse with thickness 2 (> sqrt(2) pixel diagonal): no partial-alpha
+        // outer pixel can touch the inner blue fill, so B == 0 on every partial pixel.
+        let thick_ellipse = ShapeSession::new(
+            vec2(8.0, 8.0),
+            vec2(56.0, 56.0),
+            outline,
+            fill,
+            ShapeParams {
+                kind: ShapeKind::Ellipse,
+                fill_mode: ShapeFillMode::Both,
+                thickness: 2,
+                corner_radius: 0.0,
+                pattern: FillPattern::Solid,
+                blend: StrokeBlend::Normal,
+            },
+        );
+        for mode in AaMode::ALL {
+            let rendered = thick_ellipse.render_preview(&base, size, None, mode);
+            let mut checked_outer = 0_usize;
+            for px in &rendered {
+                if (1..255).contains(&px.0[3]) {
+                    checked_outer += 1;
+                    assert_eq!(
+                        px.0[2], 0,
+                        "fill bled outside opaque 2px outline in {mode:?}: {px:?}"
+                    );
+                }
+            }
+            assert!(
+                checked_outer > 20,
+                "expected outer antialiased boundary pixels in {mode:?}"
+            );
+        }
+
+        // 2. Ellipse with thickness 1: pixels completely inside the union
+        // (radius <= 24.5 from center (32, 32)) must stay fully opaque (alpha == 255)
+        // with zero alpha holes, while outer pixels beyond the inner stroke edge
+        // (closest corner dist >= 23.5) must never bleed blue fill.
+        let thin_ellipse = ShapeSession::new(
+            vec2(8.0, 8.0),
+            vec2(56.0, 56.0),
+            outline,
+            fill,
+            ShapeParams {
+                kind: ShapeKind::Ellipse,
+                fill_mode: ShapeFillMode::Both,
+                thickness: 1,
+                corner_radius: 0.0,
+                pattern: FillPattern::Solid,
+                blend: StrokeBlend::Normal,
+            },
+        );
+        for mode in AaMode::ALL {
+            let rendered = thin_ellipse.render_preview(&base, size, None, mode);
+            assert_eq!(rendered[(32 * size.0 + 32) as usize], fill);
+            // Explicitly pin representative ambiguous pixels completely inside
+            // the 24.5px outer stroke radius (e.g. (28, 8) has farthest corner
+            // at radius sqrt(4^2 + 24^2) = 24.33 < 24.5).
+            for (x, y) in [(28_u32, 8_u32), (8, 28), (35, 8), (55, 28)] {
+                let px = rendered[(y * size.0 + x) as usize];
+                assert_eq!(
+                    px.0[3], 255,
+                    "alpha hole at ({x}, {y}) on 1px ellipse in {mode:?}: {px:?}"
+                );
+            }
+            for y in 0..size.1 {
+                for x in 0..size.0 {
+                    let px = rendered[(y * size.0 + x) as usize];
+                    let dx0 = (32.0_f32 - x as f32).abs();
+                    let dx1 = (32.0_f32 - (x + 1) as f32).abs();
+                    let dy0 = (32.0_f32 - y as f32).abs();
+                    let dy1 = (32.0_f32 - (y + 1) as f32).abs();
+                    // Farthest corner of pixel [x, x+1] x [y, y+1] from center (32, 32).
+                    let max_dx = dx0.max(dx1);
+                    let max_dy = dy0.max(dy1);
+                    if max_dx * max_dx + max_dy * max_dy <= 24.4 * 24.4 {
+                        assert_eq!(
+                            px.0[3], 255,
+                            "alpha hole at interior pixel ({x}, {y}) on 1px ellipse in {mode:?}: {px:?}"
+                        );
+                    }
+                    // Closest corner of pixel [x, x+1] x [y, y+1] to center (32, 32).
+                    let min_dx = if (x..=x + 1).contains(&32) {
+                        0.0
+                    } else {
+                        dx0.min(dx1)
+                    };
+                    let min_dy = if (y..=y + 1).contains(&32) {
+                        0.0
+                    } else {
+                        dy0.min(dy1)
+                    };
+                    if min_dx * min_dx + min_dy * min_dy >= 23.55 * 23.55 {
+                        assert_eq!(
+                            px.0[2], 0,
+                            "fill bled into strictly outer pixel ({x}, {y}) in {mode:?}: {px:?}"
+                        );
+                    }
+                }
+            }
+        }
+
+        // 3. Fractional-coordinate 1px rectangle at x = 10.25: stroke covers
+        // [9.75, 10.75] and fill covers [10.25, 30.25], so pixel x = 10 is
+        // 100% covered (75% red stroke + 25% blue fill, alpha == 255).
+        let frac_rect = ShapeSession::new(
+            vec2(10.25, 10.25),
+            vec2(30.25, 30.25),
+            outline,
+            fill,
+            ShapeParams {
+                kind: ShapeKind::Rectangle,
+                fill_mode: ShapeFillMode::Both,
+                thickness: 1,
+                corner_radius: 0.0,
+                pattern: FillPattern::Solid,
+                blend: StrokeBlend::Normal,
+            },
+        );
+        for mode in AaMode::ALL {
+            let rendered = frac_rect.render_preview(&base, size, None, mode);
+            let edge_px = rendered[(20 * size.0 + 10) as usize];
+            assert_eq!(
+                edge_px.0[3], 255,
+                "fractional 1px rect edge pixel (10, 20) had alpha hole in {mode:?}: {edge_px:?}"
+            );
+            assert!(
+                (186..=196).contains(&edge_px.0[0]) && (59..=69).contains(&edge_px.0[2]),
+                "expected ~75% red / ~25% blue at (10, 20) in {mode:?}, got {edge_px:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn shape_both_overwrite_is_uniform_across_inner_and_outer_stroke_halves() {
+        let size = (40, 40);
+        let fill = Pixel([0, 0, 255, 255]);
+        let base = vec![Pixel([0, 255, 0, 255]); (size.0 * size.1) as usize];
+
+        for outline in [Pixel([255, 0, 0, 128]), Pixel([0, 0, 0, 0])] {
+            let session = ShapeSession::new(
+                vec2(10.0, 10.0),
+                vec2(30.0, 30.0),
+                outline,
+                fill,
+                ShapeParams {
+                    kind: ShapeKind::Rectangle,
+                    fill_mode: ShapeFillMode::Both,
+                    thickness: 4,
+                    corner_radius: 0.0,
+                    pattern: FillPattern::Solid,
+                    blend: StrokeBlend::Overwrite,
+                },
+            );
+            for mode in AaMode::ALL {
+                let rendered = session.render_preview(&base, size, None, mode);
+                // Top edge stroke covers y in [8, 12): outer half (y=8,9) is stroke-only,
+                // inner half (y=10,11) overlaps fill. In Overwrite mode both halves must
+                // equal `outline` identically.
+                let outer_half = rendered[(8 * size.0 + 20) as usize];
+                let inner_half = rendered[(10 * size.0 + 20) as usize];
+                assert_eq!(
+                    outer_half, outline,
+                    "outer stroke half mismatch in {mode:?} for outline {outline:?}"
+                );
+                assert_eq!(
+                    inner_half, outline,
+                    "inner stroke half leaked fill in Overwrite mode ({mode:?}) for outline {outline:?}"
+                );
+                assert_eq!(rendered[(20 * size.0 + 20) as usize], fill);
+            }
+        }
+    }
+
+    #[test]
+    fn freeform_centripetal_catmull_rom_avoids_closing_chord_overshoot() {
+        // Semicircle sampled densely along the arc (small chords) closed back
+        // by a single long chord along y = 60, plus a duplicate consecutive point.
+        let mut pts = Vec::new();
+        for i in 0..=16 {
+            let angle = std::f32::consts::PI * (i as f32 / 16.0);
+            let p = vec2(80.0 - 60.0 * angle.cos(), 60.0 - 40.0 * angle.sin());
+            pts.push(p);
+            if i == 8 {
+                pts.push(p); // duplicate point must not divide by zero
+            }
+        }
+        let mut session = ShapeSession::new(
+            vec2(20.0, 20.0),
+            vec2(140.0, 60.0),
+            Pixel([255, 0, 0, 255]),
+            Pixel([0, 0, 255, 255]),
+            ShapeParams {
+                kind: ShapeKind::Freeform,
+                fill_mode: ShapeFillMode::Both,
+                thickness: 2,
+                corner_radius: 0.0,
+                pattern: FillPattern::Solid,
+                blend: StrokeBlend::Normal,
+            },
+        );
+        session.freeform_pts = pts;
+        let size = (160, 120);
+        let base = vec![Pixel::default(); (size.0 * size.1) as usize];
+        let rendered = session.render_preview(&base, size, None, AaMode::Analytical);
+        // With uniform Catmull-Rom, the long closing chord creates huge overshoot
+        // loops extending far below y = 65; centripetal Catmull-Rom stays tightly
+        // bounded near the closing chord y = 60 (plus 1px stroke half-width + AA).
+        let max_y = rendered
+            .iter()
+            .enumerate()
+            .filter(|(_, px)| px.0[3] > 0)
+            .map(|(idx, _)| idx as u32 / size.0)
+            .max()
+            .expect("freeform must render pixels");
+        assert!(
+            max_y <= 68,
+            "centripetal Catmull-Rom overshot closing chord: max painted y = {max_y}"
+        );
+    }
+
+    #[test]
+    fn mitered_integer_rectangle_has_crisp_square_corners() {
+        let size = (32, 32);
+        let base = vec![Pixel::default(); (size.0 * size.1) as usize];
+        let outline = Pixel([255, 0, 0, 255]);
+        let fill = Pixel([0, 255, 0, 255]);
+        let session = ShapeSession::new(
+            vec2(6.0, 6.0),
+            vec2(26.0, 26.0),
+            outline,
+            fill,
+            ShapeParams {
+                kind: ShapeKind::Rectangle,
+                fill_mode: ShapeFillMode::Both,
+                thickness: 4,
+                corner_radius: 0.0,
+                pattern: FillPattern::Solid,
+                blend: StrokeBlend::Normal,
+            },
+        );
+        let rendered = session.render_preview(&base, size, None, AaMode::Analytical);
+        // Outer corners at (4, 4) and (27, 27) are solid opaque outline (square miter).
+        assert_eq!(rendered[(4 * size.0 + 4) as usize], outline);
+        assert_eq!(rendered[(27 * size.0 + 27) as usize], outline);
+        // Immediately outside the mitered corner is completely transparent.
+        assert_eq!(rendered[(3 * size.0 + 3) as usize].0[3], 0);
     }
 
     #[test]
@@ -1055,5 +1787,55 @@ mod tests {
                 "thickness {thickness} spans differ: Analytical=({a0}, {a1}) Ssaa=({s0}, {s1})"
             );
         }
+    }
+
+    #[test]
+    fn zero_dimension_render_preview_returns_empty_without_panicking() {
+        let line = LineCurveSession::new(
+            vec2(0.0, 0.0),
+            vec2(4.0, 4.0),
+            Pixel([255, 0, 0, 255]),
+            LineCurveParams::default(),
+        );
+        assert!(
+            line.render_preview(&[], (0, 0), None, AaMode::Analytical)
+                .is_empty()
+        );
+
+        let shape = ShapeSession::new(
+            vec2(0.0, 0.0),
+            vec2(4.0, 4.0),
+            Pixel([255, 0, 0, 255]),
+            Pixel([0, 0, 255, 255]),
+            ShapeParams::default(),
+        );
+        assert!(
+            shape
+                .render_preview(&[], (0, 0), None, AaMode::Analytical)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn coverage_mask_handles_off_canvas_and_overflow_bounds_without_panicking() {
+        let mut off_canvas = GfxPath::default();
+        off_canvas.move_f(500.0, 500.0);
+        off_canvas.line_f(520.0, 500.0);
+        off_canvas.line_f(520.0, 520.0);
+        off_canvas.close();
+        assert!(
+            rasterize_path_analytical(&mut off_canvas, RULE_NONZERO, (16, 16))
+                .bounds()
+                .is_none()
+        );
+        assert!(
+            rasterize_path_ssaa(&mut off_canvas, RULE_NONZERO, (16, 16))
+                .bounds()
+                .is_none()
+        );
+
+        let overflow = CoverageMask::<u8>::allocated(0..u32::MAX, 0..u32::MAX);
+        assert!(overflow.bounds().is_none());
+        assert!(overflow.downsample(2, |v| v).bounds().is_none());
     }
 }

@@ -400,6 +400,125 @@ impl LinearSource {
         acc
     }
 
+    /// Evaluates the entire `(kx_min..=kx_max) x (ky_min..=ky_max)` cell grid
+    /// for `ScaleDown::BicubicHq` as two 1D separable passes (horizontal then
+    /// vertical), folding clamped border taps so each cell evaluates `O(cs)`
+    /// taps instead of `O(cs^2)`.
+    #[allow(clippy::too_many_arguments)]
+    fn eval_bicubic_hq_grid(
+        &self,
+        kx_min: i32,
+        kx_max: i32,
+        ky_min: i32,
+        ky_max: i32,
+        cx_center: f64,
+        cy_center: f64,
+        cs: f64,
+    ) -> Vec<[f64; 4]> {
+        let cell_w = (kx_max - kx_min + 1) as usize;
+        let cell_h = (ky_max - ky_min + 1) as usize;
+
+        // Build compact clamped 1D weight lists per cell column:
+        // `(col_lo, weights_over_clamped_cols, weight_sum, center_x)`.
+        let mut x_kernels: Vec<(usize, Vec<f64>, f64, f64)> = Vec::with_capacity(cell_w);
+        let max_cx = self.w as i32 - 1;
+        for kx in kx_min..=kx_max {
+            let xs = cx_center + (f64::from(kx) - cx_center) * cs;
+            let cx = xs + 0.5 * cs;
+            let ix0 = math::floor(cx - 2.0 * cs) as i32;
+            let ix1 = math::ceil(cx + 2.0 * cs) as i32;
+            let c_lo = (ix0 - self.x0).clamp(0, max_cx) as usize;
+            let c_hi = (ix1 - self.x0).clamp(0, max_cx) as usize;
+            let mut weights = vec![0.0_f64; c_hi - c_lo + 1];
+            let mut w_sum = 0.0_f64;
+            for sx in ix0..=ix1 {
+                let wx = catmull_rom((f64::from(sx) + 0.5 - cx) / cs);
+                if wx != 0.0 {
+                    let c = (sx - self.x0).clamp(0, max_cx) as usize;
+                    weights[c - c_lo] += wx;
+                    w_sum += wx;
+                }
+            }
+            x_kernels.push((c_lo, weights, w_sum, cx));
+        }
+
+        // Horizontal pass: for each source row `r` in `0..self.h`, compute the
+        // weighted horizontal sum for every cell column `col_idx`.
+        let mut horiz = vec![[0.0_f64; 4]; self.h * cell_w];
+        for r in 0..self.h {
+            let src_row = &self.pixels[r * self.w..(r + 1) * self.w];
+            let h_row = &mut horiz[r * cell_w..(r + 1) * cell_w];
+            for (col_idx, (c_lo, weights, _, _)) in x_kernels.iter().enumerate() {
+                let mut acc = [0.0_f64; 4];
+                for (offset, &wx) in weights.iter().enumerate() {
+                    if wx == 0.0 {
+                        continue;
+                    }
+                    let p = src_row[c_lo + offset];
+                    acc[0] += p[0] * wx;
+                    acc[1] += p[1] * wx;
+                    acc[2] += p[2] * wx;
+                    acc[3] += p[3] * wx;
+                }
+                h_row[col_idx] = acc;
+            }
+        }
+
+        // Vertical pass: combine horizontal sums per cell row `ky`.
+        let mut cells = vec![[0.0_f64; 4]; cell_w * cell_h];
+        let max_cy = self.h as i32 - 1;
+        let mut y_weights = Vec::new();
+        for (row_idx, ky) in (ky_min..=ky_max).enumerate() {
+            let ys = cy_center + (f64::from(ky) - cy_center) * cs;
+            let cy = ys + 0.5 * cs;
+            let iy0 = math::floor(cy - 2.0 * cs) as i32;
+            let iy1 = math::ceil(cy + 2.0 * cs) as i32;
+            let r_lo = (iy0 - self.y0).clamp(0, max_cy) as usize;
+            let r_hi = (iy1 - self.y0).clamp(0, max_cy) as usize;
+            y_weights.clear();
+            y_weights.resize(r_hi - r_lo + 1, 0.0_f64);
+            let mut wy_sum = 0.0_f64;
+            for sy in iy0..=iy1 {
+                let wy = catmull_rom((f64::from(sy) + 0.5 - cy) / cs);
+                if wy != 0.0 {
+                    let r = (sy - self.y0).clamp(0, max_cy) as usize;
+                    y_weights[r - r_lo] += wy;
+                    wy_sum += wy;
+                }
+            }
+
+            let dst_row = &mut cells[row_idx * cell_w..(row_idx + 1) * cell_w];
+            for (offset, &wy) in y_weights.iter().enumerate() {
+                if wy == 0.0 {
+                    continue;
+                }
+                let h_row = &horiz[(r_lo + offset) * cell_w..(r_lo + offset + 1) * cell_w];
+                for (d, s) in dst_row.iter_mut().zip(h_row.iter()) {
+                    d[0] += s[0] * wy;
+                    d[1] += s[1] * wy;
+                    d[2] += s[2] * wy;
+                    d[3] += s[3] * wy;
+                }
+            }
+
+            let fallback_y = math::floor(cy) as i32;
+            for (col_idx, (_, _, wx_sum, cx)) in x_kernels.iter().enumerate() {
+                let w_sum = *wx_sum * wy_sum;
+                if w_sum != 0.0 {
+                    let inv = 1.0 / w_sum;
+                    dst_row[col_idx][0] *= inv;
+                    dst_row[col_idx][1] *= inv;
+                    dst_row[col_idx][2] *= inv;
+                    dst_row[col_idx][3] *= inv;
+                } else {
+                    dst_row[col_idx] = self.get_clamped(math::floor(*cx) as i32, fallback_y);
+                }
+            }
+        }
+
+        cells
+    }
+
     fn eval_cell(&self, xs: f64, ys: f64, cs: f64, down: ScaleDown) -> [f64; 4] {
         match down {
             ScaleDown::MultisampleBilinear => {
@@ -558,14 +677,20 @@ impl EffectPlugin for Pixelate {
 
         let cell_w = (kx_max - kx_min + 1) as usize;
         let cell_h = (ky_max - ky_min + 1) as usize;
-        let mut cells = Vec::with_capacity(cell_w * cell_h);
-        for ky in ky_min..=ky_max {
-            let ys = cy_center + (f64::from(ky) - cy_center) * cs;
-            for kx in kx_min..=kx_max {
-                let xs = cx_center + (f64::from(kx) - cx_center) * cs;
-                cells.push(linear_src.eval_cell(xs, ys, cs, down));
+        let cells = if down == ScaleDown::BicubicHq {
+            linear_src
+                .eval_bicubic_hq_grid(kx_min, kx_max, ky_min, ky_max, cx_center, cy_center, cs)
+        } else {
+            let mut cells = Vec::with_capacity(cell_w * cell_h);
+            for ky in ky_min..=ky_max {
+                let ys = cy_center + (f64::from(ky) - cy_center) * cs;
+                for kx in kx_min..=kx_max {
+                    let xs = cx_center + (f64::from(kx) - cx_center) * cs;
+                    cells.push(linear_src.eval_cell(xs, ys, cs, down));
+                }
             }
-        }
+            cells
+        };
 
         let cell_at = |kx: i32, ky: i32| -> [f64; 4] {
             let ix = (kx - kx_min) as usize;
@@ -641,13 +766,13 @@ impl EffectPlugin for Pixelate {
                     }
                 };
 
-                let a = acc[3].clamp(0.0, 1.0);
-                let out_a = math::round(a * 255.0) as u8;
-                let rgb = if a > 1e-12 {
+                let raw_a = acc[3];
+                let out_a = math::round(raw_a.clamp(0.0, 1.0) * 255.0) as u8;
+                let rgb = if raw_a > 1e-12 {
                     [
-                        linear_to_srgb_u8((acc[0] / a).clamp(0.0, 1.0)),
-                        linear_to_srgb_u8((acc[1] / a).clamp(0.0, 1.0)),
-                        linear_to_srgb_u8((acc[2] / a).clamp(0.0, 1.0)),
+                        linear_to_srgb_u8((acc[0] / raw_a).clamp(0.0, 1.0)),
+                        linear_to_srgb_u8((acc[1] / raw_a).clamp(0.0, 1.0)),
+                        linear_to_srgb_u8((acc[2] / raw_a).clamp(0.0, 1.0)),
                     ]
                 } else {
                     [0, 0, 0]
@@ -700,6 +825,128 @@ mod tests {
         for byte in 0..=255_u8 {
             let round_tripped = linear_to_srgb_u8(lut[usize::from(byte)]);
             assert_eq!(round_tripped, byte, "sRGB round trip failed at {byte}");
+        }
+    }
+
+    #[test]
+    fn separable_bicubic_hq_matches_2d_reference() {
+        let lut = srgb_to_linear_table();
+        let w = 24_usize;
+        let h = 20_usize;
+        let mut pixels = Vec::with_capacity(w * h);
+        for y in 0..h {
+            for x in 0..w {
+                let r = ((x * 23 + y * 11) % 256) as u8;
+                let g = ((x * 7 + y * 31) % 256) as u8;
+                let b = ((x * 17 + y * 19) % 256) as u8;
+                let a = if (x + y) % 4 == 0 { 0 } else { 255 };
+                let af = f64::from(a) / 255.0;
+                pixels.push([
+                    lut[usize::from(r)] * af,
+                    lut[usize::from(g)] * af,
+                    lut[usize::from(b)] * af,
+                    af,
+                ]);
+            }
+        }
+        let src = LinearSource {
+            x0: 0,
+            y0: 0,
+            w,
+            h,
+            pixels,
+            doc_w: w as u32,
+            doc_h: h as u32,
+        };
+        for &(cs, ax, ay) in &[(4.0_f64, 0.0_f64, 0.0_f64), (7.0, -0.35, 0.25)] {
+            let cx_center = f64::from(src.doc_w) * (ax + 1.0) * 0.5;
+            let cy_center = f64::from(src.doc_h) * (ay + 1.0) * 0.5;
+            let (kx_min, kx_max) = cell_range(0, src.doc_w, cx_center, cs, ScaleUp::Bicubic);
+            let (ky_min, ky_max) = cell_range(0, src.doc_h, cy_center, cs, ScaleUp::Bicubic);
+            let fast =
+                src.eval_bicubic_hq_grid(kx_min, kx_max, ky_min, ky_max, cx_center, cy_center, cs);
+            let cell_w = (kx_max - kx_min + 1) as usize;
+            for (row_idx, ky) in (ky_min..=ky_max).enumerate() {
+                let ys = cy_center + (f64::from(ky) - cy_center) * cs;
+                for (col_idx, kx) in (kx_min..=kx_max).enumerate() {
+                    let xs = cx_center + (f64::from(kx) - cx_center) * cs;
+                    let expected = src.eval_cell(xs, ys, cs, ScaleDown::BicubicHq);
+                    let got = fast[row_idx * cell_w + col_idx];
+                    for c in 0..4 {
+                        assert!(
+                            (got[c] - expected[c]).abs() <= 1e-12,
+                            "mismatch at cell ({kx},{ky}) ch {c}: got={} expected={}",
+                            got[c],
+                            expected[c]
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bicubic_alpha_overshoot_does_not_brighten_unpremultiplied_rgb() {
+        // Uniform mid-gray opaque block next to transparent pixels: bicubic
+        // upscale rings alpha above 1.0, and unpremultiplying by raw_a must
+        // preserve the exact gray value instead of brightening it.
+        let plugin = Pixelate;
+        let doc_w = 16_u32;
+        let doc_h = 8_u32;
+        let mut pixels = vec![0_u8; (doc_w * doc_h * 4) as usize];
+        for y in 0..doc_h {
+            for x in 0..doc_w {
+                let i = ((y * doc_w + x) * 4) as usize;
+                if (4..12).contains(&x) {
+                    pixels[i] = 128;
+                    pixels[i + 1] = 128;
+                    pixels[i + 2] = 128;
+                    pixels[i + 3] = 255;
+                }
+            }
+        }
+        let region = openpdnr_plugin_sdk::wit::TileRegion {
+            out_x: 0,
+            out_y: 0,
+            out_w: doc_w,
+            out_h: doc_h,
+            halo: 0,
+        };
+        let sources = [openpdnr_plugin_sdk::wit::SourceBlock {
+            rect: openpdnr_plugin_sdk::wit::SourceRect {
+                x: 0,
+                y: 0,
+                w: doc_w,
+                h: doc_h,
+            },
+            pixels: pixels.clone(),
+        }];
+        let view = TileView::from_wit_with_sources(region, &pixels, &sources).expect("tile view");
+        let ctx = OperationContext {
+            doc_width: doc_w,
+            doc_height: doc_h,
+            primary: [0, 0, 0, 255],
+            secondary: [255, 255, 255, 255],
+            sel_bounds: None,
+            seed: 0,
+            dpi_x: 96.0,
+            dpi_y: 96.0,
+        };
+        let mut params = Params::new();
+        params.set("cell_size", openpdnr_plugin_sdk::Value::Int32(4));
+        params.set("scale_down", openpdnr_plugin_sdk::Value::Choice(5)); // Nearest
+        params.set("scale_up", openpdnr_plugin_sdk::Value::Choice(0)); // Bicubic
+        let mut dst = TileMut::new(0, 0, doc_w, doc_h);
+        plugin
+            .render_tile(&ctx, &params, None, &view, &mut dst)
+            .expect("render");
+        let out = dst.into_bytes();
+        for chunk in out.as_chunks::<4>().0 {
+            if chunk[3] > 0 {
+                assert_eq!(chunk[0], 128, "unexpected overshoot brightening: {chunk:?}");
+                assert_eq!(chunk[1], 128, "unexpected overshoot brightening: {chunk:?}");
+                assert_eq!(chunk[2], 128, "unexpected overshoot brightening: {chunk:?}");
+            }
         }
     }
 

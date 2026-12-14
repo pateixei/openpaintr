@@ -96,12 +96,14 @@ pub(crate) fn saved_exif(document: &Document, limit: usize) -> io::Result<Vec<u8
     if !thumbnail_is_old(document) {
         return Ok(block);
     }
+    // Composite the document once before downscaling through candidate sizes.
+    let composite = document.composite()?;
     // As large as the old one.
     let mut side = jpeg::dimensions(&block[at..at + length])
         .map_or(160, |(width, height)| width.max(height))
         .clamp(16, 512);
     loop {
-        let scaled = Scaled::new(document, side)?;
+        let scaled = Scaled::new(&composite, (width, height), side)?;
         for quality in [85, 70, 55, 40] {
             let image = scaled.jpeg(quality)?;
             if (image.len() <= length || image.len() <= limit)
@@ -151,8 +153,7 @@ struct Scaled {
 
 impl Scaled {
     /// Averages the pixels each point of the copy covers.
-    fn new(document: &Document, side: u32) -> io::Result<Self> {
-        let (width, height) = document.dimensions();
+    fn new(source: &[Pixel], (width, height): (u32, u32), side: u32) -> io::Result<Self> {
         let long = width.max(height);
         let side = side.min(long);
         let scale = |value: u32| {
@@ -160,7 +161,6 @@ impl Scaled {
                 as u32
         };
         let size = (scale(width), scale(height));
-        let source = document.composite()?;
         let white = Pixel([255, 255, 255, 255]);
         let mut pixels = try_vec_with_capacity(size.0 as usize * size.1 as usize)?;
         let range = |index: u32, from: u32, to: u32| {

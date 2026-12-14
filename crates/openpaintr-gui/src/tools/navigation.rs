@@ -2,7 +2,7 @@
 
 use crate::Tool;
 use crate::canvas::overlays::paint_dashed_line;
-use crate::mouse_shortcuts::{MouseAction, Scope, Trigger};
+use crate::mouse_shortcuts::{MouseAction, MouseBindings, Scope, Trigger};
 use crate::session::rectangle_outline;
 use crate::tools::{CanvasPointerEvent, ToolContext, ToolController, ToolOutcome};
 use crate::view::{ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR};
@@ -36,8 +36,25 @@ impl ToolController for Zoom {
         false
     }
 
-    fn cursor(&self, event: &CanvasPointerEvent) -> Option<egui::CursorIcon> {
-        event.response.hovered().then_some(egui::CursorIcon::ZoomIn)
+    fn cursor(
+        &self,
+        event: &CanvasPointerEvent,
+        mouse: &MouseBindings,
+    ) -> Option<egui::CursorIcon> {
+        if !event.response.hovered() {
+            return None;
+        }
+        let zoom_out = mouse.at(
+            event.ui.ctx(),
+            Scope::Zoom,
+            Trigger::Button(egui::PointerButton::Primary),
+            event.modifiers,
+        ) == Some(MouseAction::ZoomOut);
+        Some(if zoom_out {
+            egui::CursorIcon::ZoomOut
+        } else {
+            egui::CursorIcon::ZoomIn
+        })
     }
 
     fn on_pointer(&mut self, event: &CanvasPointerEvent, cx: &mut ToolContext) -> ToolOutcome {

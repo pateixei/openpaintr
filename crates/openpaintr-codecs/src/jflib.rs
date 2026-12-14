@@ -3,11 +3,12 @@
 
 use std::io::{self, Write};
 
-use gfx::{FMT_ARGB, FMT_XRGB, Surface};
+use gfx::{FMT_ARGB, FMT_PARGB, FMT_XRGB, Surface};
 use img_core::{
-    ERR_CANCEL, ERR_LIMIT, ERR_NOMEM, ERR_UNSUPPORTED, IMF_ANIMATED, IMF_FLOAT, IMF_ORIENT_APPLIED,
-    IMGD_EXIF, IMGD_ICC, IMGD_PROBE, IMGD_STRAIGHT, IMGD_XMP, IMR_INCH, IOF_EMBED_EXIF,
-    IOF_EMBED_ICC, IOF_EMBED_XMP, ImgDec, ImgMeta, ImgOpt,
+    ERR_CANCEL, ERR_DIMS, ERR_LIMIT, ERR_NOMEM, ERR_UNSUPPORTED, IMF_ANIMATED, IMF_FLOAT,
+    IMF_ORIENT_APPLIED, IMG_MAXDIM, IMGD_EXIF, IMGD_ICC, IMGD_PROBE, IMGD_STRAIGHT, IMGD_XMP,
+    IMM_PAL, IMM_RGB, IMM_YCC, IMR_INCH, IOF_EMBED_EXIF, IOF_EMBED_ICC, IOF_EMBED_XMP, ImgDec,
+    ImgMeta, ImgOpt,
 };
 use openpaintr_core::{
     DEFAULT_DPI, Document, MAX_METADATA_BLOCK, MAX_PIXELS, Metadata, Pixel, check_image_dimensions,
@@ -16,7 +17,10 @@ use openpaintr_core::{
 
 use crate::messages::{invalid_image, unsupported_variant};
 use crate::meta;
-use crate::{Choice, Decoded, Job, Loss, OptionKind, OptionSpec, Options, Source, invalid_option};
+use crate::{
+    Choice, Decoded, Job, Loss, MetadataKinds, OptionKind, OptionSpec, Options, Source,
+    invalid_option,
+};
 
 /// Whether a file keeps transparency, in 32 bits, or not, in 24.
 pub(crate) const DEPTH: OptionSpec = OptionSpec {
@@ -89,18 +93,27 @@ pub(crate) type Decoder = fn(&[u8], &mut Surface, &ImgDec, &mut ImgMeta) -> i32;
 /// A writer of JFLib.
 pub(crate) type Encoder = fn(&Surface, &ImgOpt, &mut Vec<u8>) -> i32;
 
-fn failure(code: i32, job: &Job) -> io::Error {
+fn failure(code: i32, job: &Job, dims_too_large: bool) -> io::Error {
     // A cancelled codec reports one of several codes.
     if let Err(error) = job.cancel.check() {
         return error;
     }
     match code {
         ERR_LIMIT => openpaintr_core::image_too_large(),
+        ERR_DIMS if dims_too_large => openpaintr_core::image_too_large(),
         ERR_NOMEM => out_of_memory(),
         ERR_UNSUPPORTED => unsupported_variant(),
         ERR_CANCEL => io::Error::from(io::ErrorKind::Interrupted),
         _ => invalid_image(),
     }
+}
+
+fn header_dims_too_large(meta: &ImgMeta, maxpx: u64, limits: &crate::ReadLimits) -> bool {
+    meta.w > IMG_MAXDIM
+        || meta.h > IMG_MAXDIM
+        || meta.w > limits.max_side
+        || meta.h > limits.max_side
+        || (meta.w > 0 && meta.h > 0 && u64::from(meta.w) * u64::from(meta.h) > maxpx)
 }
 
 /// Reads a file as a document of one layer, with its orientation applied.
@@ -125,32 +138,61 @@ pub(crate) fn decode_bytes(
     decode_flags(bytes, job, decoder, several, 0).map(|(decoded, _)| decoded)
 }
 
-/// Reads a file with its ICC profile, EXIF block, and XMP packet, which JFLib
-/// finds in the format's own places.
+/// Reads a file with the metadata kinds supported by the format (`color_profile`,
+/// `exif`, `xmp`), enforcing color-model compatibility and metadata byte budgets.
 pub(crate) fn decode_with_metadata(
     input: &mut dyn Source,
     job: &Job,
     decoder: Decoder,
     several: Loss,
+    kinds: MetadataKinds,
 ) -> io::Result<Decoded> {
     job.cancel.check()?;
     let bytes = job.limits.read_file(input)?;
-    let (mut decoded, meta) = decode_flags(
-        &bytes,
-        job,
-        decoder,
-        several,
-        IMGD_ICC | IMGD_EXIF | IMGD_XMP,
-    )?;
-    let metadata = Metadata {
-        color_profile: meta.icc,
-        exif: meta.exif,
-        xmp: meta.xmp,
-        ..Metadata::default()
-    };
+    let mut extra = 0;
+    if kinds.color_profile {
+        extra |= IMGD_ICC;
+    }
+    if kinds.exif {
+        extra |= IMGD_EXIF;
+    }
+    if kinds.xmp {
+        extra |= IMGD_XMP;
+    }
+    let (mut decoded, meta) = decode_flags(&bytes, job, decoder, several, extra)?;
+    let mut budget = meta::Budget::new();
+    let mut metadata = Metadata::default();
+    let mut discarded = false;
+    if !meta.icc.is_empty() {
+        let rgb_profile = matches!(meta.model, 0 | IMM_RGB | IMM_YCC | IMM_PAL);
+        if rgb_profile && budget.take(meta.icc.len()) {
+            metadata.color_profile = meta.icc;
+        } else {
+            decoded.losses.push(Loss::ProfileDiscarded);
+        }
+    }
+    if !meta.exif.is_empty() {
+        if budget.take(meta.exif.len()) {
+            metadata.exif = meta.exif;
+        } else {
+            discarded = true;
+        }
+    }
+    if !meta.xmp.is_empty() {
+        if budget.take(meta.xmp.len()) {
+            metadata.xmp = meta.xmp;
+        } else {
+            discarded = true;
+        }
+    }
+    if discarded {
+        decoded.losses.push(Loss::MetadataDiscarded);
+    }
     if metadata != Metadata::default() {
         let Decoded { document, losses } = &mut decoded;
         meta::attach(document, metadata, losses);
+    } else {
+        decoded.document.mark_source_picture();
     }
     Ok(decoded)
 }
@@ -178,7 +220,11 @@ fn decode_flags(
     let (mut surface, mut header) = (Surface::default(), ImgMeta::default());
     let code = decoder(bytes, &mut surface, &options(IMGD_PROBE), &mut header);
     if code != 0 {
-        return Err(failure(code, job));
+        return Err(failure(
+            code,
+            job,
+            header_dims_too_large(&header, maxpx, &job.limits),
+        ));
     }
     check_image_dimensions(header.w, header.h, 1)?;
     job.limits.check_image(header.w, header.h, 1)?;
@@ -189,20 +235,27 @@ fn decode_flags(
     let (mut surface, mut meta) = (Surface::default(), ImgMeta::default());
     let code = decoder(bytes, &mut surface, &options(extra), &mut meta);
     if code != 0 {
-        return Err(failure(code, job));
+        return Err(failure(
+            code,
+            job,
+            header_dims_too_large(&meta, maxpx, &job.limits),
+        ));
     }
     job.cancel.check()?;
     let width = u32::try_from(surface.w).map_err(|_| invalid_image())?;
     let height = u32::try_from(surface.h).map_err(|_| invalid_image())?;
     check_image_dimensions(width, height, 1)?;
     job.limits.check_image(width, height, 1)?;
-    if surface.fmt != FMT_ARGB && surface.fmt != FMT_XRGB {
+    if !matches!(surface.fmt, FMT_ARGB | FMT_XRGB | FMT_PARGB) {
         return Err(unsupported_variant());
     }
     let row = width as usize * 4;
     let stride = usize::try_from(surface.stride).unwrap_or_default();
     if stride < row || surface.px.len() / stride < height as usize {
         return Err(invalid_image());
+    }
+    if surface.fmt == FMT_PARGB {
+        img_core::meta::unpremultiply(&mut surface);
     }
     let mut pixels = try_vec_with_capacity(width as usize * height as usize)?;
     let opaque = surface.fmt == FMT_XRGB;
@@ -304,11 +357,10 @@ pub(crate) fn encode(
     output: &mut dyn Write,
     job: &Job,
 ) -> io::Result<()> {
-    encode_embedding(document, background, options, encoder, output, job, false)
+    encode_embedding(document, background, options, encoder, output, job, None)
 }
 
-/// As [`encode`], also embedding the document's ICC profile, EXIF block, and
-/// XMP packet where the format keeps them.
+/// As [`encode`], also embedding the metadata kinds supported by the format.
 pub(crate) fn encode_with_metadata(
     document: &Document,
     background: Option<[u8; 3]>,
@@ -316,8 +368,17 @@ pub(crate) fn encode_with_metadata(
     encoder: Encoder,
     output: &mut dyn Write,
     job: &Job,
+    kinds: MetadataKinds,
 ) -> io::Result<()> {
-    encode_embedding(document, background, options, encoder, output, job, true)
+    encode_embedding(
+        document,
+        background,
+        options,
+        encoder,
+        output,
+        job,
+        Some(kinds),
+    )
 }
 
 fn encode_embedding(
@@ -327,7 +388,7 @@ fn encode_embedding(
     encoder: Encoder,
     output: &mut dyn Write,
     job: &Job,
-    embed: bool,
+    embed: Option<MetadataKinds>,
 ) -> io::Result<()> {
     job.cancel.check()?;
     let surface = composite(document, background)?;
@@ -347,11 +408,17 @@ fn encode_embedding(
         ..ImgMeta::default()
     };
     let mut flags = options.flags;
-    if embed {
+    if let Some(kinds) = embed {
         let metadata = document.metadata();
-        meta.icc.clone_from(&metadata.color_profile);
-        meta.exif = meta::saved_exif(document, MAX_METADATA_BLOCK)?;
-        meta.xmp = meta::saved_xmp(&metadata.xmp);
+        if kinds.color_profile {
+            meta.icc.clone_from(&metadata.color_profile);
+        }
+        if kinds.exif {
+            meta.exif = meta::saved_exif(document, MAX_METADATA_BLOCK)?;
+        }
+        if kinds.xmp {
+            meta.xmp = meta::saved_xmp(&metadata.xmp);
+        }
         for (block, flag) in [
             (&meta.icc, IOF_EMBED_ICC),
             (&meta.exif, IOF_EMBED_EXIF),
@@ -371,7 +438,9 @@ fn encode_embedding(
     let mut bytes = Vec::new();
     let code = encoder(&surface, &options, &mut bytes);
     if code != 0 {
-        return Err(failure(code, job));
+        // Every Document has width >= 1 and height >= 1, so ERR_DIMS on encode
+        // unambiguously means the dimensions exceed the format's limit.
+        return Err(failure(code, job, true));
     }
     job.cancel.check()?;
     output.write_all(&bytes)
@@ -400,5 +469,99 @@ mod tests {
         assert_eq!(turned(7)?, [5, 2, 4, 1, 3, 0]);
         assert_eq!(turned(8)?, [2, 5, 1, 4, 0, 3]);
         Ok(())
+    }
+
+    fn stub_rgb_surface(surface: &mut Surface) {
+        surface.w = 1;
+        surface.h = 1;
+        surface.stride = 4;
+        surface.fmt = FMT_ARGB;
+        surface.px = vec![10, 20, 30, 255];
+    }
+
+    #[test]
+    fn decode_with_metadata_filters_non_rgb_icc_and_enforces_independent_budgets() -> io::Result<()>
+    {
+        fn cmyk_decoder(
+            _: &[u8],
+            surface: &mut Surface,
+            options: &ImgDec,
+            meta: &mut ImgMeta,
+        ) -> i32 {
+            meta.w = 1;
+            meta.h = 1;
+            meta.model = img_core::IMM_CMYK;
+            if options.flags & IMGD_PROBE == 0 {
+                stub_rgb_surface(surface);
+                meta.icc = vec![0xAA; 16];
+                meta.xmp = b"<xmp/>".to_vec();
+            }
+            0
+        }
+
+        let cancel = openpaintr_core::CancelToken::default();
+        let all_meta = MetadataKinds {
+            color_profile: true,
+            exif: true,
+            xmp: true,
+            ..MetadataKinds::default()
+        };
+        let mut cursor = io::Cursor::new(b"stub".as_slice());
+        let decoded = decode_with_metadata(
+            &mut cursor,
+            &Job::new(&cancel),
+            cmyk_decoder,
+            Loss::Animation,
+            all_meta,
+        )?;
+        assert!(decoded.losses.contains(&Loss::ProfileDiscarded));
+        assert!(decoded.document.metadata().color_profile.is_empty());
+        assert_eq!(decoded.document.metadata().xmp, b"<xmp/>");
+
+        fn oversized_exif_decoder(
+            _: &[u8],
+            surface: &mut Surface,
+            options: &ImgDec,
+            meta: &mut ImgMeta,
+        ) -> i32 {
+            meta.w = 1;
+            meta.h = 1;
+            meta.model = IMM_RGB;
+            if options.flags & IMGD_PROBE == 0 {
+                stub_rgb_surface(surface);
+                meta.icc = vec![0xBB; 32];
+                meta.exif = vec![0xCC; 33 * 1024 * 1024];
+                meta.xmp = b"<xmp>ok</xmp>".to_vec();
+            }
+            0
+        }
+
+        let mut cursor = io::Cursor::new(b"stub".as_slice());
+        let decoded = decode_with_metadata(
+            &mut cursor,
+            &Job::new(&cancel),
+            oversized_exif_decoder,
+            Loss::Animation,
+            all_meta,
+        )?;
+        assert!(decoded.losses.contains(&Loss::MetadataDiscarded));
+        assert_eq!(decoded.document.metadata().color_profile, vec![0xBB; 32]);
+        assert!(decoded.document.metadata().exif.is_empty());
+        assert_eq!(decoded.document.metadata().xmp, b"<xmp>ok</xmp>");
+        Ok(())
+    }
+
+    #[test]
+    fn err_dims_maps_to_image_too_large_only_when_dimensions_exceed_limits() {
+        let cancel = openpaintr_core::CancelToken::default();
+        let job = Job::new(&cancel);
+        let corrupt = failure(ERR_DIMS, &job, false);
+        assert_eq!(corrupt.kind(), io::ErrorKind::InvalidData);
+        let too_large = failure(ERR_DIMS, &job, true);
+        let diag = too_large
+            .get_ref()
+            .and_then(|err| err.downcast_ref::<openpaintr_core::Diagnostic>())
+            .expect("diagnostic");
+        assert_eq!(diag.key(), "error.image-too-large");
     }
 }

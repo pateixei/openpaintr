@@ -307,10 +307,18 @@ impl Codec for DdsCodec {
         } else {
             None
         };
-        let opaque = document
-            .composite()
-            .is_ok_and(|pixels| pixels.iter().all(|pixel| pixel.0[3] == 255));
-        losses.extend(alpha.filter(|_| !opaque));
+        if let Some(alpha_loss) = alpha {
+            let kept = document.composite().is_ok_and(|pixels| {
+                if alpha_loss == Loss::TransparencyReduced {
+                    pixels.iter().all(|pixel| matches!(pixel.0[3], 0 | 255))
+                } else {
+                    pixels.iter().all(|pixel| pixel.0[3] == 255)
+                }
+            });
+            if !kept {
+                losses.push(alpha_loss);
+            }
+        }
         if !matches!(base, "bgra8" | "bgrx8" | "rgba8" | "bgr8") {
             losses.push(Loss::Lossy);
         }
@@ -380,6 +388,7 @@ fn decode_clamped(
         meta.flags &= !IMF_FLOAT;
         meta.bits = meta.bits.max(16);
     }
+    meta.frames = meta.frames.max(meta.texn);
     code
 }
 

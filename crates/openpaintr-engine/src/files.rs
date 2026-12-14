@@ -65,8 +65,8 @@ pub fn read_document(registry: &Registry, path: &Path) -> io::Result<Opened> {
     read_document_with(registry, path, &Job::new(&cancel))
 }
 
-/// [`read_document`] under the limits and cancellation of `job`.
-pub fn read_document_with(registry: &Registry, path: &Path, job: &Job) -> io::Result<Opened> {
+/// Opens `path` without blocking on FIFOs and rejects non-regular files.
+fn open_regular(path: &Path) -> io::Result<BufReader<fs::File>> {
     let file = open_nonblocking(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() && !metadata.is_dir() {
@@ -75,9 +75,29 @@ pub fn read_document_with(registry: &Registry, path: &Path, job: &Job) -> io::Re
             NOT_A_REGULAR_FILE,
         ));
     }
-    let mut file = BufReader::new(file);
+    Ok(BufReader::new(file))
+}
+
+/// [`read_document`] under the limits and cancellation of `job`.
+pub fn read_document_with(registry: &Registry, path: &Path, job: &Job) -> io::Result<Opened> {
+    let mut file = open_regular(path)?;
     let extension = path.extension().and_then(|extension| extension.to_str());
     let (codec, decoded) = registry.decode(&mut file, extension, job)?;
+    Ok(Opened {
+        document: decoded.document,
+        project: codec.format().keeps_document(),
+        format: codec.format().id.to_owned(),
+        losses: decoded.losses,
+    })
+}
+
+/// Reads `path` using the specific codec `format_id`, with non-blocking
+/// regular-file protection.
+pub fn read_document_as(registry: &Registry, path: &Path, format_id: &str) -> io::Result<Opened> {
+    let cancel = CancelToken::new();
+    let mut file = open_regular(path)?;
+    let codec = registry.by_id(format_id).ok_or_else(unsupported_format)?;
+    let decoded = codec.decode(&mut file, &Job::new(&cancel))?;
     Ok(Opened {
         document: decoded.document,
         project: codec.format().keeps_document(),

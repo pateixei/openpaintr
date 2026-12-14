@@ -476,7 +476,7 @@ impl App {
         let theme = self.settings.theme;
         let editor = &self.tab().editor;
         let undo_len = editor.undo_len();
-        let rows = history_rows(editor);
+        let rows = history_rows(editor, &self.plugin_texts);
         let mut target = None;
         egui::ScrollArea::vertical()
             .id_salt("dock_minimal_history")

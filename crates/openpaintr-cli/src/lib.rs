@@ -18,9 +18,7 @@ use std::{
 };
 
 use clap::{CommandFactory as _, FromArgMatches as _, builder::PossibleValuesParser};
-use openpaintr_codecs::{
-    CancelToken, Job, Loss, OptionKind, OptionSpec, Registry, unsupported_format,
-};
+use openpaintr_codecs::{CancelToken, Loss, OptionKind, OptionSpec, Registry, unsupported_format};
 use openpaintr_core::{Document, LayerProps, Pixel};
 use openpaintr_engine::{
     files::{self, SaveFormat},
@@ -41,6 +39,35 @@ const SECONDARY: Pixel = Pixel([255, 255, 255, 255]);
 
 /// The name flattening gives the layer, as in the English interface.
 const MERGED_LAYER: &str = "Merged image";
+
+fn looks_like_option(arg: &OsString) -> bool {
+    arg.to_string_lossy().starts_with('-') && !Path::new(arg).is_file()
+}
+
+/// Returns the files to open in the graphical editor if `args` (the program
+/// name excluded) launches the editor, or `None` if `args` belongs to the
+/// command line.
+pub fn gui_files(args: &[OsString]) -> Option<Vec<PathBuf>> {
+    if args.is_empty() || args == ["gui"] {
+        return Some(Vec::new());
+    }
+    if args[0] == "gui" {
+        let rest = &args[1..];
+        return (rest.iter().any(|arg| Path::new(arg).is_file())
+            && !rest.iter().any(looks_like_option))
+        .then(|| rest.iter().map(PathBuf::from).collect());
+    }
+    let first = args[0].to_string_lossy();
+    let is_command = looks_like_option(&args[0])
+        || first == "help"
+        || Cli::command()
+            .get_subcommands()
+            .any(|sub| sub.get_name() == first.as_ref());
+    if !is_command && Path::new(&args[0]).is_file() && !args[1..].iter().any(looks_like_option) {
+        return Some(args.iter().map(PathBuf::from).collect());
+    }
+    None
+}
 
 /// Runs the command in `args`, the program name excluded, and prints what went
 /// wrong. Without arguments it explains the commands. The exit code is 0 for
@@ -440,15 +467,18 @@ fn format_of(registry: &Registry, path: &Path) -> io::Result<SaveFormat> {
     })
 }
 
-/// Each input with its output.
+type FilePair = Result<(PathBuf, PathBuf), String>;
+
+/// Each input with its output. Per-input resolution errors are kept per item
+/// so batch `--out-dir` runs still process valid sibling files.
 fn pairs(
     registry: &Registry,
     files: &Files,
     default: Option<&str>,
-) -> Result<Vec<(PathBuf, PathBuf)>, String> {
+) -> Result<Vec<FilePair>, String> {
     let Some(directory) = &files.out_dir else {
         return match files.files.as_slice() {
-            [input, output] => Ok(vec![(input.clone(), output.clone())]),
+            [input, output] => Ok(vec![Ok((input.clone(), output.clone()))]),
             _ => Err("expected <INPUT> <OUTPUT>, or --out-dir <DIR> with the inputs".to_owned()),
         };
     };
@@ -464,7 +494,7 @@ fn pairs(
         ),
         None => default.and_then(|id| registry.by_id(id)),
     };
-    files
+    Ok(files
         .files
         .iter()
         .map(|input| {
@@ -487,7 +517,7 @@ fn pairs(
             name.push(extensions.first().copied().unwrap_or_default());
             Ok((input.clone(), directory.join(name)))
         })
-        .collect()
+        .collect())
 }
 
 /// Reads each input, applies `change`, and writes the result, warning of what
@@ -507,7 +537,11 @@ fn transform(
     let errors: Vec<_> = pairs(registry, files, default)
         .map_err(|error| vec![error])?
         .into_iter()
-        .filter_map(|(input, output)| {
+        .filter_map(|pair| {
+            let (input, output) = match pair {
+                Ok(pair) => pair,
+                Err(error) => return Some(error),
+            };
             let apply = || {
                 // The output is checked first, so that nothing is read in vain.
                 let mut format = format_of(registry, &output).map_err(about(&output))?;
@@ -536,13 +570,7 @@ fn transform(
 }
 
 fn alias(registry: &Registry, args: &AliasArgs, input: &str) -> Result<(), Vec<String>> {
-    let cancel = CancelToken::new();
-    std::fs::File::open(&args.input)
-        .map(io::BufReader::new)
-        .and_then(|mut file| {
-            let codec = registry.by_id(input).ok_or_else(unsupported_format)?;
-            codec.decode(&mut file, &Job::new(&cancel))
-        })
+    files::read_document_as(registry, &args.input, input)
         .map_err(about(&args.input))
         .and_then(|decoded| {
             SaveFormat::new(registry, PNG)
@@ -559,13 +587,13 @@ fn save(document: &Document, path: &Path, format: &SaveFormat) -> io::Result<()>
 
 fn demo() -> io::Result<Document> {
     let mut document = Document::new(320, 240)?;
-    let blue = document.add_layer("Azul")?;
+    let blue = document.add_layer("Blue")?;
     for y in 30..175 {
         for x in 40..200 {
             document.set_pixel(blue, x, y, Pixel([32, 104, 216, 255]))?;
         }
     }
-    let orange = document.add_layer("Laranja")?;
+    let orange = document.add_layer("Orange")?;
     document.set_layer_properties(
         orange,
         LayerProps {

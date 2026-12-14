@@ -35,7 +35,7 @@ const FORMAT: Format = Format {
             iptc: false,
             blocks: Blocks::None,
         },
-        max_side: Some(1 << 20),
+        max_side: Some(65535),
     },
 };
 
@@ -86,13 +86,27 @@ impl Codec for JxlCodec {
     }
 
     fn decode(&self, input: &mut dyn Source, job: &Job) -> io::Result<Decoded> {
-        jflib::decode_with_metadata(input, job, img_jxl::decode, Loss::Animation)
+        jflib::decode_with_metadata(
+            input,
+            job,
+            img_jxl::decode,
+            Loss::Animation,
+            FORMAT.capabilities.metadata,
+        )
     }
 
     fn losses(&self, document: &Document, options: &Options) -> Vec<Loss> {
         let mut losses = losses_of(&FORMAT, document);
-        if options.toggle("lossless").unwrap_or(false) {
+        if options.toggle("lossless").unwrap_or(false)
+            || options.integer("quality").unwrap_or(0) >= 100
+        {
             losses.retain(|loss| *loss != Loss::Lossy);
+        }
+        if crate::meta::thumbnail_stays_old(document) {
+            losses.push(Loss::StalePreview);
+        }
+        if crate::meta::maker_note_moved(document.metadata()) {
+            losses.push(Loss::MakerNote);
         }
         losses
     }
@@ -121,6 +135,14 @@ impl Codec for JxlCodec {
             },
             ..ImgOpt::default()
         };
-        jflib::encode_with_metadata(document, None, settings, img_jxl::enc::encode, output, job)
+        jflib::encode_with_metadata(
+            document,
+            None,
+            settings,
+            img_jxl::enc::encode,
+            output,
+            job,
+            FORMAT.capabilities.metadata,
+        )
     }
 }

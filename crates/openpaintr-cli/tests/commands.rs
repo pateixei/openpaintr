@@ -1238,3 +1238,40 @@ fn apply_passes_seed_flag_and_defaults_to_zero() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn batch_out_dir_continues_past_unrecognized_input_extension() -> io::Result<()> {
+    let scratch = Scratch::new("batch-unknown-ext")?;
+    let bad = scratch.path("notes.xyz");
+    let good = scratch.path("valid.png");
+    let output = scratch.path("out");
+    fs::write(&bad, b"not an image")?;
+    fs::write(&good, png(&sample()?)?)?;
+    fs::create_dir(&output)?;
+    let errors = invoke(&[
+        &"flip",
+        &"--direction",
+        &"horizontal",
+        &"--out-dir",
+        &output,
+        &bad,
+        &good,
+    ])
+    .expect_err("unknown extension should be reported");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("notes.xyz"), "{errors:?}");
+    assert!(
+        output.join("valid.png").exists(),
+        "valid sibling input must still be written"
+    );
+    Ok(())
+}
+
+#[test]
+fn cli_supports_version_flag() {
+    use clap::Parser as _;
+    let err = openpaintr_cli::Cli::try_parse_from(["openpaintr", "--version"])
+        .expect_err("--version prints version and exits");
+    assert_eq!(err.kind(), clap::error::ErrorKind::DisplayVersion);
+    assert!(err.to_string().contains(env!("CARGO_PKG_VERSION")));
+}

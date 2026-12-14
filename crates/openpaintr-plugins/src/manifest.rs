@@ -324,12 +324,8 @@ fn is_valid_entry_point(entry: &str) -> bool {
 }
 
 fn is_relative_archive_path(path: &str, extension: &str) -> bool {
-    !path.is_empty()
-        && !path.starts_with('/')
-        && !path.contains("..")
-        && !path.contains('\\')
-        && !path.contains(':')
-        && !path.contains('\0')
+    crate::package::is_safe_archive_path(path)
+        && !path.ends_with('/')
         && path.ends_with(extension)
         && path.len() > extension.len()
 }

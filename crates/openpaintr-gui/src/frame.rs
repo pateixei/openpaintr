@@ -53,7 +53,6 @@ fn arrow_key_dir(input: &egui::InputState) -> (i64, i64) {
 }
 
 impl App {
-    #[allow(dead_code)]
     pub(super) fn show_notice(
         &mut self,
         message: String,
@@ -133,12 +132,7 @@ impl App {
         };
         let loaded = match receiver.try_recv() {
             Ok(loaded) => loaded,
-            Err(TryRecvError::Empty) => {
-                // Nothing else repaints an idle window, so keep frames coming
-                // until the packages arrive.
-                ctx.request_repaint();
-                return;
-            }
+            Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => {
                 self.plugin_loader = None;
                 return;
@@ -151,35 +145,70 @@ impl App {
             .problems
             .iter()
             .map(|problem| match problem {
-                Problem::Package { path, error } => {
-                    i18n::format("plugin-load-error", &[path, &i18n::error_message(error)])
-                }
-                Problem::Entry { id, error } => {
-                    i18n::format("plugin-entry-rejected", &[id, &i18n::error_message(error)])
-                }
+                Problem::Package { path, error } => i18n::format_logical(
+                    "plugin-load-error",
+                    &[path, &i18n::logical_error_message(error)],
+                ),
+                Problem::Entry { id, error } => i18n::format_logical(
+                    "plugin-entry-rejected",
+                    &[id, &i18n::logical_error_message(error)],
+                ),
             })
             .collect();
         if !messages.is_empty() {
-            self.show_error(messages.join("\n"));
+            self.show_error(i18n::display(&messages.join(" · ")).into_owned());
         }
         ctx.request_repaint();
     }
 
     fn apply_pending_operations(&mut self) {
         if let Some(next) = self.pending_operations.take() {
+            let actions = super::shortcuts::OperationAction::from_registry(&next);
+            self.shortcuts.register_actions(actions.clone());
+            if let Some(dialog) = self.shortcut_dialog.as_mut() {
+                dialog.register_actions(actions);
+            }
             self.operations = next;
         }
     }
 
     pub(super) fn ui_frame(&mut self, ctx: &egui::Context) {
-        #[cfg(feature = "plugins")]
-        self.poll_plugin_load(ctx);
-        self.apply_pending_operations();
-        self.locale.with(|| self.localized_frame(ctx));
+        self.locale.with(|| {
+            #[cfg(feature = "plugins")]
+            self.poll_plugin_load(ctx);
+            self.apply_pending_operations();
+            self.localized_frame(ctx);
+        });
     }
 
     fn localized_frame(&mut self, ctx: &egui::Context) {
+        self.sync_frame_events(ctx);
+        let escape = self.handle_escape_key(ctx);
+        let handled_session_key = escape || self.handle_session_keys(ctx);
+        self.dispatch_shortcuts(ctx, handled_session_key);
+        let ribbon = self.show_top_chrome(ctx);
+        self.show_status_bar(ctx);
+        self.show_workspace(ctx);
+        self.show_modals(ctx, ribbon);
+    }
+
+    fn sync_frame_events(&mut self, ctx: &egui::Context) {
+        if !self.pending_initial_files.is_empty() {
+            let paths = std::mem::take(&mut self.pending_initial_files);
+            self.open_paths(ctx, paths, true);
+        }
         self.poll_file_dialog(ctx);
+        if !self.has_modal_open() && self.file_dialog.is_none() {
+            let dropped: Vec<_> = ctx.input(|input| {
+                input
+                    .raw
+                    .dropped_files
+                    .iter()
+                    .filter_map(|file| file.path.clone())
+                    .collect()
+            });
+            self.open_paths(ctx, dropped, false);
+        }
         if let Some(error) = self.palette.take_save_error() {
             self.show_error(i18n::format("palette-save-error", &[&error]));
         }
@@ -203,7 +232,9 @@ impl App {
                 self.request(ctx, Action::Close);
             }
         }
-        let mut handled_session_key = false;
+    }
+
+    fn handle_escape_key(&mut self, ctx: &egui::Context) -> bool {
         // In the layers card, Escape is the card's own key.
         // A session started from the card takes the keyboard back.
         if self.layers_clicked && self.has_active_session() {
@@ -237,125 +268,30 @@ impl App {
                 self.clear_canvas_selection();
                 ctx.request_repaint();
             }
-            handled_session_key = true;
         }
-        if !escape
-            && !self.has_modal_open()
-            && !ctx.wants_keyboard_input()
-            && self
-                .tab()
-                .session
-                .as_ref()
-                .is_some_and(|s| s.as_text().is_some())
+        escape
+    }
+
+    fn handle_session_keys(&mut self, ctx: &egui::Context) -> bool {
+        if self.has_modal_open() || ctx.wants_keyboard_input() {
+            return false;
+        }
+        if self
+            .tab()
+            .session
+            .as_ref()
+            .is_some_and(|s| s.as_text().is_some())
         {
-            if let Some(text) = self.tab().session.as_ref().and_then(ActiveSession::as_text) {
-                let canvas_rect = ctx
-                    .read_response(egui::Id::new(CANVAS_ID))
-                    .map(|response| response.rect)
-                    .unwrap_or_else(|| ctx.content_rect());
-                let zoom = self.tab().display_zoom.max(0.01);
-                let origin = canvas_rect.min + text.anchor * zoom;
-                let rect = egui::Rect::from_min_size(origin, text.last_bounds * zoom);
-                let cursor_rect = egui::Rect::from_min_size(
-                    origin,
-                    egui::vec2(2.0, (text.params.size_px * zoom).max(12.0)),
-                );
-                ctx.output_mut(|output| {
-                    output.ime = Some(egui::output::IMEOutput { rect, cursor_rect });
-                });
-            }
-            let mut text_changed = false;
-            let mut commit_text = false;
-            let mut nudged = false;
-            let mut inserted = String::new();
-            let mut backspace = false;
-            let (shift_enter, plain_enter) = ctx.input(|input| {
-                (
-                    input.key_pressed(egui::Key::Enter) && input.modifiers.shift,
-                    input.key_pressed(egui::Key::Enter)
-                        && !input.modifiers.shift
-                        && !input.modifiers.ctrl
-                        && !input.modifiers.alt
-                        && !input.modifiers.command,
-                )
-            });
-            if shift_enter {
-                inserted.push('\n');
-            } else if plain_enter {
-                commit_text = true;
-            } else {
-                ctx.input(|input| {
-                    let shortcut_mod =
-                        input.modifiers.command || (input.modifiers.ctrl && !input.modifiers.alt);
-                    for event in &input.events {
-                        match event {
-                            egui::Event::Text(s)
-                                if !shortcut_mod && !s.chars().any(char::is_control) =>
-                            {
-                                inserted.push_str(s);
-                            }
-                            egui::Event::Ime(egui::ImeEvent::Commit(s)) => {
-                                inserted.push_str(s);
-                            }
-                            _ => {}
-                        }
-                    }
-                    if !input.modifiers.ctrl
-                        && !input.modifiers.alt
-                        && !input.modifiers.command
-                        && input.key_pressed(egui::Key::Backspace)
-                    {
-                        backspace = true;
-                    }
-                });
-            }
-            if commit_text {
-                self.commit_active_session();
-                ctx.request_repaint();
-            } else if let Some(text) = self
-                .tab_mut()
-                .session
-                .as_mut()
-                .and_then(ActiveSession::as_text_mut)
-            {
-                if backspace && text.text.pop().is_some() {
-                    text_changed = true;
-                }
-                if !inserted.is_empty() {
-                    text.text.push_str(&inserted);
-                    text_changed = true;
-                }
-                let (dx, dy) = ctx.input(|input| {
-                    if !input.modifiers.ctrl && !input.modifiers.command {
-                        return (0.0_f32, 0.0_f32);
-                    }
-                    let (ax, ay) = arrow_key_dir(input);
-                    (ax as f32 * 5.0, ay as f32 * 5.0)
-                });
-                if dx != 0.0 || dy != 0.0 {
-                    text.nudge(dx, dy);
-                    nudged = true;
-                    text_changed = true;
-                }
-                if text_changed {
-                    self.tab_mut().editor.mark_full_refresh();
-                    ctx.request_repaint();
-                }
-            }
-            let has_shortcut_mod =
-                ctx.input(|i| i.modifiers.ctrl || i.modifiers.alt || i.modifiers.command);
-            handled_session_key = !has_shortcut_mod || nudged;
-        } else if !escape
-            && !self.has_modal_open()
-            && !ctx.wants_keyboard_input()
-            && let Some(prev_ctrl) = self
-                .tab()
-                .session
-                .as_ref()
-                .and_then(ActiveSession::as_canvas_resize)
-                .map(|cr| cr.prev_ctrl)
+            return self.handle_text_session_input(ctx);
+        }
+        if let Some(prev_ctrl) = self
+            .tab()
+            .session
+            .as_ref()
+            .and_then(ActiveSession::as_canvas_resize)
+            .map(|cr| cr.prev_ctrl)
         {
-            let cur_ctrl = ctx.input(|input| input.modifiers.ctrl);
+            let cur_ctrl = ctx.input(|input| input.modifiers.ctrl || input.modifiers.command);
             let ctrl_just_pressed = !prev_ctrl && cur_ctrl;
             if let Some(cr) = self
                 .tab_mut()
@@ -387,37 +323,137 @@ impl App {
                     ctx.request_repaint();
                 }
             }
-            handled_session_key = true;
-        } else if !escape
-            && self.has_active_session()
-            && !self.has_modal_open()
-            && !ctx.wants_keyboard_input()
-        {
+            return true;
+        }
+        if self.has_active_session() {
             if ctx.input(|input| input.key_pressed(egui::Key::Enter)) {
                 self.commit_active_session();
                 ctx.request_repaint();
-                handled_session_key = true;
-            } else {
-                let (dx, dy) = ctx.input(|input| {
-                    let step = if input.modifiers.ctrl || input.modifiers.command {
-                        10.0_f32
-                    } else {
-                        1.0_f32
-                    };
-                    let (ax, ay) = arrow_key_dir(input);
-                    (ax as f32 * step, ay as f32 * step)
-                });
-                if dx != 0.0 || dy != 0.0 {
-                    let tab = self.tab_mut();
-                    if let Some(session) = tab.session.as_mut() {
-                        session.nudge(dx, dy);
-                    }
-                    tab.editor.mark_full_refresh();
-                    ctx.request_repaint();
-                    handled_session_key = true;
+                return true;
+            }
+            let (dx, dy) = ctx.input(|input| {
+                let step = if input.modifiers.ctrl || input.modifiers.command {
+                    10.0_f32
+                } else {
+                    1.0_f32
+                };
+                let (ax, ay) = arrow_key_dir(input);
+                (ax as f32 * step, ay as f32 * step)
+            });
+            if dx != 0.0 || dy != 0.0 {
+                let tab = self.tab_mut();
+                if let Some(session) = tab.session.as_mut() {
+                    session.nudge(dx, dy);
                 }
+                tab.editor.mark_full_refresh();
+                ctx.request_repaint();
+                return true;
             }
         }
+        false
+    }
+
+    fn handle_text_session_input(&mut self, ctx: &egui::Context) -> bool {
+        if let Some(text) = self.tab().session.as_ref().and_then(ActiveSession::as_text) {
+            let canvas_rect = ctx
+                .read_response(egui::Id::new(CANVAS_ID))
+                .map(|response| response.rect)
+                .unwrap_or_else(|| ctx.content_rect());
+            let zoom = self.tab().display_zoom.max(0.01);
+            let origin = canvas_rect.min + text.anchor * zoom;
+            let rect = egui::Rect::from_min_size(origin, text.last_bounds * zoom);
+            let cursor_rect = egui::Rect::from_min_size(
+                origin,
+                egui::vec2(2.0, (text.params.size_px * zoom).max(12.0)),
+            );
+            ctx.output_mut(|output| {
+                output.ime = Some(egui::output::IMEOutput { rect, cursor_rect });
+            });
+        }
+        let mut text_changed = false;
+        let mut commit_text = false;
+        let mut nudged = false;
+        let mut inserted = String::new();
+        let mut backspace = false;
+        let (shift_enter, plain_enter) = ctx.input(|input| {
+            (
+                input.key_pressed(egui::Key::Enter) && input.modifiers.shift,
+                input.key_pressed(egui::Key::Enter)
+                    && !input.modifiers.shift
+                    && !input.modifiers.ctrl
+                    && !input.modifiers.alt
+                    && !input.modifiers.command,
+            )
+        });
+        if shift_enter {
+            inserted.push('\n');
+        } else if plain_enter {
+            commit_text = true;
+        } else {
+            ctx.input(|input| {
+                let shortcut_mod =
+                    input.modifiers.command || (input.modifiers.ctrl && !input.modifiers.alt);
+                for event in &input.events {
+                    match event {
+                        egui::Event::Text(s)
+                            if !shortcut_mod && !s.chars().any(char::is_control) =>
+                        {
+                            inserted.push_str(s);
+                        }
+                        egui::Event::Ime(egui::ImeEvent::Commit(s)) => {
+                            inserted.push_str(s);
+                        }
+                        _ => {}
+                    }
+                }
+                if !input.modifiers.ctrl
+                    && !input.modifiers.alt
+                    && !input.modifiers.command
+                    && input.key_pressed(egui::Key::Backspace)
+                {
+                    backspace = true;
+                }
+            });
+        }
+        if commit_text {
+            self.commit_active_session();
+            ctx.request_repaint();
+        } else if let Some(text) = self
+            .tab_mut()
+            .session
+            .as_mut()
+            .and_then(ActiveSession::as_text_mut)
+        {
+            if backspace && text.text.pop().is_some() {
+                text_changed = true;
+            }
+            if !inserted.is_empty() {
+                text.text.push_str(&inserted);
+                text_changed = true;
+            }
+            let (dx, dy) = ctx.input(|input| {
+                if !input.modifiers.ctrl && !input.modifiers.command {
+                    return (0.0_f32, 0.0_f32);
+                }
+                let (ax, ay) = arrow_key_dir(input);
+                (ax as f32 * 5.0, ay as f32 * 5.0)
+            });
+            if dx != 0.0 || dy != 0.0 {
+                text.nudge(dx, dy);
+                nudged = true;
+                text_changed = true;
+            }
+            if text_changed {
+                self.tab_mut().editor.mark_full_refresh();
+                ctx.request_repaint();
+            }
+        }
+        let has_shortcut_mod =
+            ctx.input(|i| i.modifiers.ctrl || i.modifiers.alt || i.modifiers.command);
+        !has_shortcut_mod || nudged
+    }
+
+    fn dispatch_shortcuts(&mut self, ctx: &egui::Context, handled_session_key: bool) {
         let focus = ctx.memory(|memory| memory.focused());
         let layers_focused = self.layers_clicked && focus == Some(egui::Id::new(LAYERS_ID));
         let editor_shortcuts = focus.is_none_or(|id| id == egui::Id::new(CANVAS_ID));
@@ -459,7 +495,9 @@ impl App {
                 }
             }
         }
+    }
 
+    fn show_top_chrome(&mut self, ctx: &egui::Context) -> colors::RibbonOutput {
         let theme = self.settings.theme;
         let window_radius = window_chrome::corner_radius(ctx, self.fullscreen);
         // Everything floats over the window's gradient.
@@ -554,7 +592,11 @@ impl App {
             }
             ctx.request_repaint();
         }
+        ribbon
+    }
 
+    fn show_status_bar(&mut self, ctx: &egui::Context) {
+        let theme = self.settings.theme;
         let mut triggered_notice_action = None;
         egui::TopBottomPanel::bottom("status")
             .default_height(32.0 + f32::from(FLOAT_GAP))
@@ -700,7 +742,10 @@ impl App {
         if let Some(command) = triggered_notice_action {
             self.run_notice_action(ctx, command);
         }
+    }
 
+    fn show_workspace(&mut self, ctx: &egui::Context) {
+        let theme = self.settings.theme;
         let tool_rail_width = if self.tool_rail_open {
             TOOL_RAIL_WIDTH
         } else {
@@ -739,7 +784,6 @@ impl App {
                 self.workspace_tabs(ui);
                 ui.add_space(2.0);
                 self.poll_operation_preview(ctx);
-                self.refresh_image(ctx);
                 let zoom = self.canvas(ui);
                 if zoom != self.tab().display_zoom {
                     self.tab_mut().display_zoom = zoom;
@@ -750,6 +794,9 @@ impl App {
         self.trim_histories();
         // After the canvas, whose composite the tab thumbnail samples.
         self.refresh_thumbnails(ctx);
+    }
+
+    fn show_modals(&mut self, ctx: &egui::Context, ribbon: colors::RibbonOutput) {
         self.color_dropdown_popup(ctx, ribbon);
         self.dialogs(ctx);
         self.paste_resize_dialog(ctx);
@@ -761,7 +808,9 @@ impl App {
         }
         self.preferences_dialog(ctx);
         if let Some(mut dialog) = self.shortcut_dialog.take()
-            && !self.shortcuts.settings(ctx, &mut dialog)
+            && !self
+                .shortcuts
+                .settings(ctx, &mut dialog, &self.plugin_texts)
         {
             self.shortcut_dialog = Some(dialog);
         }

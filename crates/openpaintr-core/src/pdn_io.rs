@@ -37,7 +37,7 @@ impl Document {
             maxmem: pixels
                 .saturating_mul(8)
                 .saturating_add(128 * 1024)
-                .min(MAX_PIXELS * 4),
+                .min(MAX_PIXELS * 8),
             cancel: Some(cancel.flag()),
             ..ImgDec::default()
         };

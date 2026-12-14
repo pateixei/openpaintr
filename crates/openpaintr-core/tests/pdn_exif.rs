@@ -435,3 +435,45 @@ fn a_layer_of_edges_is_marked_while_untouched_and_known_afterwards() -> io::Resu
     assert!(!document.hides_cut_edges());
     Ok(())
 }
+
+#[test]
+fn set_metadata_clears_or_replaces_paint_net_exif_and_packets() -> io::Result<()> {
+    let mut source = file(&PAINT_NET);
+    let mut document = Document::read_pdn(&source[..])?;
+    assert!(!document.metadata().exif.is_empty());
+
+    // Add XMP/IPTC/Photoshop via Paint.NET items as well.
+    let mut with_packets = Document::new(3, 2)?;
+    with_packets.set_metadata(Metadata {
+        exif: expected().to_block(),
+        ..packets()
+    })?;
+    source = through_paint_net(&write(&with_packets)?);
+    document = Document::read_pdn(&source[..])?;
+    assert!(!document.metadata().exif.is_empty());
+    assert_eq!(document.metadata().xmp, packets().xmp);
+    assert_eq!(document.metadata().iptc, packets().iptc);
+    assert_eq!(document.metadata().photoshop, packets().photoshop);
+
+    // Clearing metadata must not resurrect stale Paint.NET items on save.
+    document.set_metadata(Metadata::default())?;
+    let cleared = Document::read_pdn(&write(&document)?[..])?;
+    assert!(cleared.metadata().exif.is_empty());
+    assert!(cleared.metadata().xmp.is_empty());
+    assert!(cleared.metadata().iptc.is_empty());
+    assert!(cleared.metadata().photoshop.is_empty());
+
+    // Replacing EXIF on a Paint.NET-sourced document writes the new EXIF, not the old one.
+    let mut replacement = Tree::default();
+    replacement.fields.push(field(271, 2, 4, b"NEW\0"));
+    let mut replaced_doc = Document::read_pdn(&source[..])?;
+    replaced_doc.set_metadata(Metadata {
+        exif: replacement.to_block(),
+        ..Metadata::default()
+    })?;
+    let saved = write(&replaced_doc)?;
+    let reopened = Document::read_pdn(&saved[..])?;
+    assert_eq!(tree(&reopened.metadata().exif), replacement);
+    assert!(reopened.metadata().xmp.is_empty());
+    Ok(())
+}

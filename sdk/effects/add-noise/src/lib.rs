@@ -68,6 +68,16 @@ fn box_muller(h1: u64, h2: u64) -> (f64, f64) {
     (radius * math::cos(theta), radius * math::sin(theta))
 }
 
+/// Generates a single standard normal variate (the cosine component of
+/// [`box_muller`]) without computing an unused `sin`.
+fn box_muller_cos(h1: u64, h2: u64) -> f64 {
+    let u1 = (((h1 >> 11) as f64) + 0.5) * INV_2_53;
+    let u2 = ((h2 >> 11) as f64) * INV_2_53;
+    let radius = math::sqrt(-2.0 * math::log(u1));
+    let theta = core::f64::consts::TAU * u2;
+    radius * math::cos(theta)
+}
+
 impl EffectPlugin for AddNoise {
     fn plan_render(&self, _ctx: &OperationContext, _params: &Params) -> Result<RenderPlan, String> {
         Ok(RenderPlan::cpu_tiles(
@@ -122,7 +132,7 @@ impl EffectPlugin for AddNoise {
                     splitmix64(key.wrapping_add(1)),
                     splitmix64(key.wrapping_add(2)),
                 );
-                let (z2, _) = box_muller(
+                let z2 = box_muller_cos(
                     splitmix64(key.wrapping_add(3)),
                     splitmix64(key.wrapping_add(4)),
                 );

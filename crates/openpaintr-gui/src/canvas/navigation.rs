@@ -69,16 +69,21 @@ impl App {
             rect,
             zoom,
             ref response,
+            ref background,
             ref painter,
             size: (width, height),
             ..
         } = *surface;
+        let on_canvas_area = response.hovered()
+            || response.is_pointer_button_down_on()
+            || background.hovered()
+            || background.is_pointer_button_down_on();
         // Resolve active canvas pan (Space+drag, Middle-drag, or Hand tool)
         let pan_trigger = if self.tab().selection_gesture.is_some() {
             None
         } else if let Some(gesture) = &self.tab().pan_gesture {
             Some(gesture.button)
-        } else if response.hovered() || response.is_pointer_button_down_on() {
+        } else if on_canvas_area {
             let allow_hand = hand;
             self.shortcuts
                 .mouse
@@ -115,7 +120,7 @@ impl App {
                 });
             }
             self.paint_canvas_guides(ui, painter, rect, zoom, (width, height));
-            if response.hovered() || pan_trigger.is_some() {
+            if response.hovered() || background.hovered() || pan_trigger.is_some() {
                 ui.ctx().set_cursor_icon(if pan_trigger.is_some() {
                     egui::CursorIcon::Grabbing
                 } else {

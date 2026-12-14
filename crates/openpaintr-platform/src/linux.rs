@@ -66,6 +66,7 @@ pub(crate) fn system_plugin_dirs(env: &Environment<'_>) -> Vec<PathBuf> {
 }
 
 pub(crate) const FONT_FILES: &[(&str, &str, &str)] = &[
+    // Debian / Ubuntu
     (
         "DejaVu Sans",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -85,6 +86,54 @@ pub(crate) const FONT_FILES: &[(&str, &str, &str)] = &[
         "Ubuntu",
         "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
         "/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf",
+    ),
+    // Fedora / RHEL
+    (
+        "DejaVu Sans",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
+    ),
+    (
+        "DejaVu Serif",
+        "/usr/share/fonts/dejavu-serif-fonts/DejaVuSerif.ttf",
+        "/usr/share/fonts/dejavu-serif-fonts/DejaVuSerif-Bold.ttf",
+    ),
+    (
+        "Liberation Sans",
+        "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Bold.ttf",
+    ),
+    // openSUSE
+    (
+        "DejaVu Sans",
+        "/usr/share/fonts/truetype/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/DejaVuSans-Bold.ttf",
+    ),
+    (
+        "DejaVu Serif",
+        "/usr/share/fonts/truetype/DejaVuSerif.ttf",
+        "/usr/share/fonts/truetype/DejaVuSerif-Bold.ttf",
+    ),
+    (
+        "Liberation Sans",
+        "/usr/share/fonts/truetype/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/LiberationSans-Bold.ttf",
+    ),
+    // Arch Linux
+    (
+        "DejaVu Sans",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+    ),
+    (
+        "DejaVu Serif",
+        "/usr/share/fonts/TTF/DejaVuSerif.ttf",
+        "/usr/share/fonts/TTF/DejaVuSerif-Bold.ttf",
+    ),
+    (
+        "Liberation Sans",
+        "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
     ),
 ];
 

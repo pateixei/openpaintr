@@ -23,6 +23,7 @@ flate2.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+openpaintr-platform = { workspace = true, features = ["testing"] }
 sha2.workspace = true
 tempfile.workspace = true
 

@@ -83,10 +83,14 @@ impl FontCatalog {
     /// The fonts of the system and the bundled ones, with Chinese forms of
     /// shared characters first if `simplified_chinese`.
     pub fn preferring(simplified_chinese: bool) -> Self {
+        let candidates = openpaintr_platform::font_files(openpaintr_platform::System::CURRENT);
+        Self::from_candidates(simplified_chinese, candidates)
+    }
+
+    fn from_candidates(simplified_chinese: bool, candidates: &[(&str, &str, &str)]) -> Self {
         let mut defs = scripts::fonts(simplified_chinese);
         let mut families = vec![DEFAULT_FAMILY.to_owned(), MONOSPACE_FAMILY.to_owned()];
         // Family name, regular file, and bold file.
-        let candidates = openpaintr_platform::font_files(openpaintr_platform::System::CURRENT);
         let mut add = |key: &str, path: &str| {
             let path = Path::new(path);
             if !path.is_file() {
@@ -105,6 +109,9 @@ impl FontCatalog {
         };
         let mut bold_families = Vec::new();
         for &(name, regular, bold) in candidates {
+            if families.iter().any(|existing| existing == name) {
+                continue;
+            }
             if add(name, regular) {
                 families.push(name.to_owned());
                 // A variable font is often linked under both names, and its
@@ -225,7 +232,10 @@ fn text_coverage(
         (TextStyle::Smooth, AaMode::Analytical) => SMOOTH_ANALYTICAL_SCALE,
         (TextStyle::Smooth, AaMode::Ssaa4x4) => SMOOTH_SSAA_SCALE,
     };
-    let fine = (size.0 * resolution, size.1 * resolution);
+    let fine = (
+        size.0.saturating_mul(resolution),
+        size.1.saturating_mul(resolution),
+    );
     let shape = |path: &mut GfxPath| {
         let coverage = match aa_mode {
             AaMode::Analytical => rasterize_path_analytical(path, RULE_NONZERO, fine),
@@ -326,6 +336,9 @@ impl TextSession {
         style: TextStyle,
     ) -> Vec<Pixel> {
         let mut out = base_layer.to_vec();
+        if size.0 == 0 || size.1 == 0 {
+            return out;
+        }
         let paints = self.paints(catalog, size, aa_mode, style);
         paint::apply(&mut out, paint::whole(size), selection, &paints);
         out
@@ -614,5 +627,88 @@ mod tests {
                 assert!(compared > 10, "{family}: {compared}");
             }
         }
+    }
+
+    #[test]
+    fn zero_dimension_text_render_preview_returns_empty_without_panicking() {
+        let mut catalog = FontCatalog::new();
+        let mut session =
+            TextSession::new(Vec2::ZERO, Pixel([255, 0, 0, 255]), TextParams::default());
+        session.text = "Hello".to_owned();
+        assert!(
+            session
+                .render_preview(
+                    &mut catalog,
+                    &[],
+                    (0, 0),
+                    None,
+                    AaMode::Analytical,
+                    TextStyle::Smooth,
+                )
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn font_catalog_deduplicates_families_and_falls_back_past_missing_paths() {
+        let dir =
+            std::env::temp_dir().join(format!("openpaintr-font-dedup-{}", std::process::id()));
+        struct Guard(std::path::PathBuf);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _guard = Guard(dir.clone());
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("temp dir");
+
+        // Copy a bundled font to two distinct files on disk so the test does
+        // not depend on any system font layout.
+        let base_defs = scripts::fonts(false);
+        let bytes = base_defs
+            .font_data
+            .values()
+            .next()
+            .expect("bundled font")
+            .font
+            .as_ref();
+        let first = dir.join("First.ttf");
+        let second = dir.join("Second.ttf");
+        let missing = dir.join("Missing.ttf");
+        fs::write(&first, bytes).expect("first font");
+        fs::write(&second, bytes).expect("second font");
+
+        let first_s = first.to_str().expect("utf8");
+        let second_s = second.to_str().expect("utf8");
+        let missing_s = missing.to_str().expect("utf8");
+        let catalog = FontCatalog::from_candidates(
+            false,
+            &[
+                ("FallbackFamily", missing_s, missing_s),
+                ("FallbackFamily", second_s, second_s),
+                ("DuplicateFamily", first_s, first_s),
+                ("DuplicateFamily", second_s, second_s),
+            ],
+        );
+
+        assert_eq!(
+            catalog
+                .families
+                .iter()
+                .filter(|name| name.as_str() == "FallbackFamily")
+                .count(),
+            1,
+            "missing candidate path should fall through to later path for the same family"
+        );
+        assert_eq!(
+            catalog
+                .families
+                .iter()
+                .filter(|name| name.as_str() == "DuplicateFamily")
+                .count(),
+            1,
+            "existing duplicate paths for the same family must be registered only once"
+        );
     }
 }

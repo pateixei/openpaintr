@@ -30,6 +30,20 @@ pub fn expand(
 ) -> io::Result<()> {
     let width = width as usize;
     let height = height as usize;
+    if width == 0 || height == 0 {
+        return Ok(());
+    }
+    if !radius.is_finite() || radius <= 0.0 {
+        for y in 0..height as u32 {
+            for x in 0..width as u32 {
+                let value = coverage((x, y));
+                if value > 0 {
+                    set((x, y), value);
+                }
+            }
+        }
+        return Ok(());
+    }
     let area = width
         .checked_mul(height)
         .ok_or_else(openpaintr_core::out_of_memory)?;
@@ -176,6 +190,23 @@ mod tests {
         assert_eq!(out[4 * 9 + 4], 40);
         assert!(out.iter().all(|&c| c <= 40));
         assert!(out[4 * 9 + 5] > 0 && out[4 * 9 + 5] < 40);
+        Ok(())
+    }
+
+    #[test]
+    fn expand_handles_zero_and_non_finite_radius_and_empty_canvas() -> io::Result<()> {
+        for radius in [0.0, -2.0, f64::NAN] {
+            let mut out = [0u8; 4];
+            expand(
+                (2, 2),
+                radius,
+                AaMode::Analytical,
+                |pt| if pt == (1, 0) { 200 } else { 0 },
+                |(x, y), cov| out[(y * 2 + x) as usize] = cov,
+            )?;
+            assert_eq!(out, [0, 200, 0, 0]);
+        }
+        expand((0, 0), 4.0, AaMode::Analytical, |_| 0, |_, _| {})?;
         Ok(())
     }
 }

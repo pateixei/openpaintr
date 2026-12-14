@@ -1,6 +1,6 @@
 use std::{collections::HashMap, io, mem};
 
-use openpaintr_core::{Document, Pixel, mul_u8};
+use openpaintr_core::{Pixel, mul_u8};
 
 use super::{Editor, PixelChange};
 use crate::{
@@ -262,19 +262,15 @@ impl Editor {
         }
         let mut changed = false;
         let mut dirty_bounds: Option<Bounds> = None;
-        // A layer that shares its pixels is copied before anything is painted,
-        // so that writing a pixel below cannot fail.
-        if self.document.make_layer_writable(stroke.layer).is_err() {
-            return false;
-        }
         let dimensions = self.document.dimensions();
+        let width = dimensions.0 as usize;
         let hardness = stroke.spec.hardness();
         let spacing = stroke.spec.spacing();
         let stroke_size = stroke.size;
+        let layer = stroke.layer;
         let selection = self.selection.as_ref();
-        let document = &mut self.document;
 
-        let apply_sample = |doc: &mut Document,
+        let apply_sample = |pixels: &mut [Pixel],
                             st: &mut Stroke,
                             dirty: &mut Option<Bounds>,
                             ch: &mut bool,
@@ -291,9 +287,11 @@ impl Editor {
                 }
                 None => 255,
             };
-            let Some(current) = doc.pixel(st.layer, x, y) else {
+            if x >= dimensions.0 || y >= dimensions.1 {
                 return;
-            };
+            }
+            let idx = y as usize * width + x as usize;
+            let current = pixels[idx];
             let entry = st.get(pt).unwrap_or((current, 0, 0, sel_cov));
             let combined_mask = entry.1 | next_mask;
             let mask_alpha = if combined_mask != 0 {
@@ -308,16 +306,17 @@ impl Editor {
             // The source as it was before the stroke: the stroke keeps the
             // original of every pixel it has painted.
             let source = st.spec.source_of(pt, dimensions).and_then(|source| {
-                st.get(source)
-                    .map(|original| original.0)
-                    .or_else(|| doc.pixel(st.layer, source.0, source.1))
+                st.get(source).map(|original| original.0).or_else(|| {
+                    (source.0 < dimensions.0 && source.1 < dimensions.1)
+                        .then(|| pixels[source.1 as usize * width + source.0 as usize])
+                })
             });
             let next = st
                 .spec
                 .apply_pixel(pt, entry.0, combined_alpha, entry.3, source);
             st.insert(pt, entry.0, combined_mask, combined_alpha, entry.3);
             if next != current {
-                doc.set_pixel(st.layer, x, y, next).expect("existing pixel");
+                pixels[idx] = next;
                 *dirty = Some(match *dirty {
                     Some((min, max)) => {
                         ((min.0.min(x), min.1.min(y)), (max.0.max(x), max.1.max(y)))
@@ -328,72 +327,72 @@ impl Editor {
             }
         };
 
-        if stroke.aa_mode == AaMode::Ssaa4x4 && hardness >= 100 && spacing <= 15 {
-            stroke_raster::capsule(
-                previous.unwrap_or(point),
-                point,
-                stroke_size,
-                dimensions,
-                |pt, mask| {
-                    apply_sample(
-                        document,
-                        stroke,
-                        &mut dirty_bounds,
-                        &mut changed,
-                        pt,
-                        mask,
-                        0,
-                    );
-                },
-            );
-        } else if stroke.aa_mode == AaMode::Analytical && spacing <= 15 {
-            stroke_raster::capsule_analytical(
-                previous.unwrap_or(point),
-                point,
-                stroke_size,
-                hardness,
-                dimensions,
-                |pt, alpha| {
-                    apply_sample(
-                        document,
-                        stroke,
-                        &mut dirty_bounds,
-                        &mut changed,
-                        pt,
-                        0,
-                        alpha,
-                    );
-                },
-            );
-        } else {
-            let is_first = previous.is_none();
-            let mut carry = stroke.carry;
-            stroke_raster::segment_dabs(
-                previous.unwrap_or(point),
-                point,
-                &mut carry,
-                stroke_size,
-                hardness,
-                spacing,
-                dimensions,
-                is_first,
-                stroke.aa_mode,
-                |pt, alpha| {
-                    apply_sample(
-                        document,
-                        stroke,
-                        &mut dirty_bounds,
-                        &mut changed,
-                        pt,
-                        0,
-                        alpha,
-                    );
-                },
-            );
-            stroke.carry = carry;
+        // Acquire the mutable pixel slice once so the hot loop avoids
+        // per-pixel atomic revision increments and Arc::make_mut checks.
+        let edit_result = self.document.edit_layer_pixels(layer, |pixels| {
+            if stroke.aa_mode == AaMode::Ssaa4x4 && hardness >= 100 && spacing <= 15 {
+                stroke_raster::capsule(
+                    previous.unwrap_or(point),
+                    point,
+                    stroke_size,
+                    dimensions,
+                    |pt, mask| {
+                        apply_sample(pixels, stroke, &mut dirty_bounds, &mut changed, pt, mask, 0);
+                    },
+                );
+            } else if stroke.aa_mode == AaMode::Analytical && spacing <= 15 {
+                stroke_raster::capsule_analytical(
+                    previous.unwrap_or(point),
+                    point,
+                    stroke_size,
+                    hardness,
+                    dimensions,
+                    |pt, alpha| {
+                        apply_sample(
+                            pixels,
+                            stroke,
+                            &mut dirty_bounds,
+                            &mut changed,
+                            pt,
+                            0,
+                            alpha,
+                        );
+                    },
+                );
+            } else {
+                let is_first = previous.is_none();
+                let mut carry = stroke.carry;
+                stroke_raster::segment_dabs(
+                    previous.unwrap_or(point),
+                    point,
+                    &mut carry,
+                    stroke_size,
+                    hardness,
+                    spacing,
+                    dimensions,
+                    is_first,
+                    stroke.aa_mode,
+                    |pt, alpha| {
+                        apply_sample(
+                            pixels,
+                            stroke,
+                            &mut dirty_bounds,
+                            &mut changed,
+                            pt,
+                            0,
+                            alpha,
+                        );
+                    },
+                );
+                stroke.carry = carry;
+            }
+            changed
+        });
+        if edit_result.is_err() {
+            return false;
         }
         if changed {
-            self.layer_changes.layers.insert(stroke.layer);
+            self.layer_changes.layers.insert(layer);
         }
         if let Some((min, max)) = dirty_bounds {
             self.mark_dirty_point(min);

@@ -106,6 +106,81 @@ impl PathSink for PolylineSink {
     }
 }
 
+/// Curve flattening tolerance in canvas pixels. Tightening below `jflib-gfx`'s
+/// `0.2 px` default removes visible chord faceting on large ellipses, curves,
+/// and smooth freeform paths in Analytical AA mode.
+pub(crate) const CURVE_TOLERANCE_PX: f32 = 0.05;
+
+/// Traces a smooth closed centripetal (`alpha = 0.5`) Catmull-Rom spline
+/// through `pts`, avoiding overshoot loops when chord lengths vary sharply
+/// (such as across a long closing chord). Deduplicates near-coincident
+/// consecutive points and falls back to straight segments when fewer than 3
+/// distinct points remain.
+fn trace_closed_catmull_rom(path: &mut GfxPath, pts: &[Vec2], scale: f32) {
+    let mut clean: Vec<Vec2> = Vec::with_capacity(pts.len());
+    for &pt in pts {
+        if clean
+            .last()
+            .is_none_or(|prev| (*prev - pt).length_sq() >= 1e-6)
+        {
+            clean.push(pt);
+        }
+    }
+    while clean.len() > 1 && (clean[0] - *clean.last().expect("non-empty")).length_sq() < 1e-6 {
+        clean.pop();
+    }
+    let n = clean.len();
+    if n < 3 {
+        super::vector_tools::trace_path(
+            path,
+            clean.iter().map(|pt| (pt.x * scale, pt.y * scale)),
+            false,
+        );
+        return;
+    }
+
+    // Centripetal knot interval `|b - a|^0.5` via two IEEE-754 square roots
+    // (rule A7 deterministic across platforms).
+    let knot = |a: Vec2, b: Vec2| -> f32 {
+        let d = b - a;
+        (d.x * d.x + d.y * d.y).sqrt().sqrt().max(1e-4)
+    };
+    let mut d = Vec::with_capacity(n);
+    for i in 0..n {
+        d.push(knot(clean[i], clean[(i + 1) % n]));
+    }
+
+    path.move_f(clean[0].x * scale, clean[0].y * scale);
+    for i in 0..n {
+        let prev = (i + n - 1) % n;
+        let next = (i + 1) % n;
+        let next2 = (i + 2) % n;
+        let p0 = clean[prev];
+        let p1 = clean[i];
+        let p2 = clean[next];
+        let p3 = clean[next2];
+        let d01 = d[prev];
+        let d12 = d[i];
+        let d23 = d[next];
+
+        // Non-uniform Catmull-Rom cubic Hermite tangents scaled by `d12 / 3`:
+        // reduces identically to `(p2 - p0) / 6` when `d01 == d12 == d23` while
+        // keeping handles tightly bounded across disparate chord lengths.
+        let m1_scaled =
+            (p1 - p0) * (d12 * d12 / (d01 * (d01 + d12))) + (p2 - p1) * (d01 / (d01 + d12));
+        let m2_scaled =
+            (p2 - p1) * (d23 / (d12 + d23)) + (p3 - p2) * (d12 * d12 / (d23 * (d12 + d23)));
+        let c1 = p1 + m1_scaled / 3.0;
+        let c2 = p2 - m2_scaled / 3.0;
+        path.cubic_f(
+            (c1.x * scale, c1.y * scale),
+            (c2.x * scale, c2.y * scale),
+            (p2.x * scale, p2.y * scale),
+        );
+    }
+    path.close();
+}
+
 /// Builds the rasterization [`GfxPath`] for `kind` inside `bounds` with `affine`
 /// and coordinate `scale`.
 pub(crate) fn build_gfx_path(
@@ -117,12 +192,17 @@ pub(crate) fn build_gfx_path(
     scale: f32,
 ) -> GfxPath {
     let mut path = GfxPath::default();
+    path.set_tolerance(CURVE_TOLERANCE_PX * scale);
     if kind == ShapeKind::Freeform {
-        super::vector_tools::trace_path(
-            &mut path,
-            freeform_pts.iter().map(|pt| (pt.x * scale, pt.y * scale)),
-            freeform_pts.len() >= 3,
-        );
+        if freeform_pts.len() >= 3 {
+            trace_closed_catmull_rom(&mut path, freeform_pts, scale);
+        } else {
+            super::vector_tools::trace_path(
+                &mut path,
+                freeform_pts.iter().map(|pt| (pt.x * scale, pt.y * scale)),
+                false,
+            );
+        }
         return path;
     }
 

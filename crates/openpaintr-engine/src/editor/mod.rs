@@ -14,7 +14,7 @@ use std::{
     io, mem,
 };
 
-use openpaintr_core::{Document, Pixel, try_vec_filled};
+use openpaintr_core::{Document, Pixel, Pixels, try_vec_filled};
 
 use self::{
     history::{Edit, HistoryEntry, Restoring},
@@ -289,6 +289,13 @@ impl Editor {
     pub fn active_pixels(&self) -> io::Result<&[Pixel]> {
         self.document
             .layer_pixels(self.selected)
+            .ok_or_else(|| failed(MISSING_ACTIVE_LAYER))
+    }
+
+    /// A shared O(1) handle to the pixels of the selected layer.
+    pub fn active_pixels_shared(&self) -> io::Result<Pixels> {
+        self.document
+            .layer_pixels_shared(self.selected)
             .ok_or_else(|| failed(MISSING_ACTIVE_LAYER))
     }
 

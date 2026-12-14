@@ -29,13 +29,26 @@ jobs:
         include:
           - runner: macos-latest
             target: aarch64-apple-darwin
-          - runner: macos-13
+          - runner: macos-15-intel
             target: x86_64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install the Rust toolchain
-        run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }},wasm32-wasip2
+        id: rust
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }},wasm32-wasip2
+          echo "release=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Cargo downloads and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: preview-${{ runner.os }}-${{ matrix.target }}-${{ steps.rust.outputs.release }}-${{ hashFiles('Cargo.lock', 'sdk/**/Cargo.lock') }}
+          restore-keys: preview-${{ runner.os }}-${{ matrix.target }}-${{ steps.rust.outputs.release }}-
 
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}

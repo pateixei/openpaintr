@@ -16,6 +16,7 @@ macro_rules! messages {
 messages! {
     CARRY_TOO_LARGE = "operation-carry-too-large" => "The operation passed more data between strips than allowed";
     DUPLICATE_OPERATION = "operation-duplicate" => "An operation with this identifier is already registered";
+    OPERATION_FAILED = "operation-failed" => "The operation stopped unexpectedly";
     EMPTY_SELECTION = "empty-selection" => "Empty selection";
     INVALID_OPERATION = "operation-invalid-description" => "The operation describes itself incorrectly";
     INVALID_PARAMETER = "operation-invalid-parameter" => "Invalid operation parameter";
@@ -23,6 +24,7 @@ messages! {
     INVALID_PREVIEW_SIZE = "invalid-preview-size" => "Invalid preview size";
     MISSING_ACTIVE_LAYER = "missing-active-layer" => "No active layer";
     NOT_A_REGULAR_FILE = "error.not-a-regular-file" => "The path is not a regular file.";
+    REDUCTION_TOO_LARGE = "operation-reduction-too-large" => "The operation produced more summary data than allowed";
     RESERVED_OPERATION_ID = "operation-reserved-id" => "This identifier is reserved for OpenPaintR's own operations";
     SOURCE_TOO_LARGE = "operation-source-too-large" => "The operation asked to read more of the image than one call may read";
 }

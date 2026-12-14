@@ -515,22 +515,28 @@ Zoom 8663923128bc959b\n\
 // - EyedropperComposite right-click secondary color, SelectionRelocate button exclusion
 // - SelectSquare live binding without hardcoded Shift, Zoom deselects_outside=false + press_doc
 // - Gradient SSAA Bayer dithering & Analytical ellipse_coverage margin
+// - Lote 2 UI/UX improvements (owner-approved): live brush radius hover circle,
+//   overscroll backdrop panning, and profile-aware ZoomOut cursor
+// - Lote 9 Option B shape AA & canvas presentation (owner-approved):
+//   TransformState::new defaults to Bilinear resampling, physical-pixel canvas
+//   rect snapping, 0.05px curve tolerance, single-pass ShapeFillMode::Both,
+//   JOIN_MITER on polygonal shapes, and smooth Catmull-Rom Freeform
 const GOLDEN: &[(&str, u64)] = &[
-    ("Brush", 0x537e_d933_eb37_a344),
-    ("Pencil", 0x7af5_7d28_7fbb_3823),
-    ("Bucket", 0x2ea4_83ec_dbb6_5fee),
-    ("Eraser", 0xe4f7_384a_e512_7982),
-    ("Eyedropper", 0x2916_c73c_1a27_ca7b),
-    ("CloneStamp", 0x222e_9df6_5616_0774),
-    ("Recolor", 0x76d6_de2c_0167_e575),
-    ("Gradient", 0xd9b8_c0e4_7712_21c2),
-    ("LineCurve", 0xd3dc_a12a_98d8_bef2),
-    ("DrawShape", 0x01d9_c1a2_dc42_ddb2),
+    ("Brush", 0x3cc7_d042_815e_fa69),
+    ("Pencil", 0x59d4_1581_d83b_3a8f),
+    ("Bucket", 0xe773_5b48_fbef_9095),
+    ("Eraser", 0x0031_e09e_375e_6d80),
+    ("Eyedropper", 0xa834_14b3_508c_36ee),
+    ("CloneStamp", 0xbc6f_ca1d_96a5_81c9),
+    ("Recolor", 0x7d4a_c558_e28b_18ab),
+    ("Gradient", 0x9fb2_51d0_19e1_c3b1),
+    ("LineCurve", 0x69ea_afe6_6dd1_f37b),
+    ("DrawShape", 0x7491_cca6_1dd2_c25d),
     ("Text", 0xed47_6463_3592_6fc0),
-    ("Select(Rectangle)", 0x557f_7aa0_cb2d_6ebf),
-    ("Select(Ellipse)", 0x8cb7_6b87_57b7_c07c),
-    ("Lasso", 0x53c3_c326_a8a9_8811),
-    ("Wand", 0xa30f_909f_5cac_dc3d),
-    ("Pan", 0x2065_4ea7_e39d_d2f8),
-    ("Zoom", 0x925c_ab35_af6e_cb5d),
+    ("Select(Rectangle)", 0x020d_818a_02c8_fc73),
+    ("Select(Ellipse)", 0x40fc_18c8_eca7_fab4),
+    ("Lasso", 0x67c3_33e4_e0ad_d87e),
+    ("Wand", 0x5521_265a_543a_c6b1),
+    ("Pan", 0xd7f1_3684_3ff4_b3c4),
+    ("Zoom", 0x7733_807b_8e8e_3e57),
 ];

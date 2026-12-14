@@ -97,7 +97,13 @@ impl Codec for JxrCodec {
     }
 
     fn decode(&self, input: &mut dyn Source, job: &Job) -> io::Result<Decoded> {
-        jflib::decode_with_metadata(input, job, img_jxr::decode, Loss::Animation)
+        jflib::decode_with_metadata(
+            input,
+            job,
+            img_jxr::decode,
+            Loss::Animation,
+            FORMAT.capabilities.metadata,
+        )
     }
 
     fn preview(&self, options: &Options, pixels: &mut [Pixel]) {
@@ -111,10 +117,11 @@ impl Codec for JxrCodec {
         if options.integer("quality").unwrap_or(0) >= LOSSLESS_QUALITY {
             losses.retain(|loss| *loss != Loss::Lossy);
         }
-        let opaque = document
-            .composite()
-            .is_ok_and(|pixels| pixels.iter().all(|pixel| pixel.0[3] == 255));
-        if options.choice("depth").is_ok_and(|depth| depth == "24") && !opaque {
+        if options.choice("depth").is_ok_and(|depth| depth == "24")
+            && !document
+                .composite()
+                .is_ok_and(|pixels| pixels.iter().all(|pixel| pixel.0[3] == 255))
+        {
             losses.push(Loss::TransparencyRemoved);
         }
         losses
@@ -151,6 +158,7 @@ impl Codec for JxrCodec {
             img_jxr::enc::encode,
             output,
             job,
+            FORMAT.capabilities.metadata,
         )
     }
 }

@@ -45,6 +45,35 @@ impl Default for ChannelLevels {
     }
 }
 
+/// Static parameter keys `[input_low, input_high, gamma, output_low, output_high]`
+/// for the standard RGB channels, avoiding heap allocations on hot paths.
+fn channel_keys(channel: &str) -> Option<[&'static str; 5]> {
+    match channel {
+        "red" => Some([
+            "red_input_low",
+            "red_input_high",
+            "red_gamma",
+            "red_output_low",
+            "red_output_high",
+        ]),
+        "green" => Some([
+            "green_input_low",
+            "green_input_high",
+            "green_gamma",
+            "green_output_low",
+            "green_output_high",
+        ]),
+        "blue" => Some([
+            "blue_input_low",
+            "blue_input_high",
+            "blue_gamma",
+            "blue_output_low",
+            "blue_output_high",
+        ]),
+        _ => None,
+    }
+}
+
 impl ChannelLevels {
     /// The settings the Auto button gives a channel with this histogram, which
     /// do what Auto-Level does; the defaults where that leaves it as it is.
@@ -83,6 +112,21 @@ impl ChannelLevels {
     /// `channel`'s settings among `params`, ordered.
     pub fn read(params: &ParamBag, channel: &str) -> Self {
         let default = Self::default();
+        if let Some([in_low, in_high, gamma, out_low, out_high]) = channel_keys(channel) {
+            let value = |key: &str, default: u8| {
+                params
+                    .int(key)
+                    .map_or(default, |value| value.clamp(0, 255) as u8)
+            };
+            return Self {
+                input_low: value(in_low, default.input_low),
+                input_high: value(in_high, default.input_high),
+                gamma: params.float(gamma).unwrap_or(default.gamma),
+                output_low: value(out_low, default.output_low),
+                output_high: value(out_high, default.output_high),
+            }
+            .ordered();
+        }
         let value = |name: &str, default: u8| {
             params
                 .int(&format!("{channel}_{name}"))
@@ -202,21 +246,36 @@ impl Operation for Levels {
         Ok(valid)
     }
 
+    fn precompute(&self, _: &OperationContext, params: &ParamBag) -> io::Result<Option<Vec<u8>>> {
+        let mut tables = Vec::with_capacity(3 * 256);
+        for channel in CHANNELS {
+            tables.extend_from_slice(&ChannelLevels::read(params, channel).table());
+        }
+        Ok(Some(tables))
+    }
+
     fn render_tile(
         &self,
         _: &OperationContext,
         params: &ParamBag,
-        _: Option<&[u8]>,
+        reduction: Option<&[u8]>,
         src: &TileView<'_>,
         out: &mut [Pixel],
         _cancel: &CancelToken,
     ) -> io::Result<()> {
-        let tables = CHANNELS.map(|channel| ChannelLevels::read(params, channel).table());
+        let fallback;
+        let tables = match reduction.filter(|bytes| bytes.len() == 3 * 256) {
+            Some(bytes) => bytes,
+            None => {
+                fallback = CHANNELS.map(|channel| ChannelLevels::read(params, channel).table());
+                fallback.as_flattened()
+            }
+        };
         for (out, &Pixel([r, g, b, a])) in out.iter_mut().zip(src.pixels) {
             *out = Pixel([
-                tables[0][usize::from(r)],
-                tables[1][usize::from(g)],
-                tables[2][usize::from(b)],
+                tables[usize::from(r)],
+                tables[256 + usize::from(g)],
+                tables[512 + usize::from(b)],
                 a,
             ]);
         }
@@ -389,6 +448,96 @@ mod tests {
         let counts = histogram(&ctx, editor.active_pixels()?, editor.selection.as_ref());
         assert_eq!((counts[0][1], counts[1][2], counts[2][3]), (12, 12, 12));
         assert_eq!(counts[0].iter().sum::<u64>(), 12);
+        Ok(())
+    }
+
+    #[test]
+    fn multi_tile_auto_level_and_precomputed_levels_match_exactly() -> io::Result<()> {
+        // 300x300 spans 2x2 tiles (4 tiles > 1) so parallel reduction and
+        // precomputed LUT paths both run across multiple tiles.
+        let (w, h) = (300_u32, 300_u32);
+        let source: Vec<Pixel> = (0..(w * h) as usize)
+            .map(|i| {
+                let (x, y) = (i as u32 % w, i as u32 / w);
+                Pixel([
+                    (20 + (x * 180 / w)) as u8,
+                    (30 + (y * 170 / h)) as u8,
+                    (15 + ((x + y) * 190 / (w + h))) as u8,
+                    255,
+                ])
+            })
+            .collect();
+        let registry = Registry::builtin();
+        let run = |id: &str, params: &dyn Fn(&Editor) -> ParamBag| -> io::Result<Vec<Pixel>> {
+            let mut document = Document::new(w, h)?;
+            document.layer_pixels_mut(0)?.copy_from_slice(&source);
+            let mut editor = Editor::new(document);
+            editor.selection = Some(Selection::new(Shape::Ellipse, (10, 10), (289, 289)));
+            let params = params(&editor);
+            apply_to_editor(
+                &mut editor,
+                registry.get(id).expect("registered").as_ref(),
+                (Pixel::default(), Pixel::default(), 0),
+                &params,
+                &CancelToken::default(),
+            )?;
+            Ok(editor.active_pixels()?.to_vec())
+        };
+        let auto = run("openpaintr.auto_level", &|_| ParamBag::new())?;
+        let levels = run("openpaintr.levels", &|editor| {
+            let ctx = OperationContext::for_editor(editor, Pixel::default(), Pixel::default(), 0);
+            let pixels = editor.active_pixels().expect("layer");
+            let counts = histogram(&ctx, pixels, editor.selection.as_ref());
+            let mut params = ParamBag::new();
+            for (channel, counts) in CHANNELS.iter().zip(&counts) {
+                ChannelLevels::auto(counts).write(&mut params, channel);
+            }
+            params
+        })?;
+        assert_ne!(auto, source);
+        assert_eq!(auto, levels);
+
+        // Verify direct `render_tile` fallback when `reduction` is `None` matches
+        // the `precompute` path bit-for-bit.
+        let levels_op = registry.get("openpaintr.levels").expect("levels");
+        let mut params = ParamBag::new();
+        ChannelLevels {
+            input_low: 16,
+            input_high: 220,
+            gamma: 1.4,
+            output_low: 10,
+            output_high: 240,
+        }
+        .write(&mut params, "red");
+        let ctx = OperationContext {
+            size: (4, 1),
+            dpi_x: 96.0,
+            dpi_y: 96.0,
+            primary: Pixel::default(),
+            secondary: Pixel::default(),
+            selection_bounds: None,
+            seed: 0,
+        };
+        let pre = levels_op.precompute(&ctx, &params)?.expect("tables");
+        let tile = [
+            Pixel([0, 100, 200, 255]),
+            Pixel([80, 120, 160, 200]),
+            Pixel([180, 60, 40, 128]),
+            Pixel([255, 255, 255, 255]),
+        ];
+        let view = TileView {
+            origin: (0, 0),
+            size: (4, 1),
+            halo: 0,
+            pixels: &tile,
+            sources: &[],
+        };
+        let cancel = CancelToken::default();
+        let mut with_pre = vec![Pixel::default(); 4];
+        let mut without_pre = vec![Pixel::default(); 4];
+        levels_op.render_tile(&ctx, &params, Some(&pre), &view, &mut with_pre, &cancel)?;
+        levels_op.render_tile(&ctx, &params, None, &view, &mut without_pre, &cancel)?;
+        assert_eq!(with_pre, without_pre);
         Ok(())
     }
 }

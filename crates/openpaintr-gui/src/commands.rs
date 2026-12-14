@@ -176,6 +176,8 @@ impl App {
                 });
             }
             FlipImageX | FlipImageY | RotateCw | RotateCcw | RotateHalf => {
+                self.finish_opacity();
+                self.commit_active_session();
                 let operation = match command {
                     FlipImageX => Orthogonal::FlipX,
                     FlipImageY => Orthogonal::FlipY,
@@ -188,6 +190,8 @@ impl App {
                 self.install_geometry(result, selected, operation.label_key());
             }
             Flatten => {
+                self.finish_opacity();
+                self.commit_active_session();
                 let result = geometry::flatten(
                     &self.tab().editor.document,
                     super::i18n::logical_text("merged-image"),

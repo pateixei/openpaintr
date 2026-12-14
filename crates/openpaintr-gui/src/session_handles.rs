@@ -46,8 +46,10 @@ impl SessionHandles for LineCurveSession {
                         _ => {}
                     }
                 }
-                self.points[idx] = next;
-                changed = true;
+                if self.points[idx] != next {
+                    self.points[idx] = next;
+                    changed = true;
+                }
             }
         }
 
@@ -62,8 +64,11 @@ impl SessionHandles for LineCurveSession {
             || points,
         ) {
             let delta = current - drag.origin;
-            self.points = drag.start.map(|p| p + delta);
-            changed = true;
+            let next = drag.start.map(|p| p + delta);
+            if self.points != next {
+                self.points = next;
+                changed = true;
+            }
         }
 
         let painter = ui.painter();
@@ -152,7 +157,7 @@ impl SessionHandles for ShapeSession {
                 continue;
             };
             let shift = ui.ctx().input(|i| i.modifiers.shift);
-            self.affine = match grip {
+            let next = match grip {
                 ShapeGrip::Corner(idx) => drag.start.scale_from_anchor(
                     world(drag.origin),
                     world(current),
@@ -169,7 +174,10 @@ impl SessionHandles for ShapeSession {
                         .rotate_from_drag(world(drag.origin), world(current), shift)
                 }
             };
-            changed = true;
+            if self.affine != next {
+                self.affine = next;
+                changed = true;
+            }
         }
 
         let affine = self.affine;
@@ -182,11 +190,14 @@ impl SessionHandles for ShapeSession {
             || affine,
         ) {
             let d = current - drag.origin;
-            self.affine.shift = (
+            let next_shift = (
                 drag.start.shift.0 + f64::from(d.x),
                 drag.start.shift.1 + f64::from(d.y),
             );
-            changed = true;
+            if self.affine.shift != next_shift {
+                self.affine.shift = next_shift;
+                changed = true;
+            }
         }
 
         paint_affine_box(ui.painter(), points, &[], top, rotation);
@@ -228,6 +239,7 @@ impl SessionHandles for GradientSession {
                 continue;
             };
             let constrain = ui.ctx().input(|i| i.modifiers.shift);
+            let before = (self.start, self.end);
             match handle {
                 GradientHandle::Start => self.start = snap_if(self.end, current, constrain),
                 GradientHandle::End => self.end = snap_if(self.start, current, constrain),
@@ -238,7 +250,9 @@ impl SessionHandles for GradientSession {
                     self.end = orig_end + delta;
                 }
             }
-            changed = true;
+            if (self.start, self.end) != before {
+                changed = true;
+            }
         }
 
         let painter = ui.painter();
@@ -288,8 +302,11 @@ impl SessionHandles for TextSession {
             false,
             || anchor,
         ) {
-            self.anchor = drag.start + (current - drag.origin);
-            changed = true;
+            let next = drag.start + (current - drag.origin);
+            if self.anchor != next {
+                self.anchor = next;
+                changed = true;
+            }
         }
 
         let painter = ui.painter();

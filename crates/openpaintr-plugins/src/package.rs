@@ -136,6 +136,11 @@ pub fn read_entries_from_bytes(bytes: &[u8]) -> io::Result<Entries> {
         if !is_safe_archive_path(&name) {
             return Err(path_error(name));
         }
+        if entry.is_symlink() {
+            return Err(package_error(format!(
+                "symlinks are not allowed in package: {name}"
+            )));
+        }
         if !seen_names.insert(name.clone()) {
             return Err(package_error(format!("duplicate archive entry: {name}")));
         }
@@ -180,12 +185,15 @@ pub fn read_entries_from_bytes(bytes: &[u8]) -> io::Result<Entries> {
 /// `manifest.json`, `ui.json`, the module the manifest names, and `i18n/*.json`.
 /// A missing file is left out; the checks report it.
 pub fn read_directory(dir: &Path) -> io::Result<Entries> {
+    const MAX_DIR_SCAN: usize = MAX_ENTRIES * 4;
+
     let mut entries = Entries::new();
-    let manifest_path = dir.join("manifest.json");
-    if !manifest_path.is_file() {
+    let mut total_bytes = 0_u64;
+    let Some(manifest_bytes) =
+        read_directory_file(dir, "manifest.json", &mut total_bytes, &entries)?
+    else {
         return Ok(entries);
-    }
-    let manifest_bytes = openpaintr_engine::files::read_capped(&manifest_path, MAX_ENTRY_BYTES)?;
+    };
     // A manifest that does not parse names no module; the checks report why.
     let wasm_name = manifest::parse_manifest(&manifest_bytes)
         .ok()
@@ -194,28 +202,154 @@ pub fn read_directory(dir: &Path) -> io::Result<Entries> {
     let mut names = vec!["ui.json".to_owned()];
     names.extend(wasm_name);
     for name in names {
-        let path = dir.join(&name);
-        if path.is_file() {
-            let bytes = openpaintr_engine::files::read_capped(&path, MAX_ENTRY_BYTES)?;
+        if !is_safe_archive_path(&name) || name.ends_with('/') {
+            return Err(path_error(name));
+        }
+        if let Some(bytes) = read_directory_file(dir, &name, &mut total_bytes, &entries)? {
             entries.insert(name, bytes);
         }
     }
     let translations = dir.join("i18n");
-    if translations.is_dir() {
-        let mut files: Vec<_> = std::fs::read_dir(&translations)?
-            .collect::<io::Result<Vec<_>>>()?
-            .into_iter()
-            .map(|entry| entry.path())
-            .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "json"))
-            .collect();
-        files.sort();
-        for path in files {
-            let file = path.file_name().unwrap_or_default().to_string_lossy();
-            let bytes = openpaintr_engine::files::read_capped(&path, MAX_ENTRY_BYTES)?;
-            entries.insert(format!("i18n/{file}"), bytes);
+    match std::fs::symlink_metadata(&translations) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(package_error("symlinks are not allowed in package: i18n"));
         }
+        Ok(meta) if meta.file_type().is_dir() => {
+            let mut files: Vec<String> = Vec::new();
+            let mut scanned = 0_usize;
+            for entry in std::fs::read_dir(&translations)? {
+                scanned += 1;
+                if scanned > MAX_DIR_SCAN {
+                    return Err(package_error(format!(
+                        "too many entries in i18n directory (> {MAX_DIR_SCAN})"
+                    )));
+                }
+                let entry = entry?;
+                let file_type = entry.file_type()?;
+                let path = entry.path();
+                if file_type.is_symlink() {
+                    return Err(package_error(format!(
+                        "symlinks are not allowed in package: {}",
+                        path.display()
+                    )));
+                }
+                if !file_type.is_file() {
+                    continue;
+                }
+                let file = entry
+                    .file_name()
+                    .into_string()
+                    .map_err(|raw| path_error(raw.to_string_lossy()))?;
+                if !Path::new(&file)
+                    .extension()
+                    .is_some_and(|ext| ext == "json")
+                {
+                    continue;
+                }
+                let archive_name = format!("i18n/{file}");
+                if !is_safe_archive_path(&archive_name) {
+                    return Err(path_error(archive_name));
+                }
+                if entries.len() + files.len() >= MAX_ENTRIES {
+                    return Err(package_error(format!(
+                        "too many entries ({} > {MAX_ENTRIES})",
+                        entries.len() + files.len() + 1
+                    )));
+                }
+                files.push(archive_name);
+            }
+            files.sort();
+            for archive_name in files {
+                if let Some(bytes) =
+                    read_directory_file(dir, &archive_name, &mut total_bytes, &entries)?
+                {
+                    entries.insert(archive_name, bytes);
+                }
+            }
+        }
+        Ok(_) => {}
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
     }
     Ok(entries)
+}
+
+fn reject_symlinks_under(dir: &Path, relative: &str) -> io::Result<()> {
+    let mut current = dir.to_path_buf();
+    for segment in relative.split('/') {
+        current.push(segment);
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(package_error(format!(
+                    "symlinks are not allowed in package: {relative}"
+                )));
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
+}
+
+fn read_directory_file(
+    dir: &Path,
+    relative: &str,
+    total_bytes: &mut u64,
+    entries: &Entries,
+) -> io::Result<Option<Vec<u8>>> {
+    reject_symlinks_under(dir, relative)?;
+    let path = dir.join(relative);
+    let meta = match std::fs::symlink_metadata(&path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    if meta.file_type().is_symlink() {
+        return Err(package_error(format!(
+            "symlinks are not allowed in package: {relative}"
+        )));
+    }
+    if !meta.file_type().is_file() {
+        return Ok(None);
+    }
+    if entries.len() >= MAX_ENTRIES {
+        return Err(package_error(format!(
+            "too many entries ({} > {MAX_ENTRIES})",
+            entries.len() + 1
+        )));
+    }
+    if meta.len() > MAX_ENTRY_BYTES {
+        return Err(package_error(format!(
+            "entry {relative} exceeds {MAX_ENTRY_BYTES} bytes"
+        )));
+    }
+    let remaining = MAX_TOTAL_UNCOMPRESSED_BYTES.saturating_sub(*total_bytes);
+    if meta.len() > remaining {
+        return Err(package_error(format!(
+            "total uncompressed size exceeds {MAX_TOTAL_UNCOMPRESSED_BYTES} bytes"
+        )));
+    }
+    let cap = MAX_ENTRY_BYTES.min(remaining);
+    let bytes = openpaintr_engine::files::read_capped(&path, cap).map_err(|err| {
+        if matches!(
+            err.kind(),
+            io::ErrorKind::FileTooLarge | io::ErrorKind::InvalidInput
+        ) {
+            package_error(format!("entry {relative} exceeds size limit ({cap} bytes)"))
+        } else {
+            err
+        }
+    })?;
+    *total_bytes = total_bytes
+        .checked_add(bytes.len() as u64)
+        .filter(|&sum| sum <= MAX_TOTAL_UNCOMPRESSED_BYTES)
+        .ok_or_else(|| {
+            package_error(format!(
+                "total uncompressed size exceeds {MAX_TOTAL_UNCOMPRESSED_BYTES} bytes"
+            ))
+        })?;
+    Ok(Some(bytes))
 }
 
 fn read_entry(
@@ -234,8 +368,15 @@ fn read_entry(
             "expected file, found directory: {name}"
         )));
     }
+    if file.is_symlink() {
+        return Err(package_error(format!(
+            "symlinks are not allowed in package: {name}"
+        )));
+    }
+    let remaining = MAX_TOTAL_UNCOMPRESSED_BYTES.saturating_sub(*total_read);
+    let effective_cap = cap.min(remaining);
     let mut bytes = Vec::new();
-    file.take(cap.saturating_add(1))
+    file.take(effective_cap.saturating_add(1))
         .read_to_end(&mut bytes)
         .map_err(|err| package_error(err.to_string()))?;
     if bytes.len() as u64 > cap {
@@ -254,11 +395,20 @@ fn read_entry(
     Ok(Some(bytes))
 }
 
-fn is_safe_archive_path(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with('/')
-        && !name.contains("..")
-        && !name.contains('\\')
-        && !name.contains(':')
-        && !name.contains('\0')
+pub(crate) fn is_safe_archive_path(name: &str) -> bool {
+    if name.is_empty()
+        || name.starts_with('/')
+        || name.contains('\\')
+        || name.contains(':')
+        || name.chars().any(char::is_control)
+    {
+        return false;
+    }
+    let trimmed = name.strip_suffix('/').unwrap_or(name);
+    if trimmed.is_empty() {
+        return false;
+    }
+    trimmed
+        .split('/')
+        .all(|segment| !segment.is_empty() && segment != "." && segment != "..")
 }

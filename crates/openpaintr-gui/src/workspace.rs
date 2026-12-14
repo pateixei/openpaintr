@@ -11,7 +11,9 @@ use super::thumbnails::Thumbnails;
 use super::view::View;
 use super::{App, DEFAULT_SIZE, i18n, tool_icons};
 use eframe::egui;
-use eframe::egui::{Color32, PointerButton, Rect, RichText, TextureHandle, Vec2, pos2, vec2};
+use eframe::egui::{
+    Color32, PointerButton, Rect, RichText, TextureHandle, TextureOptions, Vec2, pos2, vec2,
+};
 use openpaintr_core::Document;
 use openpaintr_core::LayerMeta;
 use openpaintr_engine::files::SaveFormat;
@@ -76,6 +78,10 @@ pub(super) struct DocumentTab {
     pub(super) clone_offset: Option<(i64, i64)>,
     pub(super) zoom_drag: Option<(PointerButton, egui::Pos2, Vec2, f32, bool)>,
     pub(super) image: Option<TextureHandle>,
+    pub(super) image_options: Option<TextureOptions>,
+    pub(super) image_corner: Option<Color32>,
+    pub(super) image_mip_level: u32,
+    pub(super) image_source_size: Point,
     pub(super) thumbnails: Thumbnails,
     /// What the texture shows while a session previews the active layer.
     pub(super) preview: PreviewState,
@@ -138,7 +144,7 @@ impl App {
         tab.editor.finish_stroke();
         tab.pan_gesture = None;
         self.active_tab = index;
-        self.notice = None;
+        self.clear_notice();
     }
 
     pub(super) fn cycle_tab(&mut self, delta: isize) {
@@ -184,7 +190,7 @@ impl App {
             self.tabs.push(tab);
             self.active_tab = self.tabs.len() - 1;
         }
-        self.notice = None;
+        self.clear_notice();
     }
 
     pub(super) fn close_tab_at(&mut self, index: usize) {
@@ -193,7 +199,7 @@ impl App {
                 Ok(document) => {
                     self.tabs[0] = DocumentTab::new(document, String::new(), None);
                     self.active_tab = 0;
-                    self.notice = None;
+                    self.clear_notice();
                 }
                 Err(error) => self.report(Err(error), ""),
             }
@@ -205,7 +211,7 @@ impl App {
         } else if index < self.active_tab {
             self.active_tab -= 1;
         }
-        self.notice = None;
+        self.clear_notice();
     }
 
     pub(super) fn finish_empty_close(&mut self, ctx: &egui::Context, scope: CloseScope) {
@@ -526,6 +532,10 @@ impl DocumentTab {
             clone_offset: None,
             zoom_drag: None,
             image: None,
+            image_options: None,
+            image_corner: None,
+            image_mip_level: 0,
+            image_source_size: (0, 0),
             thumbnails: Thumbnails::default(),
             preview: PreviewState::default(),
             activated: 0,
@@ -548,6 +558,7 @@ impl DocumentTab {
     pub(super) fn is_untouched_default(&self) -> bool {
         !self.editor.has_edits()
             && !self.editor.can_redo()
+            && self.session.is_none()
             && self.project_path.is_none()
             && self.name.is_empty()
     }

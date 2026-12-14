@@ -5,6 +5,7 @@ use super::*;
 #[test]
 fn dragging_a_shape_uploads_only_what_it_covers() -> io::Result<()> {
     let mut driver = TestDriver::new(Document::new(2048, 1440)?);
+    driver.app.tab_mut().zoom = Some(1.0);
     driver.step();
     let mut session = ShapeSession::new(
         vec2(100.0, 100.0),
@@ -48,6 +49,225 @@ fn dragging_a_shape_uploads_only_what_it_covers() -> io::Result<()> {
     // Ending the session redraws the canvas.
     driver.app.tab_mut().session = None;
     assert_eq!(uploads(&mut driver), [[2048, 1440]]);
+    Ok(())
+}
+
+#[test]
+fn zoomed_out_shape_drag_uses_mipmapped_incremental_uploads() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(2048, 1440)?);
+    driver.app.tab_mut().zoom = Some(0.25);
+    driver.step();
+    assert_eq!(driver.app.tab().image_mip_level, 2);
+    assert_eq!(
+        driver.app.tab().image.as_ref().expect("texture").size(),
+        [512, 360]
+    );
+
+    let mut session = ShapeSession::new(
+        vec2(100.0, 100.0),
+        vec2(160.0, 140.0),
+        Pixel([200, 0, 0, 255]),
+        Pixel([0, 200, 0, 255]),
+        ShapeParams {
+            thickness: 3,
+            ..ShapeParams::default()
+        },
+    );
+    let uploads = |driver: &mut TestDriver| -> Vec<[usize; 2]> {
+        driver.app.tab_mut().editor.mark_full_refresh();
+        let output = driver.step();
+        let texture = driver.app.tab().image.as_ref().expect("texture").id();
+        output
+            .textures_delta
+            .set
+            .iter()
+            .filter(|(id, _)| *id == texture)
+            .map(|(_, delta)| delta.image.size())
+            .collect()
+    };
+    driver.app.tab_mut().session = Some(ActiveSession::Shape(session.clone()));
+    assert_eq!(uploads(&mut driver), [[512, 360]]);
+    session.nudge(12.0, 4.0);
+    driver.app.tab_mut().session = Some(ActiveSession::Shape(session));
+    let sizes = uploads(&mut driver);
+    assert_eq!(sizes.len(), 1);
+    let [width, height] = sizes[0];
+    assert!(
+        (16..=28).contains(&width) && (10..=20).contains(&height),
+        "expected mip-aligned partial upload, got {width} x {height}"
+    );
+    Ok(())
+}
+
+#[test]
+fn canvas_texture_filter_adapts_to_physical_scale_and_avoids_premul_halos() -> io::Result<()> {
+    use crate::canvas::refresh::{
+        NEAREST_MAGNIFICATION_THRESHOLD, canvas_texture_options, desired_mip_level,
+        downsample_box_premul, sanitize_scale_factor,
+    };
+    use eframe::egui::TextureFilter;
+
+    // 100% zoom on 1x, 1.5x, and 2x HiDPI displays uses Linear magnification,
+    // and never sets GPU mipmap_mode (which would trigger full-canvas
+    // glGenerateMipmap on incremental partial uploads under glow).
+    for scale in [0.25_f32, 0.75, 1.0, 1.25, 1.5, 2.0, 2.99] {
+        let opts = canvas_texture_options(scale);
+        assert_eq!(opts.magnification, TextureFilter::Linear, "scale {scale}");
+        assert_eq!(opts.mipmap_mode, None, "scale {scale}");
+    }
+    // High magnification switches to crisp Nearest for pixel inspection.
+    let high_opts = canvas_texture_options(NEAREST_MAGNIFICATION_THRESHOLD);
+    assert_eq!(high_opts.magnification, TextureFilter::Nearest);
+    assert_eq!(high_opts.mipmap_mode, None);
+    assert_eq!(
+        canvas_texture_options(4.0).magnification,
+        TextureFilter::Nearest
+    );
+    assert_eq!(sanitize_scale_factor(0.75), 0.75);
+    assert_eq!(sanitize_scale_factor(1.5), 1.5);
+    assert_eq!(sanitize_scale_factor(0.0), 1.0);
+    assert_eq!(sanitize_scale_factor(-1.0), 1.0);
+    assert_eq!(sanitize_scale_factor(f32::NAN), 1.0);
+    assert_eq!(sanitize_scale_factor(f32::INFINITY), 1.0);
+    assert_eq!(desired_mip_level(0.0, 2048, 1440), 0);
+    assert_eq!(desired_mip_level(-0.25, 2048, 1440), 0);
+    assert_eq!(desired_mip_level(f32::NAN, 2048, 1440), 0);
+    assert_eq!(desired_mip_level(0.5, 2048, 1440), 0);
+    assert_eq!(desired_mip_level(0.49, 2048, 1440), 1);
+    assert_eq!(desired_mip_level(0.25, 2048, 1440), 2);
+    assert_eq!(downsample_box_premul(&[], 0, 0, 2).size, [0, 0]);
+
+    // Premultiplied box downsampling of one bright white pixel next to three
+    // transparent black pixels must keep white RGB without dark fringe bleed.
+    let pixels = [
+        Pixel([255, 255, 255, 255]),
+        Pixel([0, 0, 0, 0]),
+        Pixel([0, 0, 0, 0]),
+        Pixel([0, 0, 0, 0]),
+    ];
+    let down = downsample_box_premul(&pixels, 2, 2, 2);
+    assert_eq!(down.size, [1, 1]);
+    let [r, g, b, a] = down.pixels[0].to_srgba_unmultiplied();
+    assert_eq!((r, g, b), (255, 255, 255));
+    assert!((63..=65).contains(&a), "expected ~25% alpha, got {a}");
+
+    // Specialized stride=2 and parallel general paths must match a scalar
+    // premultiplied reference bit-for-bit across opaque, transparent, mixed
+    // alpha, and odd dimensions.
+    for (w, h, stride) in [(8_usize, 6_usize, 2_usize), (7, 5, 2), (7, 5, 4)] {
+        let src: Vec<Pixel> = (0..w * h)
+            .map(|i| match i % 5 {
+                0 => Pixel([255, 10, 20, 255]),
+                1 => Pixel([15, 240, 30, 255]),
+                2 => Pixel([0, 0, 0, 0]),
+                3 => Pixel([120, 180, 210, 137]),
+                _ => Pixel([40, 60, 80, 255]),
+            })
+            .collect();
+        let actual = downsample_box_premul(&src, w, h, stride);
+        let mip_w = w.div_ceil(stride);
+        let mip_h = h.div_ceil(stride);
+        assert_eq!(actual.size, [mip_w, mip_h]);
+        for my in 0..mip_h {
+            for mx in 0..mip_w {
+                let (mut sr, mut sg, mut sb, mut sa, mut cnt) = (0_u64, 0, 0, 0, 0);
+                for y in my * stride..(my * stride + stride).min(h) {
+                    for x in mx * stride..(mx * stride + stride).min(w) {
+                        let px = src[y * w + x].0;
+                        let a = u64::from(px[3]);
+                        sa += a;
+                        sr += u64::from(px[0]) * a;
+                        sg += u64::from(px[1]) * a;
+                        sb += u64::from(px[2]) * a;
+                        cnt += 1;
+                    }
+                }
+                let half = sa / 2;
+                let expected = if let Some(r) = (sr + half).checked_div(sa) {
+                    Color32::from_rgba_unmultiplied(
+                        r as u8,
+                        ((sg + half) / sa) as u8,
+                        ((sb + half) / sa) as u8,
+                        ((sa + cnt / 2) / cnt) as u8,
+                    )
+                } else {
+                    Color32::TRANSPARENT
+                };
+                assert_eq!(
+                    actual.pixels[my * mip_w + mx],
+                    expected,
+                    "mismatch at ({mx}, {my}) for {w}x{h} stride={stride}"
+                );
+            }
+        }
+    }
+
+    // Crossing the magnification threshold without dirtying pixels updates
+    // sampler options via a 1x1 partial delta (no full-canvas re-upload).
+    let mut driver = TestDriver::new(Document::new(64, 64)?);
+    driver.app.tab_mut().zoom = Some(1.5);
+    driver.step();
+    assert_eq!(
+        driver.app.tab().image_options.map(|o| o.magnification),
+        Some(TextureFilter::Linear)
+    );
+    driver.app.tab_mut().zoom = Some(4.0);
+    let output = driver.step();
+    assert_eq!(
+        driver.app.tab().image_options.map(|o| o.magnification),
+        Some(TextureFilter::Nearest)
+    );
+    let texture = driver.app.tab().image.as_ref().expect("texture").id();
+    let delta_sizes: Vec<[usize; 2]> = output
+        .textures_delta
+        .set
+        .iter()
+        .filter(|(id, _)| *id == texture)
+        .map(|(_, d)| d.image.size())
+        .collect();
+    assert_eq!(delta_sizes, vec![[1, 1]]);
+    Ok(())
+}
+
+#[test]
+fn dragging_a_shape_refreshes_texture_on_the_same_frame() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(128, 128)?);
+    driver.app.tab_mut().zoom = Some(1.0);
+    driver.app.activate_tool(Tool::DrawShape);
+    for _ in 0..2 {
+        driver.step();
+    }
+    let canvas_min = driver
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect
+        .min;
+    let start = canvas_min + vec2(20.0, 20.0);
+    let end = canvas_min + vec2(80.0, 70.0);
+    driver.run(
+        egui::Modifiers::NONE,
+        vec![
+            egui::Event::PointerMoved(start),
+            egui::Event::PointerButton {
+                pos: start,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    let drag_output = driver.run(egui::Modifiers::NONE, vec![egui::Event::PointerMoved(end)]);
+    let texture = driver.app.tab().image.as_ref().expect("texture").id();
+    let updated = drag_output
+        .textures_delta
+        .set
+        .iter()
+        .any(|(id, _)| *id == texture);
+    assert!(
+        updated,
+        "dragging a shape must upload the updated preview in the same frame"
+    );
     Ok(())
 }
 
@@ -1275,5 +1495,126 @@ fn canvas_corner_under_dock_does_not_start_canvas_resize() -> io::Result<()> {
         }
     }
     assert!(!drv.app.has_active_session());
+    Ok(())
+}
+
+#[test]
+fn brush_hover_draws_circle_zoom_alt_cursor_pan_overscroll_and_resize_outside_click()
+-> io::Result<()> {
+    let mut drv = TestDriver::new(Document::new(100, 80)?);
+    drv.step();
+    drv.step();
+    let canvas_rect = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect;
+
+    // 1. Brush hover paints live radius circle outline centered at pointer with exact radius.
+    drv.app.tool = Tool::Brush;
+    drv.app.tool_settings.diameter = 20;
+    let center_pos = canvas_rect.center();
+    let expected_radius = 20.0 * drv.app.tab().display_zoom * 0.5;
+    let out = drv.run(
+        egui::Modifiers::NONE,
+        vec![egui::Event::PointerMoved(center_pos)],
+    );
+    fn has_brush_circle(shape: &egui::Shape, center: egui::Pos2, radius: f32) -> bool {
+        match shape {
+            egui::Shape::Circle(c) => {
+                (c.center - center).length() < 1.0 && (c.radius - radius).abs() < 1.0
+            }
+            egui::Shape::Vec(v) => v.iter().any(|s| has_brush_circle(s, center, radius)),
+            _ => false,
+        }
+    }
+    assert!(
+        out.shapes
+            .iter()
+            .any(|c| has_brush_circle(&c.shape, center_pos, expected_radius)),
+        "expected live brush outline circle at {center_pos:?} with radius {expected_radius}"
+    );
+
+    // 2. Zoom tool cursor follows the active mouse shortcut profile (ZoomIn on Paint.NET, ZoomOut on Adobe Alt).
+    drv.app.tool = Tool::Zoom;
+    let out_pdn = drv.run(
+        egui::Modifiers::ALT,
+        vec![egui::Event::PointerMoved(center_pos)],
+    );
+    assert_eq!(
+        out_pdn.platform_output.cursor_icon,
+        egui::CursorIcon::ZoomIn
+    );
+    let adobe_bindings = MouseAction::ALL
+        .iter()
+        .map(|action| {
+            let gestures = action
+                .defaults(shortcuts::Base::Adobe)
+                .iter()
+                .map(|&g| g.to_owned())
+                .collect();
+            (action.id().to_owned(), gestures)
+        })
+        .collect();
+    drv.app.shortcuts.mouse =
+        crate::mouse_shortcuts::MouseBindings::compile(&adobe_bindings).expect("adobe bindings");
+    let out_adobe = drv.run(
+        egui::Modifiers::ALT,
+        vec![egui::Event::PointerMoved(center_pos)],
+    );
+    assert_eq!(
+        out_adobe.platform_output.cursor_icon,
+        egui::CursorIcon::ZoomOut
+    );
+
+    // 3. Hand tool can start panning in the overscroll backdrop outside the image.
+    drv.app.tool = Tool::Pan;
+    drv.step();
+    let outside = pos2(canvas_rect.left() - 30.0, canvas_rect.center().y);
+    let before = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect;
+    drv.drag(outside, outside + vec2(25.0, 15.0));
+    drv.step();
+    let after = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect;
+    assert!(
+        (after.min.x - (before.min.x + 25.0)).abs() < 2.0
+            && (after.min.y - (before.min.y + 15.0)).abs() < 2.0,
+        "pan from overscroll backdrop failed: before={:?}, after={:?}",
+        before.min,
+        after.min
+    );
+
+    // 4. Canvas resize ignores clicks far from handles instead of snapping size.
+    drv.app.tab_mut().session = Some(ActiveSession::CanvasResize(CanvasResizeSession {
+        original: (100, 80),
+        preview_size: (100, 80),
+        dragging: None,
+        prev_ctrl: false,
+    }));
+    drv.step();
+    let center = drv
+        .ctx
+        .read_response(egui::Id::new(CANVAS_ID))
+        .expect("canvas")
+        .rect
+        .center();
+    drv.click(center, PointerButton::Primary, egui::Modifiers::NONE);
+    assert_eq!(
+        drv.app
+            .tab()
+            .session
+            .as_ref()
+            .and_then(ActiveSession::as_canvas_resize)
+            .expect("still in resize")
+            .preview_size,
+        (100, 80)
+    );
     Ok(())
 }

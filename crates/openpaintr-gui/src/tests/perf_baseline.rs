@@ -356,13 +356,13 @@ fn run_once(
             let pos = at(&driver, 0.5, 0.5);
             send(&mut driver, button(pos, PointerButton::Primary, true));
             let before = driver.app.tab().editor.undo_len();
-            recorder.time("click", || {
+            let click_output = recorder.time("click", || {
                 send(&mut driver, button(pos, PointerButton::Primary, false))
             });
             assert_eq!(driver.app.tab().editor.undo_len(), before + 1);
+            assert_preview(&driver, &click_output);
             recorder.undo_entry(&driver.app);
-            let output = recorder.time("refresh", || driver.step());
-            assert_preview(&driver, &output);
+            recorder.time("refresh", || driver.step());
         }
         "magic_wand" => {
             let mut driver = open(bytes, recorder)?;

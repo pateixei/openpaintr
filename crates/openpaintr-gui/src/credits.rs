@@ -1,5 +1,7 @@
 //! The Credits window: what OpenPaintR is built from, and under which licenses.
 
+use std::sync::OnceLock;
+
 use eframe::egui;
 use eframe::egui::RichText;
 
@@ -104,16 +106,26 @@ pub(super) struct Package {
     pub(super) page: &'static str,
 }
 
-pub(super) fn packages() -> impl Iterator<Item = Package> {
-    PACKAGES.lines().filter_map(|line| {
-        let mut fields = line.split('\t');
-        Some(Package {
-            name: fields.next()?,
-            version: fields.next()?,
-            license: fields.next()?,
-            page: fields.next()?,
-        })
+fn parsed_packages() -> &'static [Package] {
+    static PARSED: OnceLock<Vec<Package>> = OnceLock::new();
+    PARSED.get_or_init(|| {
+        PACKAGES
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split('\t');
+                Some(Package {
+                    name: fields.next()?,
+                    version: fields.next()?,
+                    license: fields.next()?,
+                    page: fields.next()?,
+                })
+            })
+            .collect()
     })
+}
+
+pub(super) fn packages() -> impl Iterator<Item = Package> {
+    parsed_packages().iter().copied()
 }
 
 /// The identifiers in a license expression, such as `MIT OR Apache-2.0`. An

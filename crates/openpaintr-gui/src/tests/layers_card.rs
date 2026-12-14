@@ -401,3 +401,25 @@ fn layer_row_gestures_keep_the_plain_click_and_do_not_overlap() {
     overlap.insert(MouseAction::LayerMenu.id().into(), vec!["Ctrl+Left".into()]);
     assert!(mouse_shortcuts::MouseBindings::compile(&overlap).is_err());
 }
+
+#[test]
+fn enter_confirms_modal_opened_from_focused_layers_card() -> io::Result<()> {
+    let mut drv = three_layers()?;
+    let none = egui::Modifiers::NONE;
+    press(&mut drv, egui::Key::F7, none);
+    assert!(drv.app.layers_clicked);
+    press(&mut drv, egui::Key::Enter, none);
+    assert!(
+        drv.app.layer_dialog.is_some(),
+        "Enter on focused layers card must open Layer Properties"
+    );
+    // One frame arms the modal footer while LAYERS_ID still holds focus.
+    drv.step();
+    assert!(drv.app.layer_dialog.is_some());
+    press(&mut drv, egui::Key::Enter, none);
+    assert!(
+        drv.app.layer_dialog.is_none(),
+        "Enter must confirm Layer Properties even while LAYERS_ID retains focus"
+    );
+    Ok(())
+}

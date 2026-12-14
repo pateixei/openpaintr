@@ -8,6 +8,7 @@ use openpaintr_engine::geometry::{Orthogonal, Resampling};
 #[derive(Debug, Parser)]
 #[command(
     name = "openpaintr",
+    version,
     about = "A raster image editor. These commands work without opening it.",
     after_help = "Without a command, or with `gui`, openpaintr opens the editor.\n\
                   Existing files are never overwritten."

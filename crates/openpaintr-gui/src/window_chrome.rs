@@ -75,6 +75,7 @@ fn caption_button(
 pub struct Requests {
     pub close: bool,
     pub preferences: bool,
+    pub exit_fullscreen: bool,
 }
 
 /// A short vertical line between groups of the title bar.
@@ -108,6 +109,7 @@ pub fn controls(ui: &mut egui::Ui, theme: &mut Theme, fullscreen: bool) -> Reque
     };
     if caption_button(ui, *theme, size_icon, tr(size_label), None) {
         if fullscreen {
+            requests.exit_fullscreen = true;
             ui.ctx()
                 .send_viewport_cmd(ViewportCommand::Fullscreen(false));
         } else {

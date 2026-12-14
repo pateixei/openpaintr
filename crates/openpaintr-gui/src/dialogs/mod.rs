@@ -33,12 +33,21 @@ pub(super) fn modal_over_preview(ctx: &egui::Context, id: &str) -> egui::Modal {
     unshaded(movable(ctx, id), ctx)
 }
 
+/// Maximum center-offset for a draggable modal dialog so its header remains
+/// reachable inside the window even after a resize.
+fn dialog_offset_limit(ctx: &egui::Context) -> egui::Vec2 {
+    ((ctx.content_rect().size() - egui::vec2(120.0, 80.0)) * 0.5).max(egui::Vec2::ZERO)
+}
+
 /// The modal dialog `id`, where its header was dragged to; see [`drag`].
 fn movable(ctx: &egui::Context, id: &str) -> egui::Modal {
     let id = egui::Id::new(id);
-    let offset = ctx
-        .data(|data| data.get_temp::<egui::Vec2>(offset_id(id)))
-        .unwrap_or_default();
+    let limit = dialog_offset_limit(ctx);
+    let offset = ctx.data_mut(|data| {
+        let entry = data.get_temp_mut_or_default::<egui::Vec2>(offset_id(id));
+        *entry = entry.clamp(-limit, limit);
+        *entry
+    });
     let area = egui::Modal::default_area(id).anchor(egui::Align2::CENTER_CENTER, offset);
     egui::Modal::new(id).area(area)
 }
@@ -54,10 +63,10 @@ pub(super) fn drag(ctx: &egui::Context, id: &str, delta: egui::Vec2) {
         return;
     }
     let id = offset_id(egui::Id::new(id));
-    let limit = ctx.content_rect().size() / 2.0;
+    let limit = dialog_offset_limit(ctx);
     ctx.data_mut(|data| {
         let offset = data.get_temp_mut_or_default::<egui::Vec2>(id);
-        *offset = (*offset + delta).clamp(-limit, limit);
+        *offset = (offset.clamp(-limit, limit) + delta).clamp(-limit, limit);
     });
     ctx.request_repaint();
 }
@@ -345,5 +354,51 @@ impl App {
                 self.new_size = Some((width, height));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dragged_modal_offset_reclamps_when_window_shrinks() {
+        let ctx = egui::Context::default();
+        let big = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1280.0, 800.0));
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(big),
+                ..Default::default()
+            },
+            |ctx| {
+                drag(ctx, "test_dlg", egui::vec2(500.0, 300.0));
+            },
+        );
+        let small = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(720.0, 480.0));
+        let mut clamped_limit = egui::Vec2::ZERO;
+        let mut dialog_rect = egui::Rect::NOTHING;
+        for _ in 0..2 {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(small),
+                    ..Default::default()
+                },
+                |ctx| {
+                    clamped_limit = dialog_offset_limit(ctx);
+                    let resp = movable(ctx, "test_dlg").show(ctx, |ui| {
+                        ui.label("body");
+                    });
+                    dialog_rect = resp.response.rect;
+                },
+            );
+        }
+        let stored = ctx
+            .data(|d| d.get_temp::<egui::Vec2>(offset_id(egui::Id::new("test_dlg"))))
+            .unwrap_or_default();
+        assert_eq!(stored, clamped_limit);
+        assert!(
+            small.intersects(dialog_rect) && dialog_rect.center().x <= small.right(),
+            "rendered dialog {dialog_rect:?} escaped shrunk window {small:?}"
+        );
     }
 }

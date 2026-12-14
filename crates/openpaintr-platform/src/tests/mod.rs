@@ -315,6 +315,16 @@ fn every_system_has_its_own_fonts() {
             .all(|(_, regular, _)| regular.starts_with("/usr/share/fonts/"))
     );
     assert!(
+        font_files(System::Linux)
+            .iter()
+            .any(|(_, regular, _)| regular.contains("dejavu-sans-fonts"))
+    );
+    assert!(
+        font_files(System::Linux)
+            .iter()
+            .any(|(_, regular, _)| regular.contains("/TTF/"))
+    );
+    assert!(
         font_files(System::Windows)
             .iter()
             .all(|(_, regular, _)| regular.starts_with("C:\\Windows\\Fonts\\"))

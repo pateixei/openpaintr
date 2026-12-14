@@ -13,6 +13,13 @@ impl ThumbnailGrid {
     /// A thumbnail of a `width` x `height` canvas at most `max_side` wide and
     /// tall.
     pub fn new(width: u32, height: u32, max_side: u32) -> Self {
+        if width == 0 || height == 0 {
+            return Self {
+                width: 0,
+                height: 0,
+                source: (width, height),
+            };
+        }
         let max_side = max_side.max(1);
         let (thumb_w, thumb_h) = if width >= height {
             let thumb_w = width.min(max_side).max(1);
@@ -37,6 +44,9 @@ impl ThumbnailGrid {
     /// The canvas pixel sampled by each thumbnail pixel, row by row.
     pub fn positions(self) -> impl Iterator<Item = (u32, u32)> {
         let center = |index: u32, count: u32, length: u32| {
+            if length == 0 || count == 0 {
+                return 0;
+            }
             ((u64::from(index) * 2 + 1) * u64::from(length) / (2 * u64::from(count)))
                 .min(u64::from(length - 1)) as u32
         };
@@ -59,4 +69,18 @@ pub(crate) fn sample_thumbnail(
         .map(|(x, y)| pixels[y as usize * width as usize + x as usize])
         .collect();
     (grid.width, grid.height, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_dimensions_produce_empty_grid_without_panicking() {
+        for (w, h) in [(0, 0), (10, 0), (0, 10)] {
+            let grid = ThumbnailGrid::new(w, h, 32);
+            assert_eq!((grid.width, grid.height), (0, 0));
+            assert_eq!(grid.positions().count(), 0);
+        }
+    }
 }

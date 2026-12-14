@@ -12,9 +12,10 @@ pub mod schema;
 pub mod session;
 
 pub use host::{
-    BorderMode, LastOperation, MAX_CARRY_BYTES, MAX_SOURCE_PX, MAX_SOURCE_RECTS, OperationContext,
-    Prepared, RenderPlan, Schedule, SourceBlock, SourceRect, TILE, TileView, apply,
-    apply_to_document, apply_to_editor, prepare,
+    BorderMode, LastOperation, MAX_CARRY_BYTES, MAX_PARTIAL_BYTES, MAX_REDUCTION_BYTES,
+    MAX_SOURCE_PX, MAX_SOURCE_RECTS, MAX_TOTAL_PARTIALS_BYTES, OperationContext, Prepared,
+    RenderPlan, Schedule, SourceBlock, SourceRect, TILE, TileView, apply, apply_to_document,
+    apply_to_editor, prepare,
 };
 pub use registry::{
     DefaultShortcuts, DialogKind, NATIVE_PREFIX, NativeDialog, Operation, OperationDescriptor,

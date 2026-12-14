@@ -289,6 +289,26 @@ pub(crate) fn set_packet(all: &mut Vec<u8>, tag: (u16, u16), value: &[u8]) -> io
     add_field(all, index, 0, &field)
 }
 
+/// Whether `name`/`value` is a Paint.NET EXIF or packet item superseded by
+/// updated metadata.
+pub(crate) fn matches_removed(
+    name: &[u8],
+    value: &[u8],
+    drop_exif: bool,
+    drop_packets: &[u16],
+) -> bool {
+    match parse(name, value) {
+        Some(Item::Field { directory, field }) => {
+            if is_packet(directory, field.tag) {
+                drop_packets.contains(&field.tag)
+            } else {
+                drop_exif
+            }
+        }
+        _ => false,
+    }
+}
+
 /// Whether `stored` holds a field that `exif` does not, so that formats given
 /// `exif` would not receive it.
 pub(crate) fn holds_more(stored: &[u8], exif: &[u8]) -> bool {

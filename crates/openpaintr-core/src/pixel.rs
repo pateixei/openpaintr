@@ -51,8 +51,20 @@ impl Pixel {
         (u32::from(a) << 24) | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b)
     }
 
+    /// Borrows the pixels directly as packed RGBA bytes without copying.
+    #[inline]
+    pub fn as_rgba_bytes(pixels: &[Self]) -> &[u8] {
+        bytemuck::cast_slice(pixels)
+    }
+
+    /// Borrows the pixels mutably as packed RGBA bytes without copying.
+    #[inline]
+    pub fn as_rgba_bytes_mut(pixels: &mut [Self]) -> &mut [u8] {
+        bytemuck::cast_slice_mut(pixels)
+    }
+
     /// A copy of the pixels' bytes. To only read them, borrow them with
-    /// `bytemuck::cast_slice`.
+    /// [`Self::as_rgba_bytes`].
     pub fn to_rgba_bytes(pixels: &[Self]) -> io::Result<Vec<u8>> {
         let bytes: &[u8] = bytemuck::cast_slice(pixels);
         let mut copy = try_vec_with_capacity(bytes.len())?;
@@ -113,5 +125,18 @@ impl Pixel {
             *channel = ((value + weight / 2) / weight) as u8;
         }
         Self(channels)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn as_rgba_bytes_borrows_and_mutates_in_place() {
+        let mut pixels = [Pixel([1, 2, 3, 4]), Pixel([5, 6, 7, 8])];
+        assert_eq!(Pixel::as_rgba_bytes(&pixels), &[1, 2, 3, 4, 5, 6, 7, 8]);
+        Pixel::as_rgba_bytes_mut(&mut pixels)[4..8].copy_from_slice(&[9, 10, 11, 12]);
+        assert_eq!(pixels, [Pixel([1, 2, 3, 4]), Pixel([9, 10, 11, 12])]);
     }
 }

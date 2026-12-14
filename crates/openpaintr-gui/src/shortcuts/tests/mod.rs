@@ -397,6 +397,48 @@ fn shift_s_cycles_backward_and_clipboard_release_uses_press_modifiers() -> Resul
     Ok(())
 }
 
+#[test]
+fn command_modifier_resolves_ctrl_shortcuts_and_mouse_gestures() -> Result<(), String> {
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let mut shortcuts = Shortcuts::load(user_file(directory.path().join(FILE_NAME)));
+    let ctx = egui::Context::default();
+
+    // macOS Cmd+Z (command=true, ctrl=false) must resolve Ctrl+Z.
+    let cmd_only = Modifiers {
+        command: true,
+        mac_cmd: true,
+        ..Modifiers::NONE
+    };
+    let mut actions = Vec::new();
+    let _ = ctx.run(
+        egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: Key::Z,
+                physical_key: Some(Key::Z),
+                pressed: true,
+                repeat: false,
+                modifiers: cmd_only,
+            }],
+            time: Some(0.1),
+            modifiers: cmd_only,
+            ..Default::default()
+        },
+        |ctx| {
+            actions = shortcuts.commands(ctx, false);
+        },
+    );
+    assert_eq!(actions, [Command::Undo]);
+
+    let ctrl_flag = super::ModFlags {
+        ctrl: true,
+        alt: false,
+        shift: false,
+    };
+    assert!(ctrl_flag.matches(cmd_only));
+    assert!(ctrl_flag.all_held(cmd_only));
+    Ok(())
+}
+
 fn paint_net_bindings(profiles: &Profiles) -> &BTreeMap<String, Vec<String>> {
     &profiles.profiles[PAINT_NET].bindings
 }
@@ -628,6 +670,70 @@ fn double_registration_is_a_noop() -> Result<(), String> {
     assert_eq!(
         fs::read(&path).map_err(|error| error.to_string())?,
         saved_before
+    );
+    Ok(())
+}
+
+#[test]
+fn late_plugin_registration_preserves_bindings_when_open_dialog_draft_is_invalid()
+-> Result<(), String> {
+    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let path = directory.path().join(FILE_NAME);
+
+    let mut initial = Profiles::default();
+    initial
+        .profiles
+        .get_mut(PAINT_NET)
+        .unwrap()
+        .bindings
+        .insert(
+            "org.example.saved_late".into(),
+            vec!["Ctrl+Alt+Shift+Q".into()],
+        );
+    initial
+        .write(&path, false)
+        .map_err(|error| error.to_string())?;
+
+    let shortcuts = Shortcuts::load(user_file(path));
+    let mut dialog = shortcuts.dialog();
+    // Simulate an in-progress edit in the open dialog with an invalid chord and
+    // a conflicting command binding before background plugins finish loading.
+    dialog.set_active_binding(Command::Brush.id(), vec!["not-a-chord".into()]);
+    dialog.set_active_binding(Command::Eraser.id(), vec!["B".into()]);
+
+    let saved_late = late_action("org.example.saved_late", &["Ctrl+Alt+Shift+A"], &[]);
+    let default_late = late_action("org.example.default_late", &["Ctrl+Alt+Shift+D"], &[]);
+    // Conflicts with Command::Pencil ("P"), which stays bound even while Brush/Eraser are broken.
+    let conflicting_late = late_action("org.example.conflict_late", &["P"], &[]);
+    dialog.register_actions([saved_late, default_late, conflicting_late]);
+
+    // Repair the unrelated invalid/conflicting edits and save; all late
+    // bindings must survive without being wiped to [].
+    dialog.set_active_binding(Command::Brush.id(), vec!["B".into()]);
+    dialog.set_active_binding(Command::Eraser.id(), vec!["E".into()]);
+
+    let mut shortcuts = shortcuts;
+    assert_eq!(
+        dialog.active_binding("org.example.saved_late"),
+        Some(["Ctrl+Alt+Shift+Q".to_owned()].as_slice())
+    );
+    assert_eq!(
+        dialog.active_binding("org.example.default_late"),
+        Some(["Ctrl+Alt+Shift+D".to_owned()].as_slice())
+    );
+    assert_eq!(
+        dialog.active_binding("org.example.conflict_late"),
+        Some([].as_slice())
+    );
+
+    shortcuts.save_draft(dialog.into_draft())?;
+    assert_eq!(
+        shortcuts.operation_hint(&OperationId::new("org.example.saved_late")),
+        "Ctrl+Alt+Shift+Q"
+    );
+    assert_eq!(
+        shortcuts.operation_hint(&OperationId::new("org.example.default_late")),
+        "Ctrl+Alt+Shift+D"
     );
     Ok(())
 }

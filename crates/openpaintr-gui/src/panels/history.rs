@@ -4,6 +4,7 @@ use crate::editor::{Editor, HistoryLabel};
 use crate::i18n::text as tr;
 use crate::operations::OperationKind;
 use crate::panels::dock::{self, DockMode};
+use crate::plugin_text::PluginTexts;
 use crate::selection::Shape;
 use crate::theme::Theme;
 use crate::tool_icons::{self, ActionIcon};
@@ -90,7 +91,7 @@ pub(crate) struct HistoryRow {
     pub(crate) text: String,
 }
 
-pub(crate) fn history_rows(editor: &Editor) -> Vec<HistoryRow> {
+pub(crate) fn history_rows(editor: &Editor, plugin_texts: &PluginTexts) -> Vec<HistoryRow> {
     let mut entries = Vec::with_capacity(1 + editor.undo_len() + editor.redo_entries().len());
     entries.push(HistoryLabel::new("new-image"));
     entries.extend(editor.history_entries().cloned());
@@ -98,11 +99,16 @@ pub(crate) fn history_rows(editor: &Editor) -> Vec<HistoryRow> {
     entries
         .iter()
         .enumerate()
-        .map(|(state, entry)| HistoryRow {
-            state,
-            glyph: history_glyph(entry),
-            text: i18n::display(&format!("{state}. {}", i18n::logical_text(&entry.label)))
-                .into_owned(),
+        .map(|(state, entry)| {
+            let name = match entry.operation.as_deref() {
+                Some(operation_id) => plugin_texts.logical(operation_id, &entry.label),
+                None => i18n::logical_text(&entry.label).to_owned(),
+            };
+            HistoryRow {
+                state,
+                glyph: history_glyph(entry),
+                text: i18n::display(&format!("{state}. {name}")).into_owned(),
+            }
         })
         .collect()
 }
@@ -133,7 +139,7 @@ impl App {
         let undo_len = self.tab().editor.undo_len();
         let mut target_state: Option<usize> = None;
         let mut request = None;
-        let rows = history_rows(&self.tab().editor);
+        let rows = history_rows(&self.tab().editor, &self.plugin_texts);
 
         theme.glass_card(
             ui,
@@ -309,7 +315,8 @@ mod tests {
             &CancelToken::default(),
         )?;
 
-        let before = history_rows(&editor);
+        let texts = PluginTexts::default();
+        let before = history_rows(&editor, &texts);
         assert_eq!(before.len(), 2);
         assert_eq!(before[1].glyph, HistoryGlyph::Action(ActionIcon::Sparkle));
         assert_eq!(before[1].text, "1. test-ephemeral");
@@ -319,7 +326,7 @@ mod tests {
         drop(registry_a);
         assert!(registry_b.get("org.example.ephemeral").is_none());
 
-        assert_eq!(history_rows(&editor), before);
+        assert_eq!(history_rows(&editor, &texts), before);
         Ok(())
     }
 }

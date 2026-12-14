@@ -1,10 +1,127 @@
 //! What is painted over the canvas: selections, outlines, and guides.
 
+use std::{
+    cell::RefCell,
+    sync::{Arc, Weak},
+};
+
 use crate::App;
-use crate::selection::{Point, Region, Selection, Shape};
+use crate::selection::{Mask, Point, Region, Selection, Shape};
 use crate::session::rectangle_outline;
 use eframe::egui;
 use eframe::egui::{Color32, Rect, Vec2, vec2};
+
+const MASK_OVERLAY_CACHE_CAP: usize = 4;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MaskOverlayKey {
+    inverted: bool,
+    canvas: [u32; 4],
+    clip: [u32; 4],
+    zoom: u32,
+    size: Point,
+}
+
+struct CachedMaskOverlay {
+    mask: Weak<Mask>,
+    key: MaskOverlayKey,
+    shapes: Vec<egui::Shape>,
+}
+
+thread_local! {
+    static MASK_OVERLAY_CACHE: RefCell<Vec<CachedMaskOverlay>> = const { RefCell::new(Vec::new()) };
+}
+
+fn rect_bits(rect: Rect) -> [u32; 4] {
+    [
+        rect.min.x.to_bits(),
+        rect.min.y.to_bits(),
+        rect.max.x.to_bits(),
+        rect.max.y.to_bits(),
+    ]
+}
+
+fn build_mask_overlay_shapes(
+    canvas: Rect,
+    zoom: f32,
+    size: Point,
+    (start, end): (Point, Point),
+    stride: u32,
+    selection: &Selection,
+) -> Vec<egui::Shape> {
+    let mut shapes = Vec::new();
+    let coverage = build_selection_coverage_mesh(canvas, zoom, (start, end), stride, selection);
+    if !coverage.is_empty() {
+        shapes.push(egui::Shape::mesh(coverage));
+    }
+    let step = stride as usize;
+    let cols = if end.0 > start.0 {
+        (end.0 - start.0).div_ceil(stride) as usize
+    } else {
+        0
+    };
+    let mut prev_row: Vec<bool> = Vec::with_capacity(cols);
+    let mut cur_row: Vec<bool> = Vec::with_capacity(cols);
+    for (row_idx, y) in (start.1..end.1).step_by(step).enumerate() {
+        cur_row.clear();
+        let mut prev_x_in = false;
+        for (col_idx, x) in (start.0..end.0).step_by(step).enumerate() {
+            let here = selection.contains((x, y));
+            cur_row.push(here);
+            let left = if col_idx > 0 {
+                prev_x_in
+            } else {
+                x >= stride && selection.contains((x - stride, y))
+            };
+            let above = if row_idx > 0 {
+                prev_row[col_idx]
+            } else {
+                y >= stride && selection.contains((x, y - stride))
+            };
+            prev_x_in = here;
+
+            let top_left = canvas.min + zoom * vec2(x as f32, y as f32);
+            let cell = vec2(
+                (size.0 - x).min(stride) as f32,
+                (size.1 - y).min(stride) as f32,
+            ) * zoom;
+            let color = if (x / stride + y / stride).is_multiple_of(2) {
+                Color32::BLACK
+            } else {
+                Color32::WHITE
+            };
+            let stroke = egui::Stroke::new(1.0_f32, color);
+            if left != here {
+                shapes.push(egui::Shape::line_segment(
+                    [top_left, top_left + vec2(0.0, cell.y)],
+                    stroke,
+                ));
+            }
+            if above != here {
+                shapes.push(egui::Shape::line_segment(
+                    [top_left, top_left + vec2(cell.x, 0.0)],
+                    stroke,
+                ));
+            }
+            if here && x.saturating_add(stride) >= size.0 {
+                let right = top_left + vec2(cell.x, 0.0);
+                shapes.push(egui::Shape::line_segment(
+                    [right, right + vec2(0.0, cell.y)],
+                    stroke,
+                ));
+            }
+            if here && y.saturating_add(stride) >= size.1 {
+                let bottom = top_left + vec2(0.0, cell.y);
+                shapes.push(egui::Shape::line_segment(
+                    [bottom, bottom + vec2(cell.x, 0.0)],
+                    stroke,
+                ));
+            }
+        }
+        std::mem::swap(&mut prev_row, &mut cur_row);
+    }
+    shapes
+}
 
 pub(crate) fn paint_dashed_line(painter: &egui::Painter, points: &[egui::Pos2]) {
     painter.add(egui::Shape::line(
@@ -34,7 +151,7 @@ pub(crate) fn paint_selection_overlay(
         (to.x.ceil() as u32).min(size.0),
         (to.y.ceil() as u32).min(size.1),
     );
-    let stride = (2.0 / zoom).ceil().max(1.0) as u32;
+    let stride = (1.0 / zoom).ceil().max(1.0) as u32;
 
     match &selection.region {
         Region::Shape(shape, (min, max)) => {
@@ -42,7 +159,6 @@ pub(crate) fn paint_selection_overlay(
                 canvas.min + zoom * vec2(min.0 as f32, min.1 as f32),
                 canvas.min + zoom * vec2(max.0 as f32 + 1.0, max.1 as f32 + 1.0),
             );
-            let stride = (1.0 / zoom).ceil().max(1.0) as u32;
             if selection.inverted {
                 paint_selection_coverage(painter, canvas, zoom, (start, end), stride, selection);
             } else if *shape == Shape::Rectangle {
@@ -66,38 +182,43 @@ pub(crate) fn paint_selection_overlay(
                 }
             }
         }
-        Region::Mask(_) => {
-            paint_selection_coverage(painter, canvas, zoom, (start, end), stride, selection);
-            for y in (start.1..end.1).step_by(stride as usize) {
-                for x in (start.0..end.0).step_by(stride as usize) {
-                    let here = selection.contains((x, y));
-                    let top_left = canvas.min + zoom * vec2(x as f32, y as f32);
-                    let cell = vec2(
-                        (size.0 - x).min(stride) as f32,
-                        (size.1 - y).min(stride) as f32,
-                    ) * zoom;
-                    let color = if (x / stride + y / stride).is_multiple_of(2) {
-                        Color32::BLACK
-                    } else {
-                        Color32::WHITE
-                    };
-                    let stroke = egui::Stroke::new(1.0_f32, color);
-                    if (x >= stride && selection.contains((x - stride, y))) != here {
-                        painter.line_segment([top_left, top_left + vec2(0.0, cell.y)], stroke);
+        Region::Mask(mask) => {
+            let key = MaskOverlayKey {
+                inverted: selection.inverted,
+                canvas: rect_bits(canvas),
+                clip: rect_bits(clip),
+                zoom: zoom.to_bits(),
+                size,
+            };
+            let cached = MASK_OVERLAY_CACHE.with(|cache| {
+                let cache = cache.borrow();
+                cache.iter().find_map(|entry| {
+                    (entry.key == key
+                        && entry
+                            .mask
+                            .upgrade()
+                            .is_some_and(|existing| Arc::ptr_eq(&existing, mask)))
+                    .then(|| entry.shapes.clone())
+                })
+            });
+            let shapes = cached.unwrap_or_else(|| {
+                let shapes =
+                    build_mask_overlay_shapes(canvas, zoom, size, (start, end), stride, selection);
+                MASK_OVERLAY_CACHE.with(|cache| {
+                    let mut cache = cache.borrow_mut();
+                    cache.retain(|entry| entry.mask.strong_count() > 0);
+                    if cache.len() >= MASK_OVERLAY_CACHE_CAP {
+                        cache.remove(0);
                     }
-                    if (y >= stride && selection.contains((x, y - stride))) != here {
-                        painter.line_segment([top_left, top_left + vec2(cell.x, 0.0)], stroke);
-                    }
-                    if here && x.saturating_add(stride) >= size.0 {
-                        let right = top_left + vec2(cell.x, 0.0);
-                        painter.line_segment([right, right + vec2(0.0, cell.y)], stroke);
-                    }
-                    if here && y.saturating_add(stride) >= size.1 {
-                        let bottom = top_left + vec2(0.0, cell.y);
-                        painter.line_segment([bottom, bottom + vec2(cell.x, 0.0)], stroke);
-                    }
-                }
-            }
+                    cache.push(CachedMaskOverlay {
+                        mask: Arc::downgrade(mask),
+                        key,
+                        shapes: shapes.clone(),
+                    });
+                });
+                shapes
+            });
+            painter.extend(shapes);
         }
     }
     if selection.inverted {
@@ -120,6 +241,19 @@ pub(crate) fn paint_selection_coverage(
     stride: u32,
     selection: &Selection,
 ) {
+    let mesh = build_selection_coverage_mesh(canvas, zoom, (start, end), stride, selection);
+    if !mesh.is_empty() {
+        painter.add(egui::Shape::mesh(mesh));
+    }
+}
+
+fn build_selection_coverage_mesh(
+    canvas: Rect,
+    zoom: f32,
+    (start, end): (Point, Point),
+    stride: u32,
+    selection: &Selection,
+) -> egui::Mesh {
     let mut mesh = egui::Mesh::default();
     for y in (start.1..end.1).step_by(stride as usize) {
         let mut x = start.0;
@@ -145,9 +279,7 @@ pub(crate) fn paint_selection_coverage(
             x = next;
         }
     }
-    if !mesh.is_empty() {
-        painter.add(egui::Shape::mesh(mesh));
-    }
+    mesh
 }
 
 impl App {

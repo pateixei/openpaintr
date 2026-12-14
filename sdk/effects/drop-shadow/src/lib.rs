@@ -398,23 +398,37 @@ impl EffectPlugin for DropShadow {
                     dst.set_rgba8(x, y, px);
                 } else {
                     let [r, g, b, a] = src.rgba8(x as i32, y as i32);
-                    let af = f64::from(a) / 255.0;
-                    let out_a = (af + sa * (1.0 - af)).clamp(0.0, 1.0);
-                    let out_a_u8 = math::round(out_a * 255.0) as u8;
-                    if out_a > 1e-12 {
-                        let sh_contrib = sa * (1.0 - af);
-                        let ro = linear_to_srgb_u8(
-                            (lut[usize::from(r)] * af + sc[0] * sh_contrib) / out_a,
-                        );
-                        let go = linear_to_srgb_u8(
-                            (lut[usize::from(g)] * af + sc[1] * sh_contrib) / out_a,
-                        );
-                        let bo = linear_to_srgb_u8(
-                            (lut[usize::from(b)] * af + sc[2] * sh_contrib) / out_a,
-                        );
-                        dst.set_rgba8(x, y, [ro, go, bo, out_a_u8]);
+                    if a == 255 {
+                        dst.set_rgba8(x, y, [r, g, b, 255]);
+                    } else if sa == 0.0 {
+                        let px = if a == 0 { [0, 0, 0, 0] } else { [r, g, b, a] };
+                        dst.set_rgba8(x, y, px);
+                    } else if a == 0 {
+                        let px = if sa > 1e-12 {
+                            [col[0], col[1], col[2], math::round(sa * 255.0) as u8]
+                        } else {
+                            [0, 0, 0, 0]
+                        };
+                        dst.set_rgba8(x, y, px);
                     } else {
-                        dst.set_rgba8(x, y, [0, 0, 0, 0]);
+                        let af = f64::from(a) / 255.0;
+                        let out_a = (af + sa * (1.0 - af)).clamp(0.0, 1.0);
+                        let out_a_u8 = math::round(out_a * 255.0) as u8;
+                        if out_a > 1e-12 {
+                            let sh_contrib = sa * (1.0 - af);
+                            let ro = linear_to_srgb_u8(
+                                (lut[usize::from(r)] * af + sc[0] * sh_contrib) / out_a,
+                            );
+                            let go = linear_to_srgb_u8(
+                                (lut[usize::from(g)] * af + sc[1] * sh_contrib) / out_a,
+                            );
+                            let bo = linear_to_srgb_u8(
+                                (lut[usize::from(b)] * af + sc[2] * sh_contrib) / out_a,
+                            );
+                            dst.set_rgba8(x, y, [ro, go, bo, out_a_u8]);
+                        } else {
+                            dst.set_rgba8(x, y, [0, 0, 0, 0]);
+                        }
                     }
                 }
             }

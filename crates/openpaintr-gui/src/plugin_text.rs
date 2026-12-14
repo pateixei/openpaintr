@@ -49,14 +49,16 @@ impl PluginTexts {
         self.packages.get(package).cloned()
     }
 
-    /// The label of `key` for the entry `operation_id`. The package's own
-    /// catalogs come first; a key they lack, such as a Paint.NET category name,
-    /// falls back to the bundled catalogs before showing the raw key.
+    /// The display-shaped label of `key` for the entry `operation_id`. The
+    /// package's own catalogs come first; a key they lack, such as a Paint.NET
+    /// category name, falls back to the bundled catalogs before showing the raw
+    /// key.
     pub fn text(&self, operation_id: &str, key: &str) -> String {
         match self.package_for(operation_id) {
-            Some(catalogs) => {
-                lookup(&catalogs, key).map_or_else(|| i18n::text(key).to_owned(), str::to_owned)
-            }
+            Some(catalogs) => lookup(&catalogs, key).map_or_else(
+                || i18n::text(key).to_owned(),
+                |value| i18n::display(value).into_owned(),
+            ),
             None => i18n::text(key).to_owned(),
         }
     }
@@ -87,24 +89,57 @@ pub fn with_package<R>(package: Option<Arc<Catalogs>>, render: impl FnOnce() -> 
     render()
 }
 
-/// The label of `key` in the package active in [`with_package`], or the bundled
-/// text when none is active.
+/// The display-shaped label of `key` in the package active in [`with_package`],
+/// or the bundled text when none is active.
 pub fn entry_text(key: &str) -> String {
     ACTIVE_PACKAGE.with(|active| match active.borrow().as_ref() {
-        Some(catalogs) => {
-            lookup(catalogs, key).map_or_else(|| i18n::text(key).to_owned(), str::to_owned)
-        }
+        Some(catalogs) => lookup(catalogs, key).map_or_else(
+            || i18n::text(key).to_owned(),
+            |value| i18n::display(value).into_owned(),
+        ),
         None => i18n::text(key).to_owned(),
     })
 }
 
+/// Like [`entry_text`], returning logical text suitable for formatting before a
+/// single [`i18n::display`] pass.
+pub fn entry_logical(key: &str) -> String {
+    ACTIVE_PACKAGE.with(|active| match active.borrow().as_ref() {
+        Some(catalogs) => {
+            lookup(catalogs, key).map_or_else(|| i18n::logical_text(key).to_owned(), str::to_owned)
+        }
+        None => i18n::logical_text(key).to_owned(),
+    })
+}
+
+fn non_empty<'a>(catalog: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
+    catalog
+        .get(key)
+        .map(String::as_str)
+        .filter(|value| !value.trim().is_empty())
+}
+
 fn lookup<'a>(catalogs: &'a Catalogs, key: &str) -> Option<&'a str> {
     let code = i18n::active_code();
+    if let Some(value) = catalogs.get(code).and_then(|c| non_empty(c, key)) {
+        return Some(value);
+    }
+    let language = code.split('-').next().unwrap_or("");
+    if !language.is_empty() {
+        if let Some(value) = catalogs.get(language).and_then(|c| non_empty(c, key)) {
+            return Some(value);
+        }
+        if let Some(value) = catalogs
+            .iter()
+            .filter(|(tag, _)| tag.as_str() != code && tag.split('-').next() == Some(language))
+            .find_map(|(_, catalog)| non_empty(catalog, key))
+        {
+            return Some(value);
+        }
+    }
     catalogs
-        .get(code)
-        .and_then(|catalog| catalog.get(key))
-        .or_else(|| catalogs.get(FALLBACK_CODE)?.get(key))
-        .map(String::as_str)
+        .get(FALLBACK_CODE)
+        .and_then(|catalog| non_empty(catalog, key))
 }
 
 /// Appends the ellipsis that marks a dialog, unless the label has one already.
@@ -243,5 +278,41 @@ mod tests {
         let inside = with_package(Some(package), || entry_text("label"));
         assert_eq!(inside, "Scoped");
         assert_ne!(entry_text("label"), "Scoped");
+    }
+
+    #[test]
+    fn arabic_plugin_text_is_shaped_and_empty_or_prefix_fallbacks_work() {
+        let arabic = i18n::Locale::all()
+            .find(|locale| locale.with(|| i18n::active_code() == "ar-sa"))
+            .expect("ar-sa locale");
+        let french = i18n::Locale::all()
+            .find(|locale| locale.with(|| i18n::active_code() == "fr-fr"))
+            .expect("fr-fr locale");
+        let mut texts = PluginTexts::default();
+        let pkg = catalogs(&[
+            ("en-us", "menu.blur", "Gaussian Blur"),
+            ("en-us", "param.empty", "Fallback Value"),
+            ("ar-sa", "menu.blur", "التمويه الغاوسي"),
+            ("ar-sa", "param.empty", "   "),
+            ("fr", "menu.blur", "Flou gaussien"),
+        ]);
+        texts.insert("org.example.pkg".to_owned(), pkg.clone());
+        let id = "org.example.pkg/blur";
+
+        arabic.with(|| {
+            let expected_visual = i18n::display("التمويه الغاوسي").into_owned();
+            assert_ne!(expected_visual, "التمويه الغاوسي");
+            assert_eq!(texts.text(id, "menu.blur"), expected_visual);
+            assert_eq!(texts.logical(id, "menu.blur"), "التمويه الغاوسي");
+            assert_eq!(texts.text(id, "param.empty"), "Fallback Value");
+            with_package(Some(Arc::new(pkg.clone())), || {
+                assert_eq!(entry_text("menu.blur"), expected_visual);
+                assert_eq!(entry_logical("menu.blur"), "التمويه الغاوسي");
+            });
+        });
+
+        french.with(|| {
+            assert_eq!(texts.text(id, "menu.blur"), "Flou gaussien");
+        });
     }
 }

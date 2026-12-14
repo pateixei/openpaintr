@@ -666,13 +666,13 @@ fn pixelate_reference(
                 }
                 _ => cell_at(x_mid.floor() as i32, y_mid.floor() as i32),
             };
-            let a = acc[3].clamp(0.0, 1.0);
-            let out_a = (a * 255.0).round() as u8;
-            let rgb = if a > 1e-12 {
+            let raw_a = acc[3];
+            let out_a = (raw_a.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let rgb = if raw_a > 1e-12 {
                 [
-                    linear_to_srgb_u8((acc[0] / a).clamp(0.0, 1.0)),
-                    linear_to_srgb_u8((acc[1] / a).clamp(0.0, 1.0)),
-                    linear_to_srgb_u8((acc[2] / a).clamp(0.0, 1.0)),
+                    linear_to_srgb_u8((acc[0] / raw_a).clamp(0.0, 1.0)),
+                    linear_to_srgb_u8((acc[1] / raw_a).clamp(0.0, 1.0)),
+                    linear_to_srgb_u8((acc[2] / raw_a).clamp(0.0, 1.0)),
                 ]
             } else {
                 [0, 0, 0]

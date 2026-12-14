@@ -122,13 +122,25 @@ impl Codec for WebpCodec {
     }
 
     fn decode(&self, input: &mut dyn Source, job: &Job) -> io::Result<Decoded> {
-        jflib::decode_with_metadata(input, job, img_webp::container::decode, Loss::Animation)
+        jflib::decode_with_metadata(
+            input,
+            job,
+            img_webp::container::decode,
+            Loss::Animation,
+            FORMAT.capabilities.metadata,
+        )
     }
 
     fn losses(&self, document: &Document, options: &Options) -> Vec<Loss> {
         let mut losses = losses_of(&FORMAT, document);
         if options.toggle("lossless").unwrap_or(false) {
             losses.retain(|loss| *loss != Loss::Lossy);
+        }
+        if crate::meta::thumbnail_stays_old(document) {
+            losses.push(Loss::StalePreview);
+        }
+        if crate::meta::maker_note_moved(document.metadata()) {
+            losses.push(Loss::MakerNote);
         }
         losses
     }
@@ -173,6 +185,7 @@ impl Codec for WebpCodec {
             img_webp::container::encode,
             output,
             job,
+            FORMAT.capabilities.metadata,
         )
     }
 }

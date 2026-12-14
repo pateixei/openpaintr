@@ -9,12 +9,13 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     ADOBE, Base, Command, OperationAction, PAINT_NET, VERSION, backfill_entries, backfill_missing,
-    binding_conflict_error, binding_value_error, labeled_conflict_error, labeled_value_error,
+    binding_conflict_error, binding_value_error,
     resolve::{Bindings, Chord},
 };
 use crate::{
     i18n::{self, text as tr},
     mouse_shortcuts::{self, MouseBindings},
+    plugin_text::PluginTexts,
     storage::{self, JsonWrite},
 };
 
@@ -55,7 +56,7 @@ impl Profile {
         let base = self.base;
         // A new command's default also yields to a saved operation binding.
         backfill_missing::<Command>(&mut self.bindings, base, |bindings| {
-            Self::actions_for(base, bindings, operations).is_ok()
+            Self::actions_for(base, bindings, operations, None).is_ok()
         });
         // Operations come after commands, so that their defaults yield to any
         // binding a command or a customization already holds.
@@ -64,7 +65,7 @@ impl Profile {
             operations
                 .iter()
                 .map(|action| (action.id.as_str(), action.defaults(base))),
-            |bindings| Self::actions_for(base, bindings, operations).is_ok(),
+            |bindings| Self::actions_for(base, bindings, operations, None).is_ok(),
         );
         mouse_shortcuts::add_missing(&mut self.bindings, self.base);
     }
@@ -75,54 +76,59 @@ impl Profile {
         operations: &[OperationAction],
     ) {
         let base = self.base;
-        if Self::actions_for(base, &self.bindings, operations).is_err() {
-            let mut existing = Vec::new();
-            for action in added {
-                if let Some(values) = self.bindings.remove(&action.id) {
-                    existing.push((action.id.clone(), values));
-                }
+        let added_ids: BTreeSet<&str> = added.iter().map(|action| action.id.as_str()).collect();
+        let mut occupied = std::collections::HashSet::new();
+        for &command in Command::ALL {
+            if command.layers_only() {
+                continue;
             }
-            for (id, values) in existing {
-                self.bindings.insert(id.clone(), Vec::new());
-                for value in values {
-                    let Some(chord) = Chord::parse(&value) else {
-                        continue;
-                    };
-                    self.bindings
-                        .get_mut(&id)
-                        .expect("inserted late action")
-                        .push(chord.label());
-                    if Self::actions_for(base, &self.bindings, operations).is_err() {
-                        self.bindings
-                            .get_mut(&id)
-                            .expect("inserted late action")
-                            .pop();
-                    }
+            for binding in self.bindings.get(command.id()).into_iter().flatten() {
+                if let Some(chord) = Chord::parse(binding) {
+                    occupied.insert(chord);
                 }
             }
         }
-        let defaults: Vec<(&str, Vec<String>)> = added
-            .iter()
-            .map(|action| (action.id.as_str(), canonical_defaults(action, base)))
-            .collect();
-        backfill_entries(
-            &mut self.bindings,
-            defaults.iter().map(|(id, values)| (*id, values.as_slice())),
-            |bindings| Self::actions_for(base, bindings, operations).is_ok(),
-        );
+        for action in operations {
+            if added_ids.contains(action.id.as_str()) {
+                continue;
+            }
+            for binding in self.bindings.get(&action.id).into_iter().flatten() {
+                if let Some(chord) = Chord::parse(binding) {
+                    occupied.insert(chord);
+                }
+            }
+        }
+        for action in added {
+            let candidates = match self.bindings.get(&action.id) {
+                Some(existing) => existing.clone(),
+                None => canonical_defaults(action, base),
+            };
+            let mut kept = Vec::new();
+            for value in candidates {
+                let Some(chord) = Chord::parse(&value) else {
+                    continue;
+                };
+                if occupied.insert(chord) {
+                    kept.push(chord.label());
+                }
+            }
+            self.bindings.insert(action.id.clone(), kept);
+        }
     }
 
     fn actions(
         &self,
         operations: &[OperationAction],
+        plugin_texts: Option<&PluginTexts>,
     ) -> Result<(Bindings, OperationBindings), String> {
-        Self::actions_for(self.base, &self.bindings, operations)
+        Self::actions_for(self.base, &self.bindings, operations, plugin_texts)
     }
 
     fn actions_for(
         base: Base,
         all_bindings: &BTreeMap<String, Vec<String>>,
         operations: &[OperationAction],
+        plugin_texts: Option<&PluginTexts>,
     ) -> Result<(Bindings, OperationBindings), String> {
         let mut mapped = Bindings::default();
         for &action in Command::ALL {
@@ -159,26 +165,30 @@ impl Profile {
                 candidates.push(action);
             }
         }
+        let operation_label = |action: &OperationAction| -> String {
+            plugin_texts.map_or_else(
+                || i18n::logical_text(&action.label_key).to_owned(),
+                |texts| texts.logical(action.operation.as_str(), &action.label_key),
+            )
+        };
         let mut operation_bindings = OperationBindings::new();
         for (index, action) in operations.iter().enumerate() {
             for binding in all_bindings.get(&action.id).into_iter().flatten() {
                 let chord = Chord::parse(binding).ok_or_else(|| {
-                    labeled_value_error("invalid-binding", &action.label_key, binding)
+                    i18n::format_logical("invalid-binding", &[&operation_label(action), &binding])
                 })?;
                 let other = match operation_bindings.get(&chord) {
                     Some(&other) if other == index => continue,
-                    Some(&other) => Some(operations[other].label_key.as_ref()),
+                    Some(&other) => Some(operation_label(&operations[other])),
                     None => mapped
                         .get(&(chord, false))
                         .and_then(|commands| commands.first())
-                        .map(|command| command.label_key()),
+                        .map(|command| i18n::logical_text(command.label_key()).to_owned()),
                 };
                 if let Some(other) = other {
-                    return Err(labeled_conflict_error(
+                    return Err(i18n::format_logical(
                         "binding-conflict",
-                        &chord.label(),
-                        other,
-                        &action.label_key,
+                        &[&chord.label(), &other, &operation_label(action)],
                     ));
                 }
                 operation_bindings.insert(chord, index);
@@ -187,8 +197,12 @@ impl Profile {
         Ok((mapped, operation_bindings))
     }
 
-    fn compile(&self, operations: &[OperationAction]) -> Result<Compiled, String> {
-        let (bindings, operation_bindings) = self.actions(operations)?;
+    fn compile(
+        &self,
+        operations: &[OperationAction],
+        plugin_texts: Option<&PluginTexts>,
+    ) -> Result<Compiled, String> {
+        let (bindings, operation_bindings) = self.actions(operations, plugin_texts)?;
         Ok((
             bindings,
             operation_bindings,
@@ -264,7 +278,7 @@ impl Profiles {
                 backfill_entries(
                     &mut expected,
                     defaults.iter().map(|(id, values)| (*id, values.as_slice())),
-                    |bindings| Profile::actions_for(base, bindings, &self.operations).is_ok(),
+                    |bindings| Profile::actions_for(base, bindings, &self.operations, None).is_ok(),
                 );
                 let customized = late_ops
                     .iter()
@@ -288,14 +302,69 @@ impl Profiles {
         persisted
     }
 
+    pub(super) fn register_late_actions(
+        &mut self,
+        actions: impl IntoIterator<Item = OperationAction>,
+    ) -> bool {
+        use crate::mouse_shortcuts::MouseAction;
+
+        let mut operations: Vec<OperationAction> = self.operations.iter().cloned().collect();
+        let mut added = Vec::new();
+        for action in actions {
+            let taken = Command::ALL.iter().any(|command| command.id() == action.id)
+                || MouseAction::ALL.iter().any(|mouse| mouse.id() == action.id)
+                || operations.iter().any(|existing| existing.id == action.id);
+            if taken {
+                continue;
+            }
+            operations.push(action.clone());
+            added.push(action);
+        }
+        if added.is_empty() {
+            return false;
+        }
+        for action in &added {
+            self.late_actions.insert(action.id.clone());
+        }
+        let operations: Arc<[OperationAction]> = operations.into();
+        self.operations = operations.clone();
+        for (name, profile) in &mut self.profiles {
+            let before: BTreeSet<String> = profile.bindings.keys().cloned().collect();
+            profile.add_late_actions(&added, &operations);
+            let synthesized = self.late_defaults.entry(name.clone()).or_default();
+            for action in &added {
+                if !before.contains(&action.id)
+                    && let Some(values) = profile.bindings.get(&action.id)
+                {
+                    synthesized.insert(action.id.clone(), values.clone());
+                }
+            }
+        }
+        true
+    }
+
     pub(super) fn compile_active(&self) -> Result<Compiled, String> {
-        self.profiles[&self.active].compile(&self.operations)
+        self.compile_active_with(None)
+    }
+
+    pub(super) fn compile_active_with(
+        &self,
+        plugin_texts: Option<&PluginTexts>,
+    ) -> Result<Compiled, String> {
+        self.profiles[&self.active].compile(&self.operations, plugin_texts)
     }
 
     pub(super) fn validate_all(&self) -> Result<(), String> {
+        self.validate_all_with(None)
+    }
+
+    pub(super) fn validate_all_with(
+        &self,
+        plugin_texts: Option<&PluginTexts>,
+    ) -> Result<(), String> {
         for (name, profile) in &self.profiles {
             profile
-                .compile(&self.operations)
+                .compile(&self.operations, plugin_texts)
                 .map_err(|error| format!("{name}: {error}"))?;
         }
         Ok(())

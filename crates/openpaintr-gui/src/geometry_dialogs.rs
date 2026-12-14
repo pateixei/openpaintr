@@ -9,7 +9,6 @@ use super::widgets::translated;
 use super::widgets::{dimension_inputs, enum_combo, max_canvas_side, max_texture_side};
 use super::{App, geometry};
 use eframe::egui;
-use eframe::egui::Vec2;
 use openpaintr_core::Document;
 use std::io;
 
@@ -82,7 +81,9 @@ impl App {
                 .replace_geometry(document, selected, label)
         });
         if result.is_ok() {
-            self.tab_mut().view.scroll_to = Some(Vec2::ZERO);
+            let view = &mut self.tab_mut().view;
+            view.centered = false;
+            view.scroll_to = None;
         }
         self.finish_geometry(result);
     }
@@ -160,6 +161,8 @@ impl App {
                     return;
                 }
                 self.switch_tab(dialog.tab);
+                self.finish_opacity();
+                self.commit_active_session();
                 let tab = self.tab();
                 let selected = tab.editor.selected;
                 let size = dialog.dimensions;

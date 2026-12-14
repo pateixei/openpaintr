@@ -320,6 +320,39 @@ fn without_room_for_the_edge_the_piece_is_still_merged() -> io::Result<()> {
 }
 
 #[test]
+fn failed_redo_of_restored_paste_preserves_edge_data() -> io::Result<()> {
+    // Room for four layers total.
+    let size = (4096, 4096);
+    let mut document = Document::new(size.0, size.1)?;
+    document.fill_layer(0, Pixel([10, 20, 30, 255]))?;
+    document.add_layer("Second")?;
+    let mut editor = Editor::new(document);
+    editor.selection = Some(Selection::from_coverage(size, |(x, y)| {
+        if x < 8 && y < 8 { 128 } else { 0 }
+    })?);
+    let piece = editor.copy_image(false)?;
+    editor.cut_image()?;
+    let cut = editor.document.layer_revision(0);
+    // Adds edge + pasted layer (4 layers total).
+    assert!(editor.paste_cut_into_new_layer(piece, cut)?);
+    assert_eq!(editor.document.layer_count(), 4);
+    assert!(editor.undo()?);
+    assert_eq!(editor.document.layer_count(), 2);
+
+    // Fill one slot so only 1 layer fits, not the 2 needed by redo.
+    editor.document.add_layer("Blocker")?;
+    assert!(editor.redo().is_err());
+    // Retrying redo must return Err again, not panic with missing edge layer data.
+    assert!(editor.redo().is_err());
+
+    // Once space is freed, redo succeeds cleanly.
+    editor.document.remove_layer(2)?;
+    assert!(editor.redo()?);
+    assert_eq!(editor.document.layer_count(), 4);
+    Ok(())
+}
+
+#[test]
 fn the_edge_restores_every_opacity_and_coverage_in_normal() -> io::Result<()> {
     // One row for each opacity of the picture, one column for each coverage.
     let size = (256, 256);

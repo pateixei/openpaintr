@@ -228,8 +228,16 @@ fn history_entries_keep_owned_label_and_kind_after_registry_rebuild() -> io::Res
     assert!(registry_b.get("com.example.swap_fill").is_none());
 
     let expected = vec![
-        HistoryLabel::operation("test-swap-fill", OperationKind::Effect),
-        HistoryLabel::operation("invert-colors", OperationKind::Adjustment),
+        HistoryLabel::for_operation(
+            "com.example.swap_fill",
+            "test-swap-fill",
+            OperationKind::Effect,
+        ),
+        HistoryLabel::for_operation(
+            "openpaintr.invert_colors",
+            "invert-colors",
+            OperationKind::Adjustment,
+        ),
         HistoryLabel::new("add-layer"),
     ];
     assert_eq!(

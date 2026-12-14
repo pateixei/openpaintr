@@ -199,10 +199,10 @@ impl GradientSession {
         selection: Option<&Selection>,
         region: Bounds,
     ) -> io::Result<Vec<Pixel>> {
-        let mut out = paint::crop(base_layer, size, region)?;
         if size.0 == 0 || size.1 == 0 {
-            return Ok(out);
+            return Ok(Vec::new());
         }
+        let mut out = paint::crop(base_layer, size, region)?;
         let active = match selection {
             Some(sel) => match sel.bounds(size) {
                 Some(bounds) => (
@@ -404,6 +404,10 @@ mod tests {
         assert_eq!(
             session.render_region(&base, size, Some(&sel), region)?,
             paint::crop(&full, size, region)?
+        );
+        assert_eq!(
+            session.render_region(&[], (0, 0), None, ((0, 0), (0, 0)))?,
+            Vec::new()
         );
         Ok(())
     }

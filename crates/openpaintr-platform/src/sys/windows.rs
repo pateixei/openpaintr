@@ -35,6 +35,10 @@ pub(crate) mod testing {
         Ok(false)
     }
 
+    pub(crate) fn make_symlink(_original: &Path, _link: &Path) -> io::Result<bool> {
+        Ok(false)
+    }
+
     pub(crate) fn set_mode(_path: &Path, _mode: u32) -> io::Result<bool> {
         Ok(false)
     }
@@ -56,6 +60,10 @@ pub(crate) mod testing {
     }
 
     pub(crate) fn metadata_platform() -> Option<String> {
-        None
+        #[cfg(target_env = "gnu")]
+        let env = "gnu";
+        #[cfg(not(target_env = "gnu"))]
+        let env = "msvc";
+        Some(format!("{}-pc-windows-{env}", std::env::consts::ARCH))
     }
 }

@@ -443,6 +443,7 @@
   "open-colors": "打开完整颜色选择器",
   "open-recent": "打开最近文件",
   "operation-duplicate": "已注册具有此标识符的操作",
+  "operation-failed": "操作意外停止",
   "operation-invalid-description": "操作的自我描述不正确",
   "operation-invalid-parameter": "无效的操作参数",
   "operation-reserved-id": "此标识符保留给 OpenPaintR 自身的操作",
@@ -771,6 +772,7 @@
   "plugin-load-error": "未能加载插件 {0}：{1}",
   "plugin-entry-rejected": "未添加插件条目 {0}：{1}",
   "operation-carry-too-large": "操作在条带之间传递的数据超过了允许的上限",
+  "operation-reduction-too-large": "操作生成的汇总数据超过了允许的上限",
   "operation-source-too-large": "操作请求读取的图像区域超过了单次调用的上限",
   "plugin-error-earlier-contract": "插件 {0} 是针对插件契约的早期草案构建的；请使用当前 SDK 重新构建"
 }

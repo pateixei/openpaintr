@@ -183,6 +183,8 @@ impl Transform {
                 .map(|(_, action)| action)
         };
 
+        let prev_affine = self.affine;
+        let prev_clone = self.clone_source;
         if response.drag_started()
             && let Some(position) = response.interact_pointer_pos()
         {
@@ -216,7 +218,7 @@ impl Transform {
             self.gesture = None;
         }
         let Some(position) = response.interact_pointer_pos() else {
-            return false;
+            return self.clone_source != prev_clone;
         };
         let current = viewport.to_world(position);
         let delta = current - origin;
@@ -281,7 +283,7 @@ impl Transform {
                 );
             }
         }
-        true
+        self.affine != prev_affine || self.clone_source != prev_clone
     }
 
     #[allow(clippy::too_many_arguments)]

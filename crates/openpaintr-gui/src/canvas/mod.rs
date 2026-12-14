@@ -3,13 +3,14 @@
 
 mod navigation;
 pub(super) mod overlays;
-mod refresh;
+pub(super) mod refresh;
 mod resize;
 mod sessions;
 mod surface;
 pub(super) mod viewport;
 
 use super::canvas::overlays::paint_selection_overlay;
+use super::canvas::refresh::{canvas_uv_rect, sanitize_scale_factor};
 use super::canvas::viewport::Placement;
 use super::mouse_shortcuts::MouseAction;
 use super::tools::{CanvasPointerEvent, ToolContext, ToolOutcome};
@@ -99,9 +100,30 @@ impl App {
     }
 
     /// The image and the gestures on it. Whatever handles the pointer first
-    /// ends the frame.
+    /// ends the interaction step, then the canvas texture is refreshed in the
+    /// same frame and written into its reserved z-order slot below handles and
+    /// overlays.
     fn canvas_content(&mut self, ui: &mut egui::Ui, placement: &Placement) {
         let surface = self.canvas_surface(ui, placement);
+        self.canvas_interactions(ui, placement, &surface);
+        let physical_scale = surface.zoom * sanitize_scale_factor(ui.ctx().pixels_per_point());
+        self.refresh_image(ui.ctx(), physical_scale);
+        let tab = self.tab();
+        if let Some(image) = tab.image.as_ref() {
+            let uv = canvas_uv_rect(tab.image_source_size, image.size(), tab.image_mip_level);
+            surface.painter.set(
+                surface.image_slot,
+                egui::Shape::image(image.id(), surface.rect, uv, Color32::WHITE),
+            );
+        }
+    }
+
+    fn canvas_interactions(
+        &mut self,
+        ui: &mut egui::Ui,
+        placement: &Placement,
+        surface: &surface::Surface,
+    ) {
         let modal_open = placement.modal_open;
         let mut tool = tools::controller(self.tool);
         let mut corner_hovered = false;
@@ -114,9 +136,9 @@ impl App {
             tab.selection_path.clear();
             tab.editor.finish_stroke();
         } else {
-            if self.transform_session(ui, &surface)
-                || self.canvas_resize(ui, &surface)
-                || self.drawing_session(ui, &surface)
+            if self.transform_session(ui, surface)
+                || self.canvas_resize(ui, surface)
+                || self.drawing_session(ui, surface)
             {
                 return;
             }
@@ -144,7 +166,7 @@ impl App {
                     .ctx()
                     .input(|input| input.pointer.interact_pos())
                     .is_some_and(corner_hit);
-            if self.start_canvas_resize(ui, &surface) {
+            if self.start_canvas_resize(ui, surface) {
                 return;
             }
             if corner_hovered {
@@ -153,9 +175,9 @@ impl App {
             let deselects = tool.deselects_outside()
                 && !(self.tool == Tool::Wand
                     && self.tool_settings.selection_combine != super::selection::Combine::Replace);
-            if self.deselect_outside_click(ui, &surface, deselects)
-                || self.pan_canvas(ui, &surface, tool.pans())
-                || self.temporary_zoom(ui, &surface, &placement.layout)
+            if self.deselect_outside_click(ui, surface, deselects)
+                || self.pan_canvas(ui, surface, tool.pans())
+                || self.temporary_zoom(ui, surface, &placement.layout)
             {
                 return;
             }
@@ -182,7 +204,7 @@ impl App {
         };
         // A navigating tool answers the pointer on its own, ahead of the others.
         if !modal_open && tool.navigates() {
-            if let Some(icon) = tool.cursor(&event) {
+            if let Some(icon) = tool.cursor(&event, &self.shortcuts.mouse) {
                 ui.ctx().set_cursor_icon(icon);
             }
             tool.on_pointer(&event, &mut ToolContext { app: self });
@@ -200,7 +222,7 @@ impl App {
         } else if modal_open {
             event.crosshair()
         } else {
-            tool.cursor(&event)
+            tool.cursor(&event, &self.shortcuts.mouse)
         };
         if let Some(icon) = cursor {
             ui.ctx().set_cursor_icon(icon);

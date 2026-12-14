@@ -1,6 +1,7 @@
 //! The scrolled canvas of one frame: its interactions, the image, and what the
 //! gestures need to know about them.
 
+use crate::canvas::refresh::sanitize_scale_factor;
 use crate::canvas::ruler_insets;
 use crate::canvas::viewport::Placement;
 use crate::selection::Point;
@@ -21,6 +22,8 @@ pub(super) struct Surface {
     pub(super) background: egui::Response,
     /// Clipped to the image.
     pub(super) painter: egui::Painter,
+    /// Reserved z-order slot between the checkerboard and overlays/handles.
+    pub(super) image_slot: egui::layers::ShapeIdx,
     /// Clipped to the canvas beside the rulers.
     pub(super) canvas_overlay: egui::Painter,
     pub(super) viewport: CanvasViewport,
@@ -42,7 +45,10 @@ impl App {
         let rulers = self.tab().view.rulers;
         let insets = ruler_insets(rulers);
         let (area, _) = ui.allocate_exact_size(space, egui::Sense::hover());
-        let rect = Rect::from_center_size(area.min + base_space * 0.5 + insets * 0.5, size);
+        let ppp = sanitize_scale_factor(ui.ctx().pixels_per_point());
+        let snap = |value: f32| (value * ppp).round() / ppp;
+        let raw_rect = Rect::from_center_size(area.min + base_space * 0.5 + insets * 0.5, size);
+        let rect = Rect::from_min_size(pos2(snap(raw_rect.min.x), snap(raw_rect.min.y)), size);
         let guide_margin = ui.clip_rect().min + insets;
         let canvas_clip = Rect::from_min_max(guide_margin, ui.clip_rect().max);
         let hit_rect = if rulers {
@@ -57,7 +63,7 @@ impl App {
             if active_session {
                 egui::Sense::hover()
             } else {
-                egui::Sense::click()
+                egui::Sense::click_and_drag()
             },
         );
         let response = ui.interact(
@@ -91,14 +97,7 @@ impl App {
         let painter = ui.painter_at(rect);
         let viewport = CanvasViewport { rect, zoom };
         paint_checker(&painter, &self.checker, rect, pixels / 16.0);
-        if let Some(image) = &self.tab().image {
-            painter.image(
-                image.id(),
-                rect,
-                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                Color32::WHITE,
-            );
-        }
+        let image_slot = painter.add(egui::Shape::Noop);
         let pointer_position = response
             .hover_pos()
             .map(|pointer| viewport.to_world(pointer).to_pos2());
@@ -113,6 +112,7 @@ impl App {
             response,
             background,
             painter,
+            image_slot,
             canvas_overlay,
             viewport,
             size: (width, height),

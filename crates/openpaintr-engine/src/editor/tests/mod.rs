@@ -732,3 +732,56 @@ fn cut_image_on_empty_layer_creates_no_history_and_transform_mask_preserves_aa()
     }
     Ok(())
 }
+
+#[test]
+fn edit_selection_preserves_storage_modes_and_roundtrips_undo_redo() -> io::Result<()> {
+    let mut editor = Editor::new(Document::new(20, 20)?);
+    let color = Pixel([120, 80, 40, 255]);
+    // 1. Layer storage (>= 90% of canvas changed)
+    editor.select_all();
+    assert!(editor.fill_selection(color, "fill")?);
+    assert!(editor.active_pixels()?.iter().all(|&p| p == color));
+    let after_fill = editor.active_pixels()?.to_vec();
+    assert!(editor.undo()?);
+    assert!(
+        editor
+            .active_pixels()?
+            .iter()
+            .all(|&p| p == Pixel::default())
+    );
+    assert!(editor.redo()?);
+    assert_eq!(editor.active_pixels()?, after_fill.as_slice());
+
+    // 2. Rect storage (dense sub-rectangle < 90% of canvas)
+    editor.set_selection(
+        Some(Selection::new(Shape::Rectangle, (2, 2), (9, 9))),
+        "rect",
+    );
+    assert!(editor.erase_selection("erase")?);
+    assert_eq!(editor.document.pixel(0, 5, 5), Some(Pixel::default()));
+    assert_eq!(editor.document.pixel(0, 0, 0), Some(color));
+    assert!(editor.undo()?);
+    assert_eq!(editor.document.pixel(0, 5, 5), Some(color));
+    assert!(editor.redo()?);
+    assert_eq!(editor.document.pixel(0, 5, 5), Some(Pixel::default()));
+
+    // 3. Sparse storage (a handful of pixels across a wide bounding box)
+    let mut mask_sel = Selection::new(Shape::Rectangle, (0, 0), (0, 0));
+    mask_sel = mask_sel.combine(
+        Some(&Selection::new(Shape::Rectangle, (19, 19), (19, 19))),
+        (20, 20),
+        crate::selection::Combine::Add,
+    )?;
+    editor.set_selection(Some(mask_sel), "sparse");
+    let before_bytes = editor.undo_bytes();
+    assert!(editor.erase_selection("erase-sparse")?);
+    // Sparse entry for 2 pixels uses far less memory than a 20x20 rect (1600 B).
+    assert!(editor.undo_bytes() - before_bytes < 400);
+    assert_eq!(editor.document.pixel(0, 0, 0), Some(Pixel::default()));
+    assert_eq!(editor.document.pixel(0, 19, 19), Some(Pixel::default()));
+    assert_eq!(editor.document.pixel(0, 1, 1), Some(color));
+    assert!(editor.undo()?);
+    assert_eq!(editor.document.pixel(0, 0, 0), Some(color));
+    assert_eq!(editor.document.pixel(0, 19, 19), Some(color));
+    Ok(())
+}

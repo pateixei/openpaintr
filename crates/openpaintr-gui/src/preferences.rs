@@ -49,6 +49,9 @@ pub(super) struct Preferences {
     pub section: Section,
     pub settings: GlobalSettings,
     pub locale: Locale,
+    /// Cached automatic history limit so opening the Performance tab does not
+    /// query physical memory via `openpaintr-platform` on every frame.
+    auto_history_limit: usize,
 }
 
 /// What the dialog asks the application to do.
@@ -71,6 +74,7 @@ impl Preferences {
             section: Section::default(),
             settings,
             locale,
+            auto_history_limit: HistoryMemory::Automatic.budget().limit,
         }
     }
 
@@ -168,7 +172,7 @@ impl Preferences {
                 for choice in HistoryMemory::ALL {
                     let label = choice.fixed_size().map_or_else(
                         || {
-                            let size = format_bytes(choice.budget().limit);
+                            let size = format_bytes(self.auto_history_limit);
                             i18n::format("history-memory-auto", &[&size])
                         },
                         str::to_owned,
@@ -225,11 +229,16 @@ impl App {
             self.set_locale(ctx, preferences.locale);
         }
         if chosen != self.settings {
-            let locale_notice = self.notice.clone();
+            let locale_notice = self
+                .notice
+                .clone()
+                .map(|notice| (notice, self.notice_action));
             self.settings = chosen;
             self.save_settings();
-            if self.notice.is_none() {
-                self.notice = locale_notice;
+            if self.notice.is_none()
+                && let Some(((message, is_error), action)) = locale_notice
+            {
+                self.show_notice(message, is_error, action);
             }
         }
         ctx.request_repaint();
@@ -242,7 +251,7 @@ impl App {
             self.font_catalog = FontCatalog::preferring(locale.prefers_simplified_chinese());
         }
         self.locale = locale;
-        self.notice = None;
+        self.clear_notice();
         let error = locale.with(|| {
             locale
                 .save()

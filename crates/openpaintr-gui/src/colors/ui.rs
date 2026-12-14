@@ -195,8 +195,16 @@ pub fn picker(
         let (box_rect, _) = ui.allocate_exact_size(vec2(38.0, 36.0), Sense::hover());
         let prim_rect = Rect::from_min_size(box_rect.min + vec2(1.0, 1.0), vec2(22.0, 22.0));
         let sec_rect = Rect::from_min_size(box_rect.min + vec2(14.0, 13.0), vec2(22.0, 22.0));
-        let prim_resp = ui.interact(prim_rect, ui.id().with("palette_prim"), Sense::click());
-        let sec_resp = ui.interact(sec_rect, ui.id().with("palette_sec"), Sense::click());
+        // Register the foreground swatch second so egui's hit-testing matches paint order.
+        let (prim_resp, sec_resp) = if palette.editing_secondary {
+            let p = ui.interact(prim_rect, ui.id().with("palette_prim"), Sense::click());
+            let s = ui.interact(sec_rect, ui.id().with("palette_sec"), Sense::click());
+            (p, s)
+        } else {
+            let s = ui.interact(sec_rect, ui.id().with("palette_sec"), Sense::click());
+            let p = ui.interact(prim_rect, ui.id().with("palette_prim"), Sense::click());
+            (p, s)
+        };
         if prim_resp.clicked() {
             palette.editing_secondary = false;
         } else if sec_resp.clicked() {

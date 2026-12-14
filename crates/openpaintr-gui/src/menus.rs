@@ -60,7 +60,7 @@ impl App {
     }
 
     pub(super) fn save_settings(&mut self) {
-        self.notice = None;
+        self.clear_notice();
         let error = self.locale.with(|| {
             self.settings
                 .save()
@@ -78,6 +78,9 @@ impl App {
             let requests = window_chrome::controls(ui, &mut self.settings.theme, self.fullscreen);
             if self.settings.theme != previous {
                 self.save_settings();
+            }
+            if requests.exit_fullscreen {
+                self.fullscreen = false;
             }
             if requests.close {
                 self.request(ui.ctx(), Action::Close);

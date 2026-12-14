@@ -100,6 +100,11 @@ const MAX_OUTLINE_THICKNESS: u32 = 64;
 /// Opens the editor and runs it until its window closes, with the renderer
 /// chosen in Preferences or the other one when it cannot start.
 pub fn run() -> io::Result<()> {
+    run_with_files(Vec::new())
+}
+
+/// Like [`run`], opening each file in `initial_files` once the editor starts.
+pub fn run_with_files(initial_files: Vec<std::path::PathBuf>) -> io::Result<()> {
     let locale = i18n::Locale::load();
     let document = locale.with(|| new_document(DEFAULT_SIZE.0, DEFAULT_SIZE.1))?;
     let settings = GlobalSettings::load();
@@ -119,7 +124,16 @@ pub fn run() -> io::Result<()> {
         APP_NAME,
         settings.renderer,
         options,
-        move |creation, failure| Box::new(start(creation, document, settings, locale, failure)),
+        move |creation, failure| {
+            Box::new(start(
+                creation,
+                document,
+                settings,
+                locale,
+                failure,
+                initial_files,
+            ))
+        },
     )
 }
 
@@ -131,6 +145,7 @@ fn start(
     settings: GlobalSettings,
     locale: i18n::Locale,
     failure: Option<renderer::Failure>,
+    initial_files: Vec<std::path::PathBuf>,
 ) -> App {
     let mut app = App::with_settings(&creation.egui_ctx, document, settings);
     app.history_budget = app.settings.history_memory.budget();
@@ -152,6 +167,9 @@ fn start(
         }
         app.recent = RecentFiles::from_user_files();
         app.palette = ColorPalette::from_user_files(DEFAULT_PRIMARY, DEFAULT_SECONDARY);
+        // Open initial files on the first frame so `egui_ctx` has received
+        // the GPU's real `max_texture_side` instead of its 2048 default.
+        app.pending_initial_files = initial_files;
     });
     app
 }
@@ -190,6 +208,7 @@ struct App {
     file_dialog: Option<file_dialog::Pending>,
     /// What a dialog starts from: the window it belongs to.
     dialog_base: rfd::AsyncFileDialog,
+    dialog_parent_attached: bool,
     palette: ColorPalette,
     colors_open: bool,
     /// The Layers and History dock over the canvas.
@@ -210,6 +229,7 @@ struct App {
     notice_action: Option<frame::NoticeAction>,
     error_flash: Option<flash::Flash>,
     pending_close: Option<PendingClose>,
+    pending_initial_files: Vec<std::path::PathBuf>,
     new_size: Option<(u32, u32)>,
     allow_close: bool,
     fullscreen: bool,
@@ -257,12 +277,13 @@ impl App {
             pending_operations: None,
             plugin_texts: plugin_text::PluginTexts::default(),
             #[cfg(feature = "plugins")]
-            plugin_loader: (!cfg!(test)).then(plugins_loader::spawn),
+            plugin_loader: (!cfg!(test)).then(|| plugins_loader::spawn(ctx.clone())),
             last_operation: None,
             layer_dialog: None,
             show_file_dialog: file_dialog::system(),
             file_dialog: None,
             dialog_base: rfd::AsyncFileDialog::new(),
+            dialog_parent_attached: false,
             palette: ColorPalette::new(DEFAULT_PRIMARY, DEFAULT_SECONDARY),
             colors_open: false,
             dock: panels::dock::Dock::default(),
@@ -280,6 +301,7 @@ impl App {
             notice_action: None,
             error_flash: None,
             pending_close: None,
+            pending_initial_files: Vec::new(),
             new_size: None,
             allow_close: false,
             fullscreen: false,
@@ -310,16 +332,15 @@ impl App {
         }
     }
 
+    pub(crate) fn clear_notice(&mut self) {
+        self.notice = None;
+        self.notice_action = None;
+    }
+
     fn report(&mut self, result: io::Result<()>, success: &str) {
         match result {
-            Ok(()) if success.is_empty() => {
-                self.notice = None;
-                self.notice_action = None;
-            }
-            Ok(()) => {
-                self.notice = Some((success.into(), false));
-                self.notice_action = None;
-            }
+            Ok(()) if success.is_empty() => self.clear_notice(),
+            Ok(()) => self.show_notice(success.into(), false, None),
             Err(error) => self.show_error(i18n::error_message(&error)),
         }
     }
@@ -327,9 +348,7 @@ impl App {
     /// Alerts the user: shows an error in the status bar and flashes it. Every
     /// error goes through here.
     pub(crate) fn show_error(&mut self, message: String) {
-        self.notice = Some((message, true));
-        self.notice_action = None;
-        self.error_flash = Some(flash::Flash::default());
+        self.show_notice(message, true, None);
     }
 
     fn combine_selector(&mut self, ui: &mut egui::Ui) {
@@ -492,6 +511,7 @@ impl App {
 
     fn paint_selection(&mut self, erase: bool) {
         self.finish_opacity();
+        self.commit_active_session();
         let color = self.palette.primary();
         let result = if erase {
             self.tab_mut().editor.erase_selection("erase-selection")

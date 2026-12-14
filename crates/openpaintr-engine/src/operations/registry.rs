@@ -125,6 +125,17 @@ pub trait Operation: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Optional parameter-only precomputation run once per render when
+    /// [`Self::reduction`] is `None` (for example, lookup tables). Passed to
+    /// [`Self::render_tile`] as `reduction`.
+    fn precompute(
+        &self,
+        _ctx: &OperationContext,
+        _params: &ParamBag,
+    ) -> io::Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+
     /// Writes the result for `src`'s output area into `out`, row by row.
     fn render_tile(
         &self,

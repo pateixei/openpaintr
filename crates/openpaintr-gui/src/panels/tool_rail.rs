@@ -32,82 +32,103 @@ impl App {
             Tool::LineCurve,
             Tool::DrawShape,
         ];
-        ui.vertical_centered(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-            if tool_icons::move_button(
-                ui,
-                self.settings.theme,
-                self.tab()
-                    .session
-                    .as_ref()
-                    .is_some_and(ActiveSession::is_transform),
-            )
-            .clicked()
-            {
-                run_cmd = Some(Command::MovePixels);
-            }
-            ui.separator();
-            egui::Grid::new("tool_grid")
-                .num_columns(2)
-                .spacing(vec2(4.0, 4.0))
-                .show(ui, |ui| {
-                    for (idx, tool) in tools.into_iter().enumerate() {
-                        let resp = if tool == Tool::DrawShape {
-                            tool_icons::shape_tool_button(
-                                ui,
-                                self.settings.theme,
-                                self.tool_settings.shape.kind,
-                                self.tool == Tool::DrawShape,
-                            )
-                        } else {
-                            tool_icons::button(ui, self.settings.theme, tool, self.tool == tool)
-                        };
-                        let double_action = match tool {
-                            Tool::Pan => {
-                                self.shortcuts.mouse.click(&resp, Scope::ToolbarHand, true)
-                            }
-                            Tool::Zoom => {
-                                self.shortcuts.mouse.click(&resp, Scope::ToolbarZoom, true)
-                            }
-                            _ => None,
-                        };
-                        match double_action {
-                            Some(MouseAction::ZoomFit) => run_cmd = Some(Command::Fit),
-                            Some(MouseAction::ZoomActual) => run_cmd = Some(Command::ActualSize),
-                            _ if resp.clicked() => clicked_tool = Some(tool),
-                            _ => {}
-                        }
-                        if tool == Tool::DrawShape {
-                            let popup_id = resp.id.with("shape_rail_flyout");
-                            if self.tool == Tool::DrawShape
-                                && (resp.clicked() || resp.secondary_clicked())
-                            {
-                                egui::Popup::toggle_id(ui.ctx(), popup_id);
-                            }
-                            if egui::Popup::is_id_open(ui.ctx(), popup_id) {
-                                let mut current_kind = self.tool_settings.shape.kind;
-                                egui::Popup::new(
-                                    popup_id,
-                                    ui.ctx().clone(),
-                                    egui::PopupAnchor::from(&resp),
-                                    resp.layer_id,
-                                )
-                                .open_memory(None)
-                                .align(egui::RectAlign::RIGHT_START)
-                                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                                .show(|ui| {
-                                    if crate::tool_options::shape_grid_ui(ui, &mut current_kind) {
-                                        picked_shape = Some(current_kind);
-                                    }
-                                });
-                            }
-                        }
-                        if idx % 2 == 1 {
-                            ui.end_row();
-                        }
+        egui::ScrollArea::vertical()
+            .id_salt("tool_rail_scroll")
+            .auto_shrink([true, false])
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+            .show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                    if tool_icons::move_button(
+                        ui,
+                        self.settings.theme,
+                        self.tab()
+                            .session
+                            .as_ref()
+                            .is_some_and(ActiveSession::is_transform),
+                    )
+                    .clicked()
+                    {
+                        run_cmd = Some(Command::MovePixels);
                     }
+                    ui.separator();
+                    egui::Grid::new("tool_grid")
+                        .num_columns(2)
+                        .spacing(vec2(4.0, 4.0))
+                        .show(ui, |ui| {
+                            for (idx, tool) in tools.into_iter().enumerate() {
+                                let resp = if tool == Tool::DrawShape {
+                                    tool_icons::shape_tool_button(
+                                        ui,
+                                        self.settings.theme,
+                                        self.tool_settings.shape.kind,
+                                        self.tool == Tool::DrawShape,
+                                    )
+                                } else {
+                                    tool_icons::button(
+                                        ui,
+                                        self.settings.theme,
+                                        tool,
+                                        self.tool == tool,
+                                    )
+                                };
+                                let double_action = match tool {
+                                    Tool::Pan => {
+                                        self.shortcuts.mouse.click(&resp, Scope::ToolbarHand, true)
+                                    }
+                                    Tool::Zoom => {
+                                        self.shortcuts.mouse.click(&resp, Scope::ToolbarZoom, true)
+                                    }
+                                    _ => None,
+                                };
+                                match double_action {
+                                    Some(MouseAction::ZoomFit) => run_cmd = Some(Command::Fit),
+                                    Some(MouseAction::ZoomActual) => {
+                                        run_cmd = Some(Command::ActualSize)
+                                    }
+                                    _ if resp.clicked() => clicked_tool = Some(tool),
+                                    _ => {}
+                                }
+                                if tool == Tool::DrawShape {
+                                    let popup_id = resp.id.with("shape_rail_flyout");
+                                    if resp.secondary_clicked() {
+                                        if self.tool != Tool::DrawShape {
+                                            clicked_tool = Some(Tool::DrawShape);
+                                        }
+                                        egui::Popup::toggle_id(ui.ctx(), popup_id);
+                                    } else if self.tool == Tool::DrawShape && resp.clicked() {
+                                        egui::Popup::toggle_id(ui.ctx(), popup_id);
+                                    }
+                                    if egui::Popup::is_id_open(ui.ctx(), popup_id) {
+                                        let mut current_kind = self.tool_settings.shape.kind;
+                                        egui::Popup::new(
+                                            popup_id,
+                                            ui.ctx().clone(),
+                                            egui::PopupAnchor::from(&resp),
+                                            resp.layer_id,
+                                        )
+                                        .open_memory(None)
+                                        .align(egui::RectAlign::RIGHT_START)
+                                        .close_behavior(
+                                            egui::PopupCloseBehavior::CloseOnClickOutside,
+                                        )
+                                        .show(|ui| {
+                                            if crate::tool_options::shape_grid_ui(
+                                                ui,
+                                                &mut current_kind,
+                                            ) {
+                                                picked_shape = Some(current_kind);
+                                            }
+                                        });
+                                    }
+                                }
+                                if idx % 2 == 1 {
+                                    ui.end_row();
+                                }
+                            }
+                        });
                 });
-        });
+            });
         if let Some(cmd) = run_cmd {
             self.execute_command(ui.ctx(), cmd);
         } else if let Some(tool) = clicked_tool {

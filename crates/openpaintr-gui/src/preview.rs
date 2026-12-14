@@ -10,6 +10,7 @@ use openpaintr_core::{CompositeCache, Pixel};
 pub use super::paint::{Paint, apply, crop, union, whole};
 use super::{
     app_settings::GlobalSettings,
+    canvas::refresh::align_bounds,
     editor::Editor,
     geometry::Area,
     selection::{Bounds, Point},
@@ -56,13 +57,16 @@ impl PreviewState {
 
     /// Renders what changed since the previous frame, or the whole canvas if
     /// the texture holds no preview frame of this document state. `None` means
-    /// the texture is already up to date.
+    /// the texture is already up to date. When `align > 1` (a power of two),
+    /// any partial dirty region is expanded outward to multiples of `align` so
+    /// zoomed-out display mipmaps can update incrementally from the same pixels.
     pub fn render(
         &mut self,
         editor: &Editor,
         session: &mut ActiveSession,
         fonts: &mut FontCatalog,
         settings: GlobalSettings,
+        align: u32,
     ) -> io::Result<Option<Frame>> {
         let size = editor.document.dimensions();
         let layer = editor.selected;
@@ -77,9 +81,13 @@ impl PreviewState {
         let previous = self.shown.take().filter(|shown| {
             shown.size == size && shown.layer == layer && shown.revisions == revisions
         });
-        // The region to render: the content now and in the previous frame.
+        // The region to render: the content now and in the previous frame,
+        // expanded to mip-block boundaries when downsampling is active.
+        let align = align.max(1);
         let region_of = |backdrop: Backdrop, content: Option<Bounds>| match &previous {
-            Some(shown) if shown.backdrop == backdrop => union(shown.content, content),
+            Some(shown) if shown.backdrop == backdrop => {
+                union(shown.content, content).map(|bounds| align_bounds(bounds, align, size))
+            }
             _ => Some(whole(size)),
         };
 

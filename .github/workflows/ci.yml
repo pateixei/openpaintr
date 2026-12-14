@@ -35,7 +35,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
-            pkg-config libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev
+            desktop-file-utils pkg-config libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev
 
       - name: Install the Rust toolchain
         id: rust
@@ -50,7 +50,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-${{ steps.rust.outputs.release }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-${{ runner.os }}-${{ steps.rust.outputs.release }}-${{ hashFiles('Cargo.lock', 'sdk/**/Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-${{ steps.rust.outputs.release }}-
 
       - name: Check formatting
@@ -63,7 +63,12 @@ jobs:
         run: cargo test --locked --workspace
 
       - name: Test the CLI-only build
-        run: cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-codecs -p openpaintr-core
+        run: cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-engine -p openpaintr-codecs -p openpaintr-core -p openpaintr-platform
+
+      - name: Validate desktop and MIME metadata
+        run: |
+          desktop-file-validate packaging/openpaintr.desktop
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('packaging/openpaintr.xml')"
 
   plugin-sdk:
     name: Plugin SDK and test packages
@@ -71,13 +76,16 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    env:
+      RUSTUP_TOOLCHAIN: stable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install the Rust toolchain
+        id: rust
         run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt
-          rustup target add wasm32-wasip2
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt --target wasm32-wasip2
+          echo "release=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Cargo downloads and build output
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -89,7 +97,8 @@ jobs:
             sdk/openpdnr-plugin-sdk/target
             sdk/test-packages/*/target
             sdk/effects/*/target
-          key: cargo-sdk-${{ runner.os }}-${{ hashFiles('sdk/**/Cargo.lock') }}
+          key: cargo-sdk-${{ runner.os }}-${{ steps.rust.outputs.release }}-${{ hashFiles('Cargo.lock', 'sdk/**/Cargo.lock') }}
+          restore-keys: cargo-sdk-${{ runner.os }}-${{ steps.rust.outputs.release }}-
 
       - name: Check formatting of the SDK and the packages
         run: |
@@ -151,7 +160,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: perf-${{ runner.os }}-${{ steps.rust.outputs.release }}-${{ hashFiles('Cargo.lock') }}
+          key: perf-${{ runner.os }}-${{ steps.rust.outputs.release }}-${{ hashFiles('Cargo.lock', 'sdk/**/Cargo.lock') }}
           restore-keys: perf-${{ runner.os }}-${{ steps.rust.outputs.release }}-
 
       # Keep the filter: other ignored tests rewrite versioned fixtures.

@@ -2,7 +2,10 @@
 
 use std::{
     io,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::{
+        Arc, Mutex, PoisonError, Weak,
+        atomic::{AtomicU32, Ordering},
+    },
 };
 
 use crate::{Diagnostic, diagnostic::msg};
@@ -10,21 +13,76 @@ use crate::{Diagnostic, diagnostic::msg};
 /// Largest image file read whole into memory.
 pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
+#[derive(Debug)]
+struct CancelNode {
+    flag: AtomicU32,
+    children: Mutex<Vec<Weak<CancelNode>>>,
+}
+
 /// A request to stop work in progress, which another thread may set.
-#[derive(Debug, Default)]
-pub struct CancelToken(AtomicU32);
+///
+/// Cloning a token shares its cancellation state; [`Self::child`] creates a
+/// derived token that is cancelled when any ancestor or the child itself is
+/// cancelled, without cancelling any ancestor.
+#[derive(Clone, Debug)]
+pub struct CancelToken(Arc<CancelNode>);
+
+impl Default for CancelToken {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl CancelToken {
-    pub const fn new() -> Self {
-        Self(AtomicU32::new(0))
+    pub fn new() -> Self {
+        Self(Arc::new(CancelNode {
+            flag: AtomicU32::new(0),
+            children: Mutex::new(Vec::new()),
+        }))
+    }
+
+    /// Creates a child token cancelled when either `self` (or any ancestor of
+    /// `self`) or the child is cancelled. Cancelling the child leaves `self`
+    /// untouched.
+    pub fn child(&self) -> Self {
+        let child = Arc::new(CancelNode {
+            flag: AtomicU32::new(0),
+            children: Mutex::new(Vec::new()),
+        });
+        let mut guard = self
+            .0
+            .children
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if self.0.flag.load(Ordering::Acquire) != 0 {
+            child.flag.store(1, Ordering::Release);
+            return Self(child);
+        }
+        guard.retain(|weak| weak.strong_count() > 0);
+        guard.push(Arc::downgrade(&child));
+        Self(child)
     }
 
     pub fn cancel(&self) {
-        self.0.store(1, Ordering::Relaxed);
+        let mut stack = vec![Arc::clone(&self.0)];
+        while let Some(node) = stack.pop() {
+            if node.flag.swap(1, Ordering::AcqRel) != 0 {
+                continue;
+            }
+            let children = {
+                let mut guard = node.children.lock().unwrap_or_else(PoisonError::into_inner);
+                std::mem::take(&mut *guard)
+            };
+            for weak in children {
+                if let Some(child) = weak.upgrade() {
+                    stack.push(child);
+                }
+            }
+        }
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Relaxed) != 0
+        self.0.flag.load(Ordering::Acquire) != 0
     }
 
     /// The error that stops cancelled work.
@@ -36,9 +94,10 @@ impl CancelToken {
         Ok(())
     }
 
-    /// The flag that codecs of JFLib poll.
+    /// The flag that codecs of JFLib poll. Parent cancellations cascade into
+    /// child flags as well.
     pub fn flag(&self) -> &AtomicU32 {
-        &self.0
+        &self.0.flag
     }
 }
 
@@ -157,5 +216,49 @@ mod tests {
             .and_then(|e| e.downcast_ref::<Diagnostic>())
             .expect("diagnostic");
         assert_eq!(diag.key(), "error.file-too-large");
+    }
+
+    #[test]
+    fn cancel_token_clone_shares_state_and_child_isolates_parent() {
+        let parent = CancelToken::new();
+        let clone = parent.clone();
+        let child = parent.child();
+
+        assert!(!parent.is_cancelled());
+        assert!(!clone.is_cancelled());
+        assert!(!child.is_cancelled());
+
+        child.cancel();
+        assert!(child.is_cancelled());
+        assert!(
+            !parent.is_cancelled(),
+            "cancelling child must not cancel parent"
+        );
+        assert!(!clone.is_cancelled());
+
+        let child2 = parent.child();
+        let grandchild = child2.child();
+        assert_eq!(grandchild.flag().load(Ordering::Relaxed), 0);
+
+        parent.cancel();
+        assert!(clone.is_cancelled());
+        assert!(
+            child2.is_cancelled(),
+            "cancelling parent must cancel existing child"
+        );
+        assert!(
+            grandchild.is_cancelled(),
+            "cancelling root must cascade through multi-level children"
+        );
+        assert_eq!(
+            grandchild.flag().load(Ordering::Relaxed),
+            1,
+            "raw flag() on descendant must reflect ancestor cancellation for JFLib"
+        );
+        assert!(
+            parent.child().is_cancelled(),
+            "child created from cancelled parent starts cancelled"
+        );
+        assert_eq!(parent.child().flag().load(Ordering::Relaxed), 1);
     }
 }

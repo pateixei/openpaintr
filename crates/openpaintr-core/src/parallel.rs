@@ -44,6 +44,31 @@ pub fn for_each_row_with<T: Send, S>(
     }
 }
 
+/// Calls `work` with thread-local scratch space for every element of `items`,
+/// running in parallel when `items.len() >= 2` and the `parallel` feature is
+/// enabled. Each item is processed independently so the output order is fixed.
+pub fn for_each_item_with<T: Send, S>(
+    items: &mut [T],
+    scratch: impl Fn() -> S + Sync + Send,
+    work: impl Fn(&mut S, usize, &mut T) + Sync,
+) {
+    #[cfg(feature = "parallel")]
+    if items.len() >= 2 {
+        use rayon::prelude::*;
+        items
+            .par_iter_mut()
+            .enumerate()
+            .for_each_init(&scratch, |state, (index, item)| {
+                work(state, index, item);
+            });
+        return;
+    }
+    let mut state = scratch();
+    for (index, item) in items.iter_mut().enumerate() {
+        work(&mut state, index, item);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,6 +86,26 @@ mod tests {
                 data.iter()
                     .enumerate()
                     .all(|(at, &value)| value == at / 7 + 1)
+            );
+        }
+    }
+
+    #[test]
+    fn for_each_item_with_preserves_order_for_every_count() {
+        for count in [0, 1, 2, 17, 128] {
+            let mut items = vec![0_usize; count];
+            for_each_item_with(
+                &mut items,
+                || 10_usize,
+                |bias, index, slot| {
+                    *slot = index + *bias;
+                },
+            );
+            assert!(
+                items
+                    .iter()
+                    .enumerate()
+                    .all(|(index, &value)| value == index + 10)
             );
         }
     }

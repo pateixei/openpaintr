@@ -6,6 +6,8 @@
 //! fused with the mode bar on its right into a single outline whose junctions
 //! curve inward.
 
+use std::{cell::RefCell, sync::Arc};
+
 use eframe::egui::{self, Color32, Mesh, Painter, Pos2, Rect, Shadow, TextureId, Vec2, pos2, vec2};
 
 use super::theme::Theme;
@@ -261,6 +263,26 @@ pub fn triangulate(points: &[Pos2]) -> Vec<[u32; 3]> {
         .sum();
     let orientation = area.signum();
     let cross = |a: Pos2, b: Pos2, c: Pos2| (b - a).x * (c - a).y - (b - a).y * (c - a).x;
+    // Fast O(N) triangle fan for convex polygons (all rounded-rectangle panels
+    // and dialogs), falling back to ear-clipping for concave or degenerate shapes.
+    let area_abs = area.abs();
+    if area.is_finite() && area_abs > 1e-6 {
+        let convex = (0..n).all(|i| {
+            let (a, b, c) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n]);
+            let ab = b - a;
+            let bc = c - b;
+            let eps = 1e-6 * (ab.length_sq() * bc.length_sq()).sqrt();
+            let signed = cross(a, b, c) * orientation;
+            if signed.abs() <= eps {
+                ab.dot(bc) >= 0.0
+            } else {
+                signed > 0.0
+            }
+        });
+        if convex {
+            return (1..n - 1).map(|i| [0, i as u32, (i + 1) as u32]).collect();
+        }
+    }
     let mut remaining: Vec<usize> = (0..n).collect();
     let mut triangles = Vec::with_capacity(n - 2);
     let mut guard = 0;
@@ -388,8 +410,41 @@ struct Outline {
     triangles: Vec<[u32; 3]>,
 }
 
+type SilhouetteKey = [u32; 10];
+
+fn silhouette_key(s: &Silhouette) -> SilhouetteKey {
+    [
+        s.bar.min.x.to_bits(),
+        s.bar.min.y.to_bits(),
+        s.bar.max.x.to_bits(),
+        s.bar.max.y.to_bits(),
+        s.content.min.x.to_bits(),
+        s.content.min.y.to_bits(),
+        s.content.max.x.to_bits(),
+        s.content.max.y.to_bits(),
+        s.radius.to_bits(),
+        s.fillet.to_bits(),
+    ]
+}
+
+const OUTLINE_CACHE_CAP: usize = 16;
+
+thread_local! {
+    static OUTLINE_CACHE: RefCell<Vec<(SilhouetteKey, Arc<Outline>)>> = const { RefCell::new(Vec::new()) };
+}
+
 impl Outline {
-    fn of(silhouette: &Silhouette) -> Option<Self> {
+    fn of(silhouette: &Silhouette) -> Option<Arc<Self>> {
+        let key = silhouette_key(silhouette);
+        if let Some(cached) = OUTLINE_CACHE.with(|cache| {
+            let cache = cache.borrow();
+            cache
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, outline)| Arc::clone(outline))
+        }) {
+            return Some(cached);
+        }
         let points = silhouette.outline();
         if points.len() < 3 {
             return None;
@@ -401,12 +456,20 @@ impl Outline {
             .zip(&normals)
             .map(|(&p, &n)| p - n * FEATHER)
             .collect();
-        Some(Self {
+        let outline = Arc::new(Self {
             points,
             normals,
             inner,
             triangles,
-        })
+        });
+        OUTLINE_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if cache.len() >= OUTLINE_CACHE_CAP {
+                cache.remove(0);
+            }
+            cache.push((key, Arc::clone(&outline)));
+        });
+        Some(outline)
     }
 }
 
@@ -613,5 +676,51 @@ mod tests {
         dot[12] = [1.0; 3];
         soften(&mut dot, 5, 5, 1, 1.0);
         assert!(dot[0][0] > 0.0 && dot[12][0] < 1.0);
+    }
+
+    #[test]
+    fn convex_triangulation_fast_path_and_outline_cache_match() {
+        let rect = Rect::from_min_size(pos2(12.0, 24.0), vec2(120.0, 64.0));
+        let silhouette = Silhouette::rect(rect, 12.0);
+        let first = Outline::of(&silhouette).expect("outline");
+        let second = Outline::of(&silhouette).expect("cached outline");
+        assert!(
+            Arc::ptr_eq(&first, &second),
+            "identical silhouette must reuse cached Outline"
+        );
+        assert_eq!(first.triangles.len(), first.points.len() - 2);
+        let outline_area = area(&first.points);
+        let tri_area = triangles_area(&first.points, &first.triangles);
+        assert!((outline_area - tri_area).abs() < 0.5);
+    }
+
+    #[test]
+    fn large_polygon_with_small_concave_notch_uses_ear_clipping_and_matches_area() {
+        // Total area ~ 1_000_000 (1e-6 * area_abs = 1.0), whereas the 2 px * 0.5 px
+        // inward notch has cross product -0.5, which previously tripped the convex fan.
+        let points = [
+            pos2(0.0, 0.0),
+            pos2(499.0, 0.0),
+            pos2(500.0, 0.5),
+            pos2(501.0, 0.0),
+            pos2(1000.0, 0.0),
+            pos2(1000.0, 1000.0),
+            pos2(0.0, 1000.0),
+        ];
+        let triangles = triangulate(&points);
+        let poly_area = area(&points);
+        let tri_area = triangles_area(&points, &triangles);
+        assert!(
+            (poly_area - tri_area).abs() < 1e-2,
+            "concave notch must not be bridged by convex fan: poly={poly_area}, tri={tri_area}"
+        );
+        // No triangle may cross outside y = 0 along the top notch (vertices 1 and 3
+        // cannot form a direct triangle edge skipping vertex 2).
+        assert!(
+            !triangles
+                .iter()
+                .any(|tri| tri.contains(&1) && tri.contains(&3) && !tri.contains(&2)),
+            "triangles must respect the inward notch: {triangles:?}"
+        );
     }
 }

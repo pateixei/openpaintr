@@ -40,7 +40,7 @@ impl TransformState {
             target,
             affine,
             bounds,
-            method: Resampling::Nearest,
+            method: Resampling::Bilinear,
             floating: None,
             clone_source: false,
         }

@@ -103,27 +103,42 @@ impl EffectPlugin for Vignette {
         let center_x = (1.0 + cx) * w * 0.5;
         let center_y = (1.0 + cy) * h * 0.5;
         let max_r = radius * w.min(h);
+        if max_r <= 0.0 {
+            for y in 0..dst.height() {
+                for x in 0..dst.width() {
+                    dst.set_rgba8(x, y, src.rgba8(x as i32, y as i32));
+                }
+            }
+            return Ok(());
+        }
+        let inv_max_r_sq = 1.0 / (max_r * max_r);
+        let min_factor = 1.0 - strength;
         let lut = srgb_to_linear_lut();
 
         for y in 0..dst.height() {
             let gy = f64::from(dst.origin_y() + y) + 0.5;
             let dy = gy - center_y;
+            let dy_sq = dy * dy;
             for x in 0..dst.width() {
                 let gx = f64::from(dst.origin_x() + x) + 0.5;
                 let dx = gx - center_x;
                 let px = src.rgba8(x as i32, y as i32);
 
-                let d = math::hypot(dx, dy);
-                if d <= 0.0 || max_r <= 0.0 {
+                let d_sq = dx * dx + dy_sq;
+                if d_sq <= 0.0 {
                     dst.set_rgba8(x, y, px);
                     continue;
                 }
 
-                let t = (d / max_r).min(1.0);
-                let c = math::cos(t * t * core::f64::consts::FRAC_PI_2);
-                let c2 = c * c;
-                let falloff = c2 * c2;
-                let factor = 1.0 - strength * (1.0 - falloff);
+                let t_sq = d_sq * inv_max_r_sq;
+                let factor = if t_sq >= 1.0 {
+                    min_factor
+                } else {
+                    let c = math::cos(t_sq * core::f64::consts::FRAC_PI_2);
+                    let c2 = c * c;
+                    let falloff = c2 * c2;
+                    1.0 - strength * (1.0 - falloff)
+                };
 
                 let nr = linear_to_srgb_u8(lut[usize::from(px[0])] * factor);
                 let ng = linear_to_srgb_u8(lut[usize::from(px[1])] * factor);

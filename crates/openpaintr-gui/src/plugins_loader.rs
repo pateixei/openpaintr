@@ -8,6 +8,7 @@ use std::{
     thread,
 };
 
+use eframe::egui;
 use openpaintr_engine::operations::{Origin, Registry};
 use openpaintr_plugins::{
     discovery::{default_searches, discover},
@@ -29,13 +30,27 @@ pub enum Problem {
     Entry { id: String, error: io::Error },
 }
 
-/// Starts the load and returns the channel that receives its result once.
-pub fn spawn() -> mpsc::Receiver<Loaded> {
+/// Starts the load and returns the channel that receives its result once,
+/// requesting one repaint when the background load finishes.
+pub fn spawn(ctx: egui::Context) -> mpsc::Receiver<Loaded> {
+    struct RepaintOnDrop(egui::Context);
+
+    impl Drop for RepaintOnDrop {
+        fn drop(&mut self) {
+            self.0.request_repaint();
+        }
+    }
+
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
+        // Declared before `sender` so `sender` drops first on unwind,
+        // guaranteeing the UI observes `Disconnected` when woken.
+        let _repaint = RepaintOnDrop(ctx);
+        let sender = sender;
         // The receiver may be gone when the window closes first; then nothing
         // is waiting for the result.
         let _ = sender.send(load());
+        drop(sender);
     });
     receiver
 }

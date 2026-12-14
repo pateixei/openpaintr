@@ -178,7 +178,7 @@ pub(crate) fn write(mut encoded: Vec<u8>, document: &Document) -> io::Result<Vec
             // has one of its own for it.
             let packet = has_own_field(field.tag)
                 && (field.tag == ICC || !own_value(metadata, field.tag).is_empty());
-            if !taken && !describes_encoding(field.tag) && !packet {
+            if !taken && !describes_encoding(field.tag) && field.tag != SUB_DIRECTORIES && !packet {
                 tree.fields.push(field);
             }
         }

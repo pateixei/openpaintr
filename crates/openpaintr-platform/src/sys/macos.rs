@@ -38,6 +38,11 @@ pub(crate) mod testing {
         Ok(status.success())
     }
 
+    pub(crate) fn make_symlink(original: &Path, link: &Path) -> io::Result<bool> {
+        std::os::unix::fs::symlink(original, link)?;
+        Ok(true)
+    }
+
     pub(crate) fn set_mode(path: &Path, mode: u32) -> io::Result<bool> {
         fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
         Ok(true)
@@ -60,6 +65,6 @@ pub(crate) mod testing {
     }
 
     pub(crate) fn metadata_platform() -> Option<String> {
-        None
+        Some(format!("{}-apple-darwin", std::env::consts::ARCH))
     }
 }

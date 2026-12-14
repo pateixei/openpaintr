@@ -1086,7 +1086,8 @@ fn history_panel_keeps_entry_label_and_icon_after_registry_swap() {
 
     driver.app.dock.show(DockMode::History);
     let output_before = driver.step();
-    let rows_before = crate::panels::history::history_rows(&driver.app.tab().editor);
+    let rows_before =
+        crate::panels::history::history_rows(&driver.app.tab().editor, &driver.app.plugin_texts);
     assert_eq!(rows_before.len(), 2);
     assert_eq!(
         rows_before[1].glyph,
@@ -1098,7 +1099,7 @@ fn history_panel_keeps_entry_label_and_icon_after_registry_swap() {
     let output_after = driver.step();
     assert!(driver.app.operations.get("org.example.tint").is_none());
     assert_eq!(
-        crate::panels::history::history_rows(&driver.app.tab().editor),
+        crate::panels::history::history_rows(&driver.app.tab().editor, &driver.app.plugin_texts),
         rows_before
     );
     assert!(!text_rects(&output_after, "1. test-tint").is_empty());
@@ -1175,11 +1176,202 @@ fn registry_swap_happens_between_frames_and_keeps_open_dialog_working() {
             .collect::<Vec<_>>(),
         [
             crate::editor::HistoryLabel::new("add-layer"),
-            crate::editor::HistoryLabel::operation("test-tint", OperationKind::Effect),
+            crate::editor::HistoryLabel::for_operation(
+                "org.example.tint",
+                "test-tint",
+                OperationKind::Effect,
+            ),
         ]
     );
 
     click_text(&mut driver, tr("effects"));
     let effects_after = driver.step();
     assert!(text_rects(&effects_after, "test-category").is_empty());
+}
+
+#[test]
+fn plugin_choice_history_and_shortcuts_resolve_package_translations() {
+    use std::collections::BTreeMap;
+
+    struct ChoiceEffect(OperationDescriptor, UiSchema);
+
+    impl Operation for ChoiceEffect {
+        fn descriptor(&self) -> &OperationDescriptor {
+            &self.0
+        }
+
+        fn schema(&self) -> &UiSchema {
+            &self.1
+        }
+
+        fn render_tile(
+            &self,
+            _: &OperationContext,
+            _: &ParamBag,
+            _: Option<&[u8]>,
+            _: &TileView<'_>,
+            out: &mut [Pixel],
+            _: &CancelToken,
+        ) -> io::Result<()> {
+            out.fill(Pixel([42, 84, 126, 255]));
+            Ok(())
+        }
+    }
+
+    struct ChoiceProvider;
+
+    impl OperationProvider for ChoiceProvider {
+        fn entries(&self) -> Vec<Arc<dyn Operation>> {
+            vec![Arc::new(ChoiceEffect(
+                OperationDescriptor {
+                    id: OperationId::new("org.example.choice/apply"),
+                    label_key: "menu.choice_fx".into(),
+                    kind: OperationKind::Effect,
+                    category_key: Some("blurs".into()),
+                    shortcut_action: Some("plugin.test_choice".into()),
+                    shortcuts: DefaultShortcuts {
+                        paint_net: vec!["Ctrl+Alt+Shift+Q".into()],
+                        adobe: vec![],
+                    },
+                    dialog: DialogKind::Schema,
+                    supports_repeat: true,
+                    order: 100,
+                },
+                UiSchema {
+                    nodes: vec![UiNode::Control(ControlSpec {
+                        key: "mode".into(),
+                        label_key: "param.mode".into(),
+                        enabled_if: None,
+                        kind: ControlKind::Choice {
+                            option_keys: vec!["option.fast".into(), "option.best".into()],
+                            default: 0,
+                        },
+                    })],
+                },
+            ))]
+        }
+    }
+
+    let mut driver = TestDriver::new(gray_document());
+    let mut en = BTreeMap::new();
+    en.insert("menu.choice_fx".to_owned(), "Choice Effect".to_owned());
+    en.insert("param.mode".to_owned(), "Quality Mode".to_owned());
+    en.insert("option.fast".to_owned(), "Fast Mode".to_owned());
+    en.insert("option.best".to_owned(), "Best Mode".to_owned());
+    let mut catalogs = BTreeMap::new();
+    catalogs.insert("en-us".to_owned(), en);
+    driver
+        .app
+        .plugin_texts
+        .insert("org.example.choice".to_owned(), catalogs);
+
+    assert!(
+        driver
+            .app
+            .rebuild_operations(&[(&ChoiceProvider, Origin::External)])
+            .is_empty()
+    );
+    driver.step();
+
+    // Late plugin shortcut must be registered automatically on registry swap.
+    assert_eq!(
+        driver
+            .app
+            .shortcuts
+            .operation_hint(&OperationId::new("org.example.choice/apply")),
+        "Ctrl+Alt+Shift+Q"
+    );
+
+    // Open dialog: Choice option must display translated text, not raw option.* key.
+    let ctx = driver.ctx.clone();
+    driver
+        .app
+        .run_operation(&ctx, &OperationId::new("org.example.choice/apply"));
+    wait_for_preview(&mut driver);
+    let dialog_output = driver.step();
+    assert!(
+        !text_rects(&dialog_output, "Fast Mode").is_empty(),
+        "Choice control must render package translation 'Fast Mode'"
+    );
+    assert!(
+        text_rects(&dialog_output, "option.fast").is_empty(),
+        "Choice control must not leak raw key 'option.fast'"
+    );
+
+    // Commit and inspect history rows: must render '1. Choice Effect', not '1. menu.choice_fx'.
+    click_text(&mut driver, tr("ok"));
+    driver.step();
+    let rows =
+        crate::panels::history::history_rows(&driver.app.tab().editor, &driver.app.plugin_texts);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].text, "1. Choice Effect");
+
+    // Shortcuts dialog must render 'Choice Effect', not 'menu.choice_fx'.
+    // Scroll the bindings table to the bottom where operation actions appear.
+    driver.app.shortcut_dialog = Some(driver.app.shortcuts.dialog());
+    driver.step();
+    let first_shortcuts = driver.step();
+    let table_pos = text_rects(&first_shortcuts, tr("pencil"))[0].center();
+    driver.run(
+        egui::Modifiers::NONE,
+        vec![egui::Event::PointerMoved(table_pos)],
+    );
+    for _ in 0..5 {
+        driver.run(
+            egui::Modifiers::NONE,
+            vec![
+                egui::Event::PointerMoved(table_pos),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0.0, -2000.0),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    let shortcuts_output = driver.step();
+    assert!(
+        !text_rects(&shortcuts_output, "Choice Effect").is_empty(),
+        "Shortcuts dialog must render translated plugin label 'Choice Effect'"
+    );
+    assert!(
+        text_rects(&shortcuts_output, "menu.choice_fx").is_empty(),
+        "Shortcuts dialog must not leak raw key 'menu.choice_fx'"
+    );
+
+    // Conflict validation must report translated plugin label ('Choice Effect'), not raw key.
+    let mut conflicting = driver.app.shortcuts.dialog();
+    conflicting.set_active_binding("plugin.test_choice", vec!["Ctrl+S".to_owned()]);
+    let err = driver
+        .app
+        .shortcuts
+        .save_dialog_with_texts(&conflicting, &driver.app.plugin_texts)
+        .expect_err("conflicting shortcut must fail");
+    assert!(
+        err.contains("Choice Effect") && !err.contains("menu.choice_fx"),
+        "conflict message must translate plugin label: {err}"
+    );
+    driver.app.shortcut_dialog = None;
+
+    // An already-open Shortcuts dialog must merge late-registered plugin actions so
+    // saving does not wipe them.
+    let mut late_driver = TestDriver::new(gray_document());
+    late_driver.step();
+    late_driver.app.shortcut_dialog = Some(late_driver.app.shortcuts.dialog());
+    assert!(
+        late_driver
+            .app
+            .rebuild_operations(&[(&ChoiceProvider, Origin::External)])
+            .is_empty()
+    );
+    late_driver.step();
+    assert!(
+        late_driver
+            .app
+            .shortcut_dialog
+            .as_ref()
+            .expect("dialog open")
+            .has_operation("plugin.test_choice"),
+        "open ShortcutDialog draft must receive late-registered plugin actions"
+    );
 }

@@ -261,7 +261,7 @@ pub(super) struct ModFlags {
 impl ModFlags {
     pub(super) fn from_modifiers(modifiers: Modifiers) -> Self {
         Self {
-            ctrl: modifiers.ctrl,
+            ctrl: modifiers.ctrl || modifiers.command,
             alt: modifiers.alt,
             shift: modifiers.shift,
         }
@@ -272,13 +272,13 @@ impl ModFlags {
     }
 
     pub(super) fn matches(self, modifiers: Modifiers) -> bool {
-        self.ctrl == modifiers.ctrl && self.alt == modifiers.alt && self.shift == modifiers.shift
+        let primary = modifiers.ctrl || modifiers.command;
+        self.ctrl == primary && self.alt == modifiers.alt && self.shift == modifiers.shift
     }
 
     pub(super) fn all_held(self, modifiers: Modifiers) -> bool {
-        (!self.ctrl || modifiers.ctrl)
-            && (!self.alt || modifiers.alt)
-            && (!self.shift || modifiers.shift)
+        let primary = modifiers.ctrl || modifiers.command;
+        (!self.ctrl || primary) && (!self.alt || modifiers.alt) && (!self.shift || modifiers.shift)
     }
 
     pub(super) fn apply_token(&mut self, token: &str) -> bool {

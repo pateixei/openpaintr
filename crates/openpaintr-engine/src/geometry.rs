@@ -67,7 +67,7 @@ impl Orthogonal {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Affine {
     pub center: (f64, f64),
     pub shift: (f64, f64),
@@ -165,6 +165,7 @@ impl Affine {
             affine: self,
             sin,
             cos,
+            unit_scale: self.scale == (1.0, 1.0),
         }
     }
 
@@ -187,16 +188,29 @@ pub struct PreparedAffine {
     affine: Affine,
     sin: f64,
     cos: f64,
+    unit_scale: bool,
 }
 
 impl PreparedAffine {
+    #[inline]
     pub fn inverse(&self, (x, y): (f64, f64)) -> (f64, f64) {
-        let Self { affine, sin, cos } = *self;
+        let Self {
+            affine,
+            sin,
+            cos,
+            unit_scale,
+        } = *self;
         if affine.scale.0 == 0.0 || affine.scale.1 == 0.0 {
             return (f64::INFINITY, f64::INFINITY);
         }
         let x = x - affine.center.0 - affine.shift.0;
         let y = y - affine.center.1 - affine.shift.1;
+        if unit_scale {
+            return (
+                x * cos + y * sin + affine.center.0,
+                -x * sin + y * cos + affine.center.1,
+            );
+        }
         (
             (x * cos + y * sin) / affine.scale.0 + affine.center.0,
             (-x * sin + y * cos) / affine.scale.1 + affine.center.1,
@@ -204,7 +218,9 @@ impl PreparedAffine {
     }
 
     pub fn forward(&self, (x, y): (f64, f64)) -> (f64, f64) {
-        let Self { affine, sin, cos } = *self;
+        let Self {
+            affine, sin, cos, ..
+        } = *self;
         let x = (x - affine.center.0) * affine.scale.0;
         let y = (y - affine.center.1) * affine.scale.1;
         (
@@ -289,6 +305,33 @@ pub fn pixel(source: &[Pixel], size: Point, x: i64, y: i64) -> Pixel {
     pixel_checked(source, size, x, y).unwrap_or_default()
 }
 
+/// Inline replacement for `value.floor() as i64` on finite pixel coordinates,
+/// avoiding a `libm::floor` call per tap on baseline x86_64.
+#[inline]
+fn floor_i64(value: f64) -> i64 {
+    // IEEE-754 f64 values with |value| >= 2^52 have no fractional bits.
+    if value.abs() >= 4_503_599_627_370_496.0 {
+        return value as i64;
+    }
+    let trunc = value as i64;
+    trunc - i64::from(value < trunc as f64)
+}
+
+/// Inline replacement for `value.round() as u8` for values in `[0.0, 255.0]`,
+/// bit-identical to `f64::round` without invoking `libm::round`.
+#[inline]
+fn round_u8(value: f64) -> u8 {
+    if value <= 0.0 {
+        return 0;
+    }
+    if value >= 255.0 {
+        return 255;
+    }
+    let n = value as u8;
+    n + u8::from(value - f64::from(n) >= 0.5)
+}
+
+#[inline]
 pub fn resample(
     at: impl Fn(i64, i64) -> Pixel,
     inverse: impl Fn((f64, f64)) -> (f64, f64),
@@ -298,7 +341,10 @@ pub fn resample(
     let (x, y) = (f64::from(point.0), f64::from(point.1));
     let nearest = |position| {
         let (sx, sy) = inverse(position);
-        at(sx.floor() as i64, sy.floor() as i64)
+        if !sx.is_finite() || !sy.is_finite() {
+            return Pixel::default();
+        }
+        at(floor_i64(sx), floor_i64(sy))
     };
     match method {
         Resampling::Nearest => nearest((x + 0.5, y + 0.5)),
@@ -318,18 +364,43 @@ pub fn resample(
                 return Pixel::default();
             }
             let (sx, sy) = (sx - 0.5, sy - 0.5);
-            let (left, top) = (sx.floor() as i64, sy.floor() as i64);
+            let (left, top) = (floor_i64(sx), floor_i64(sy));
             let (dx, dy) = (sx - left as f64, sy - top as f64);
-            weighted([
-                (at(left, top), (1.0 - dx) * (1.0 - dy)),
-                (at(left.saturating_add(1), top), dx * (1.0 - dy)),
-                (at(left, top.saturating_add(1)), (1.0 - dx) * dy),
-                (at(left.saturating_add(1), top.saturating_add(1)), dx * dy),
-            ])
+            let p00 = at(left, top);
+            let p10 = at(left.saturating_add(1), top);
+            let p01 = at(left, top.saturating_add(1));
+            let p11 = at(left.saturating_add(1), top.saturating_add(1));
+            if (p00.0[3] | p10.0[3] | p01.0[3] | p11.0[3]) == 0 {
+                return Pixel::default();
+            }
+            if p00 == p10 && p00 == p01 && p00 == p11 {
+                return p00;
+            }
+            let w00 = (1.0 - dx) * (1.0 - dy);
+            let w10 = dx * (1.0 - dy);
+            let w01 = (1.0 - dx) * dy;
+            let w11 = dx * dy;
+            if (p00.0[3] & p10.0[3] & p01.0[3] & p11.0[3]) == 255 {
+                let r = f64::from(p00.0[0]) * w00
+                    + f64::from(p10.0[0]) * w10
+                    + f64::from(p01.0[0]) * w01
+                    + f64::from(p11.0[0]) * w11;
+                let g = f64::from(p00.0[1]) * w00
+                    + f64::from(p10.0[1]) * w10
+                    + f64::from(p01.0[1]) * w01
+                    + f64::from(p11.0[1]) * w11;
+                let b = f64::from(p00.0[2]) * w00
+                    + f64::from(p10.0[2]) * w10
+                    + f64::from(p01.0[2]) * w01
+                    + f64::from(p11.0[2]) * w11;
+                return Pixel([round_u8(r), round_u8(g), round_u8(b), 255]);
+            }
+            weighted([(p00, w00), (p10, w10), (p01, w01), (p11, w11)])
         }
     }
 }
 
+#[inline]
 fn weighted<const N: usize>(samples: [(Pixel, f64); N]) -> Pixel {
     let mut rgba = [0.0; 4];
     for (Pixel([r, g, b, a]), weight) in samples {
@@ -339,14 +410,15 @@ fn weighted<const N: usize>(samples: [(Pixel, f64); N]) -> Pixel {
         }
         rgba[3] += opacity;
     }
-    if rgba[3].round() == 0.0 {
+    let out_a = round_u8(rgba[3]);
+    if out_a == 0 {
         return Pixel::default();
     }
     Pixel([
-        (rgba[0] / rgba[3]).round() as u8,
-        (rgba[1] / rgba[3]).round() as u8,
-        (rgba[2] / rgba[3]).round() as u8,
-        rgba[3].round() as u8,
+        round_u8(rgba[0] / rgba[3]),
+        round_u8(rgba[1] / rgba[3]),
+        round_u8(rgba[2] / rgba[3]),
+        out_a,
     ])
 }
 
@@ -585,5 +657,92 @@ mod tests {
         let prepared = affine.prepared();
         let (sx, sy) = prepared.inverse((4.0, 4.0));
         assert!(!sx.is_finite() && !sy.is_finite());
+        let red = Pixel([255, 0, 0, 255]);
+        for method in Resampling::ALL {
+            let sampled = resample(
+                |x, y| pixel(&[red], (1, 1), x, y),
+                |pt| prepared.inverse(pt),
+                (0, 0),
+                method,
+            );
+            assert_eq!(
+                sampled,
+                Pixel::default(),
+                "non-finite inverse must return transparent in {method:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn inline_floor_and_round_match_stdlib_across_edge_values() {
+        for v in [
+            -1e20_f64,
+            -4_503_599_627_370_497.0,
+            -3.7,
+            -3.0,
+            -0.0001,
+            -0.0,
+            0.0,
+            0.499_999_999_999_999_94,
+            0.5,
+            3.0,
+            3.7,
+            4_503_599_627_370_497.0,
+            1e20,
+        ] {
+            assert_eq!(floor_i64(v), v.floor() as i64, "floor_i64({v})");
+        }
+        for v in [
+            -1.0_f64,
+            0.0,
+            0.499_999_999_999_999_94,
+            0.5,
+            127.4999,
+            127.5,
+            254.499_999_999_999_97,
+            254.5,
+            255.0,
+            260.0,
+        ] {
+            assert_eq!(
+                round_u8(v),
+                v.clamp(0.0, 255.0).round() as u8,
+                "round_u8({v})"
+            );
+        }
+        // Opaque Bilinear fast path matches `weighted` on a non-uniform 2x2 patch.
+        let patch = [
+            Pixel([10, 40, 200, 255]),
+            Pixel([250, 80, 20, 255]),
+            Pixel([60, 220, 140, 255]),
+            Pixel([180, 120, 90, 255]),
+        ];
+        for (dx, dy) in [(0.25, 0.75), (0.5, 0.5), (0.13, 0.87)] {
+            let fast = resample(
+                |x, y| pixel(&patch, (2, 2), x, y),
+                |_| (0.5 + dx, 0.5 + dy),
+                (0, 0),
+                Resampling::Bilinear,
+            );
+            let reference = weighted([
+                (patch[0], (1.0 - dx) * (1.0 - dy)),
+                (patch[1], dx * (1.0 - dy)),
+                (patch[2], (1.0 - dx) * dy),
+                (patch[3], dx * dy),
+            ]);
+            assert_eq!(fast, reference, "dx={dx}, dy={dy}");
+        }
+        // Uniform colored transparent patch must canonicalize to Pixel::default()
+        // just like `weighted`, never leaking hidden RGB.
+        let hidden_rgb = [Pixel([255, 0, 0, 0]); 4];
+        assert_eq!(
+            resample(
+                |x, y| pixel(&hidden_rgb, (2, 2), x, y),
+                |_| (0.75, 0.75),
+                (0, 0),
+                Resampling::Bilinear,
+            ),
+            Pixel::default()
+        );
     }
 }

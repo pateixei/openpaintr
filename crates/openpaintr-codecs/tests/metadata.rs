@@ -393,3 +393,42 @@ fn jxr_keeps_the_profile_xmp_and_resolution() -> io::Result<()> {
     assert!(losses(id, &first).contains(&Loss::Metadata));
     Ok(())
 }
+
+#[test]
+fn tiff_write_strips_dangling_subifds_from_foreign_exif() -> io::Result<()> {
+    use openpaintr_core::exif::{Field, Tiff, Tree};
+
+    let mut exif = Tree::default();
+    exif.fields.push(Field {
+        tag: 271,
+        kind: 2,
+        count: 5,
+        value: b"ACME\0".to_vec(),
+    });
+    // Tag 330 (SubIFDs) holding a raw offset from another file.
+    exif.fields.push(Field {
+        tag: 330,
+        kind: 4,
+        count: 1,
+        value: 9999u32.to_le_bytes().to_vec(),
+    });
+    let mut doc = Document::new(4, 4)?;
+    doc.set_metadata(Metadata {
+        exif: exif.to_block(),
+        ..Metadata::default()
+    })?;
+    let tiff_bytes = write("openpaintr.tiff", &doc)?;
+    let tiff = Tiff::new(&tiff_bytes).expect("valid TIFF");
+    let (entries, _) = tiff
+        .directory(tiff.first().expect("first IFD"))
+        .expect("IFD0");
+    assert!(
+        entries.iter().all(|entry| entry.tag != 330),
+        "SubIFDs tag 330 must not be copied verbatim into written TIFF"
+    );
+    assert!(
+        entries.iter().any(|entry| entry.tag == 271),
+        "regular EXIF Make tag 271 should be preserved"
+    );
+    Ok(())
+}

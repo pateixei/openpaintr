@@ -57,7 +57,7 @@ crate = "hexf-parse"
 allow = ["CC0-1.0"]
 
 [licenses.private]
-# OpenPaintR itself is not published to a registry and has no license field.
+# OpenPaintR itself is not published to a registry.
 ignore = true
 
 [bans]

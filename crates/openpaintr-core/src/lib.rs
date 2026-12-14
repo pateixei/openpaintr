@@ -31,7 +31,7 @@ pub use metadata::{
     Block, BlockFormat, BlockPlace, DEFAULT_DPI, MAX_BLOCKS, MAX_METADATA_BLOCK,
     MAX_METADATA_BYTES, Metadata, Resolution, ResolutionUnit,
 };
-pub use parallel::{for_each_row, for_each_row_with};
+pub use parallel::{for_each_item_with, for_each_row, for_each_row_with};
 pub use pixel::Pixel;
 pub use pixels::Pixels;
 pub use png_io::{DecodedPng, PngCompression, PngDepth, decode_png_rgba, decode_png_rgba_stream};

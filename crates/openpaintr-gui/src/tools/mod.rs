@@ -12,6 +12,7 @@ mod paint;
 pub(super) mod selecting;
 
 use super::canvas::viewport::Layout;
+use super::mouse_shortcuts::MouseBindings;
 use super::selection::{Point, Selection};
 use super::view::CanvasViewport;
 use super::{App, Tool};
@@ -92,7 +93,11 @@ pub(super) trait ToolController {
         ToolOutcome::Unchanged
     }
 
-    fn cursor(&self, event: &CanvasPointerEvent) -> Option<egui::CursorIcon> {
+    fn cursor(
+        &self,
+        event: &CanvasPointerEvent,
+        _mouse: &MouseBindings,
+    ) -> Option<egui::CursorIcon> {
         event.crosshair()
     }
 

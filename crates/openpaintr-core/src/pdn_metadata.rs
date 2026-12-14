@@ -328,6 +328,33 @@ pub(crate) fn with(
     Ok(all)
 }
 
+/// Drops stored Paint.NET EXIF and packet items that were replaced or cleared
+/// when moving from `previous` to `next`, so saving does not resurrect them.
+pub(crate) fn sync_removed(stored: &[u8], previous: &Metadata, next: &Metadata) -> Vec<u8> {
+    let drop_exif = previous.exif != next.exif;
+    let mut drop_packets = [0u16; 3];
+    let mut drop_count = 0usize;
+    for (tag, prev_val, next_val) in [
+        (pdn_exif::XMP, &previous.xmp, &next.xmp),
+        (pdn_exif::IPTC, &previous.iptc, &next.iptc),
+        (pdn_exif::PHOTOSHOP, &previous.photoshop, &next.photoshop),
+    ] {
+        let prev_emb = pdn_exif::embedded(&previous.exif, tag);
+        let next_emb = pdn_exif::embedded(&next.exif, tag);
+        if prev_val != next_val || prev_emb != next_emb {
+            drop_packets[drop_count] = tag.0;
+            drop_count += 1;
+        }
+    }
+    let drop_packets = &drop_packets[..drop_count];
+    if !drop_exif && drop_packets.is_empty() {
+        return stored.to_vec();
+    }
+    filter_items(stored, |item| {
+        !pdn_exif::matches_removed(item.name, item.value, drop_exif, drop_packets)
+    })
+}
+
 /// Whether the items hold information that other formats would not receive:
 /// EXIF fields stored by Paint.NET that `exif` lacks, or items of this
 /// program's that were not read.

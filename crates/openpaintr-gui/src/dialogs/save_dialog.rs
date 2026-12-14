@@ -6,7 +6,7 @@ use std::{io, thread};
 
 use eframe::egui;
 use eframe::egui::{TextureHandle, TextureOptions};
-use openpaintr_codecs::{OptionKind, Value};
+use openpaintr_codecs::{Loss, OptionKind, Value};
 use openpaintr_core::{Document, Pixel, ThumbnailGrid};
 use openpaintr_engine::files::SaveFormat;
 
@@ -109,6 +109,9 @@ pub struct SaveOptionsDialog {
     changed_at: Option<f64>,
     /// The generation being estimated on a worker thread.
     running: Option<(u64, Receiver<Estimate>)>,
+    /// Cached save-loss warnings for the current format and options, so
+    /// codecs whose `losses()` inspects pixels do not recomposite every frame.
+    cached_losses: Vec<Loss>,
     /// The encoding of the current format.
     encoded: Option<Vec<u8>>,
     preview: Option<TextureHandle>,
@@ -127,6 +130,10 @@ impl SaveOptionsDialog {
             Ok(snapshot) => (Some(Arc::new(snapshot)), None),
             Err(error) => (None, Some(i18n::error_message(&error))),
         };
+        let cached_losses = snapshot
+            .as_deref()
+            .map(|doc| format.codec.losses(doc, &format.options))
+            .unwrap_or_default();
         let mut dialog = Self {
             tab: 0,
             path,
@@ -138,6 +145,7 @@ impl SaveOptionsDialog {
             generation: 0,
             changed_at: None,
             running: None,
+            cached_losses,
             encoded: None,
             preview: None,
             error,
@@ -157,15 +165,32 @@ impl SaveOptionsDialog {
         self.format.codec.format().keeps_document()
     }
 
+    fn refresh_losses(&mut self) {
+        self.cached_losses = self
+            .snapshot
+            .as_deref()
+            .map(|doc| self.format.codec.losses(doc, &self.format.options))
+            .unwrap_or_default();
+    }
+
     /// Notes a change of format at time `now`.
     pub fn format_changed(&mut self, now: f64) {
         self.generation += 1;
         self.changed_at = Some(now);
+        self.refresh_losses();
         self.encoded = None;
         self.error = None;
     }
 
     fn start_estimate(&mut self, ctx: &egui::Context) {
+        struct RepaintOnDrop(egui::Context);
+
+        impl Drop for RepaintOnDrop {
+            fn drop(&mut self) {
+                self.0.request_repaint();
+            }
+        }
+
         let Some(document) = self.snapshot.clone() else {
             return;
         };
@@ -174,9 +199,13 @@ impl SaveOptionsDialog {
         let spawned = thread::Builder::new()
             .name("save-estimate".into())
             .spawn(move || {
+                // Declared before `sender` so `sender` drops first on unwind,
+                // guaranteeing `poll()` observes `Disconnected` when woken.
+                let _repaint = RepaintOnDrop(repaint);
+                let sender = sender;
                 // The dialog may have closed meanwhile.
                 let _ = sender.send(estimate(&format, &document));
-                repaint.request_repaint();
+                drop(sender);
             });
         match spawned {
             Ok(_) => self.running = Some((self.generation, receiver)),
@@ -195,7 +224,12 @@ impl SaveOptionsDialog {
                     }
                     self.running = None;
                 }
-                Err(TryRecvError::Disconnected) => self.running = None,
+                Err(TryRecvError::Disconnected) => {
+                    if *generation == self.generation {
+                        self.error = Some(tr("operation-failed").to_owned());
+                    }
+                    self.running = None;
+                }
                 Err(TryRecvError::Empty) => {}
             }
         }
@@ -272,11 +306,12 @@ impl SaveOptionsDialog {
             });
 
             ui.separator();
-            changed |= save_options(ui, &mut self.format);
-            if let Some(document) = &document {
-                for loss in self.format.codec.losses(document, &self.format.options) {
-                    ui.colored_label(ui.visuals().warn_fg_color, tr(loss.message().key));
-                }
+            if save_options(ui, &mut self.format) {
+                self.refresh_losses();
+                changed = true;
+            }
+            for loss in &self.cached_losses {
+                ui.colored_label(ui.visuals().warn_fg_color, tr(loss.message().key));
             }
 
             if self.needs_overwrite_confirm {
@@ -330,4 +365,55 @@ pub enum SaveDialogAction {
     Open,
     Save,
     Cancel,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openpaintr_codecs::Registry;
+    use openpaintr_core::{Document, Pixel};
+
+    #[test]
+    fn cached_losses_updates_and_obsolete_worker_disconnect_is_ignored() -> io::Result<()> {
+        let ctx = egui::Context::default();
+        let mut doc = Document::new(4, 4)?;
+        doc.set_pixel(0, 0, 0, Pixel([100, 120, 140, 128]))?;
+        let jxl = SaveFormat::new(&Registry::builtin(), "openpaintr.jxl")?;
+        let mut dialog = SaveOptionsDialog::new(PathBuf::from("out.jxl"), jxl, false, &doc, &ctx);
+
+        assert!(dialog.cached_losses.contains(&Loss::Lossy));
+
+        // Flip lossless = true and verify cached_losses refreshes via format_changed.
+        let opts = dialog.format.codec.options();
+        dialog
+            .format
+            .options
+            .set(opts, "lossless", Value::Toggle(true))?;
+        dialog.format_changed(1.0);
+        assert!(!dialog.cached_losses.contains(&Loss::Lossy));
+
+        // Simulate an obsolete worker disconnecting (generation < self.generation):
+        // must NOT set self.error or permanently block Save.
+        let (tx, rx) = mpsc::channel();
+        drop(tx);
+        dialog.running = Some((dialog.generation - 1, rx));
+        dialog.changed_at = None;
+        dialog.poll(&ctx);
+        assert!(
+            dialog.error.is_none(),
+            "obsolete worker disconnect must not set dialog error"
+        );
+        assert!(dialog.running.is_none());
+
+        // Simulate the current worker disconnecting: MUST set localized error.
+        let (tx, rx) = mpsc::channel();
+        drop(tx);
+        dialog.running = Some((dialog.generation, rx));
+        dialog.poll(&ctx);
+        assert!(
+            dialog.error.is_some(),
+            "current worker disconnect must report an error instead of hanging"
+        );
+        Ok(())
+    }
 }

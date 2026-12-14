@@ -26,6 +26,8 @@ pub struct LevelsState {
     histogram: Histogram,
     /// The channels that the controls edit.
     channels: [bool; 3],
+    /// Cached output histogram for the last observed channel levels.
+    cached_output: Option<([ChannelLevels; 3], Histogram)>,
 }
 
 impl LevelsState {
@@ -33,6 +35,7 @@ impl LevelsState {
         Self {
             histogram,
             channels: [true; 3],
+            cached_output: None,
         }
     }
 
@@ -43,16 +46,28 @@ impl LevelsState {
         }
     }
 
-    /// The histogram the settings in `params` leave.
-    fn output(&self, params: &ParamBag) -> Histogram {
-        let mut output = [[0; 256]; 3];
-        for ((channel, input), output) in CHANNELS.iter().zip(&self.histogram).zip(&mut output) {
-            let table = ChannelLevels::read(params, channel).table();
-            for (&to, &count) in table.iter().zip(input) {
-                output[usize::from(to)] += count;
+    /// The histogram the settings in `params` leave, cached while levels do not change.
+    fn output(&mut self, params: &ParamBag) -> &Histogram {
+        let key = CHANNELS.map(|channel| ChannelLevels::read(params, channel));
+        let needs_recompute = self
+            .cached_output
+            .as_ref()
+            .is_none_or(|(cached_key, _)| *cached_key != key);
+        if needs_recompute {
+            let mut output = [[0; 256]; 3];
+            for ((levels, input), output) in key.iter().zip(&self.histogram).zip(&mut output) {
+                let table = levels.table();
+                for (&to, &count) in table.iter().zip(input) {
+                    output[usize::from(to)] += count;
+                }
             }
+            self.cached_output = Some((key, output));
         }
-        output
+        &self
+            .cached_output
+            .as_ref()
+            .expect("cached output populated")
+            .1
     }
 
     /// Draws the controls and returns whether a parameter changed.
@@ -96,7 +111,9 @@ impl LevelsState {
             );
             ui.vertical(|ui| {
                 ui.label(tr("levels-output"));
-                histogram(ui, &self.output(params), self.channels);
+                let channels = self.channels;
+                let output = self.output(params);
+                histogram(ui, output, channels);
                 ui.add_enabled_ui(shown.is_some(), |ui| {
                     limit(ui, "levels-output-high", &mut levels.output_high, 0);
                     limit(ui, "levels-output-low", &mut levels.output_low, 0);
@@ -169,21 +186,25 @@ fn histogram(ui: &mut egui::Ui, histogram: &Histogram, channels: [bool; 3]) {
         return;
     }
     let width = rect.width() / 256.0;
+    let mut mesh = egui::Mesh::default();
     for ((counts, _), color) in shown().filter(|((_, checked), _)| *checked) {
+        let fill = color.gamma_multiply(0.55);
         for (value, &count) in counts.iter().enumerate() {
             if count == 0 {
                 continue;
             }
             let height = (rect.height() * (count as f32 / tallest as f32)).max(1.0);
             let left = rect.left() + value as f32 * width;
-            painter.rect_filled(
+            mesh.add_colored_rect(
                 egui::Rect::from_min_max(
                     egui::pos2(left, rect.bottom() - height),
                     egui::pos2(left + width, rect.bottom()),
                 ),
-                0.0,
-                color.gamma_multiply(0.55),
+                fill,
             );
         }
+    }
+    if !mesh.is_empty() {
+        painter.add(egui::Shape::mesh(mesh));
     }
 }

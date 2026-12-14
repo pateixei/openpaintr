@@ -161,9 +161,14 @@ impl App {
         }
     }
 
-    /// Remembers the window, so that the dialogs opened from now on belong to it.
+    /// Remembers the window once, so that the dialogs opened from now on belong
+    /// to it without recreating `AsyncFileDialog` on every frame.
     pub(super) fn remember_window(&mut self, window: &eframe::Frame) {
+        if self.dialog_parent_attached {
+            return;
+        }
         self.dialog_base = AsyncFileDialog::new().set_parent(window);
+        self.dialog_parent_attached = true;
     }
 
     /// Blocks the window's contents while a dialog is open, showing nothing

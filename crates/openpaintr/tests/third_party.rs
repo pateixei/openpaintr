@@ -94,6 +94,11 @@ fn inventory() -> String {
 
 #[test]
 fn the_credits_list_matches_the_dependencies() {
+    // The inventory queries the Linux target offline, so its crates are only
+    // guaranteed to be in Cargo's local cache on Linux hosts.
+    if openpaintr_platform::System::CURRENT != openpaintr_platform::System::Linux {
+        return;
+    }
     let path = root().join("crates/openpaintr-gui/src/credits/packages.tsv");
     let current = inventory();
     if std::env::var_os(UPDATE).is_some() {

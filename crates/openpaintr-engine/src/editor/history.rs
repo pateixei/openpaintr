@@ -11,13 +11,14 @@ use crate::{
     selection::{Bounds, Point, Selection, bounds_size},
 };
 
-/// Owned label and optional operation kind recorded when a history entry is
-/// created, so its text and icon no longer depend on the live operation
-/// registry.
+/// Owned label, optional operation kind, and optional operation id recorded
+/// when a history entry is created, so its text and icon no longer depend on
+/// the live operation registry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryLabel {
     pub label: String,
     pub kind: Option<OperationKind>,
+    pub operation: Option<String>,
 }
 
 impl HistoryLabel {
@@ -26,6 +27,7 @@ impl HistoryLabel {
         Self {
             label: label.into(),
             kind: None,
+            operation: None,
         }
     }
 
@@ -35,6 +37,21 @@ impl HistoryLabel {
         Self {
             label: label.into(),
             kind: Some(kind),
+            operation: None,
+        }
+    }
+
+    /// A history label for a specific operation entry, preserving its
+    /// operation identifier so plugin catalogs can translate `label`.
+    pub fn for_operation(
+        operation: impl Into<String>,
+        label: impl Into<String>,
+        kind: OperationKind,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            kind: Some(kind),
+            operation: Some(operation.into()),
         }
     }
 
@@ -238,9 +255,24 @@ impl Edit {
         match self {
             Self::Restored { paste, edge, cut } => {
                 if redo {
+                    let needed = usize::from(matches!(paste.as_ref(), Self::LayerInserted { .. }))
+                        + usize::from(matches!(edge, Some(EdgeChange::Added { .. })));
+                    if needed > 0 {
+                        editor.document.check_room_for_layers(needed)?;
+                    }
                     paste.apply(editor, true)?;
                     match edge {
                         Some(EdgeChange::Added { index, data }) => {
+                            let Some(candidate) = data.as_ref() else {
+                                paste.apply(editor, false)?;
+                                return Err(io::Error::from(io::ErrorKind::InvalidInput));
+                            };
+                            if let Err(error) =
+                                editor.document.check_insert_layer_data(*index, candidate)
+                            {
+                                paste.apply(editor, false)?;
+                                return Err(error);
+                            }
                             let layer = data.take().expect("edge layer data");
                             if let Err(error) = editor.document.insert_layer_data(*index, layer) {
                                 paste.apply(editor, false)?;
@@ -294,11 +326,34 @@ impl Edit {
                 selection,
                 ..
             } => {
-                for &((x, y), before, after) in pixels.iter() {
+                let (width, height) = editor.document.dimensions();
+                if let Some(&((x, y), before, after)) = pixels
+                    .iter()
+                    .find(|((x, y), _, _)| *x >= width || *y >= height)
+                {
                     editor
                         .document
                         .set_pixel(*layer, x, y, if redo { after } else { before })?;
-                    editor.mark_dirty_point((x, y));
+                }
+                let mut bounds: Option<Bounds> = None;
+                if !pixels.is_empty() {
+                    editor.document.edit_layer_pixels(*layer, |layer_pixels| {
+                        for &((x, y), before, after) in pixels.iter() {
+                            let idx = (u64::from(y) * u64::from(width) + u64::from(x)) as usize;
+                            layer_pixels[idx] = if redo { after } else { before };
+                            bounds = Some(match bounds {
+                                Some((min, max)) => {
+                                    ((min.0.min(x), min.1.min(y)), (max.0.max(x), max.1.max(y)))
+                                }
+                                None => ((x, y), (x, y)),
+                            });
+                        }
+                        true
+                    })?;
+                }
+                if let Some((min, max)) = bounds {
+                    editor.mark_dirty_point(min);
+                    editor.mark_dirty_point(max);
                 }
                 editor.selected = *layer;
                 editor.swap_selection(selection);
@@ -535,57 +590,6 @@ impl Editor {
         if let Some(other) = swap {
             mem::swap(&mut self.selection, other);
         }
-    }
-
-    /// Applies and records new pixel values for the active layer, optionally
-    /// replacing the selection too.
-    pub(super) fn commit_changes(
-        &mut self,
-        changes: Vec<PixelChange>,
-        label: impl Into<HistoryLabel>,
-    ) -> io::Result<bool> {
-        let Some(rect) = bounds_of(changes.iter().map(|change| change.0)) else {
-            return Ok(false);
-        };
-        let size = self.document.dimensions();
-        let layer = self.selected;
-        let edit = match Storage::for_change(changes.len(), rect, size) {
-            Storage::Sparse => Edit::Raster {
-                layer,
-                pixels: changes,
-                selection: None,
-            },
-            storage => {
-                let area = match storage {
-                    Storage::Rect => rect,
-                    _ => ((0, 0), (size.0 - 1, size.1 - 1)),
-                };
-                let source = self
-                    .document
-                    .layer_pixels(layer)
-                    .ok_or_else(|| failed(MISSING_ACTIVE_LAYER))?;
-                let mut other = paint::crop(source, size, area)?;
-                let width = bounds_size(area).0;
-                for ((x, y), _, after) in changes {
-                    other[((y - area.0.1) * width + (x - area.0.0)) as usize] = after;
-                }
-                match storage {
-                    Storage::Rect => Edit::RasterRect {
-                        layer,
-                        rect,
-                        other,
-                        selection: None,
-                    },
-                    _ => Edit::LayerPixels {
-                        layer,
-                        other: other.into(),
-                        selection: None,
-                    },
-                }
-            }
-        };
-        self.apply_and_record(label, edit)?;
-        Ok(true)
     }
 
     /// Replaces the active layer's pixels, keeping in the history only what the

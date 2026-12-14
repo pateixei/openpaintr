@@ -130,16 +130,19 @@ fn toggle_energy(
 ) {
     bits[idx] = add;
     let sign = if add { 1.0 } else { -1.0 };
-    let px = idx % n;
-    let py = idx / n;
+    debug_assert!(n.is_power_of_two());
+    let mask = n - 1;
+    let shift = n.trailing_zeros();
+    let px = idx & mask;
+    let py = idx >> shift;
     const R: isize = 6;
     const W: usize = 13;
     for ky in -R..=R {
-        let ny = ((py as isize + n as isize + ky) as usize) % n;
+        let ny = ((py as isize + n as isize + ky) as usize) & mask;
         let k_row = ((ky + R) as usize) * W;
-        let e_row = ny * n;
+        let e_row = ny << shift;
         for kx in -R..=R {
-            let nx = ((px as isize + n as isize + kx) as usize) % n;
+            let nx = ((px as isize + n as isize + kx) as usize) & mask;
             energy[e_row + nx] += sign * kernel[k_row + (kx + R) as usize];
         }
     }
@@ -181,7 +184,7 @@ fn blue_noise_matrix(n: usize, seed: u64) -> Vec<u16> {
     let mut rng_state = splitmix64(seed ^ (n as u64));
     for i in 0..init_ones {
         rng_state = splitmix64(rng_state);
-        let j = i + (rng_state as usize) % (len - i);
+        let j = i + (rng_state % (len - i) as u64) as usize;
         perm.swap(i, j);
     }
 
@@ -277,110 +280,93 @@ fn blue_noise_matrix(n: usize, seed: u64) -> Vec<u16> {
 
 enum ThresholdSource {
     Matrix {
-        n: usize,
-        denom: f64,
-        ranks: Vec<u16>,
+        mask: usize,
+        shift: u32,
+        scaled_shifts: Vec<f64>,
     },
     WhiteNoise {
         n: u32,
+        mask: u32,
         seed: u64,
+        sf: f64,
     },
 }
 
 impl ThresholdSource {
-    fn from_params(ctx: &OperationContext, params: &Params) -> Self {
+    fn from_params(ctx: &OperationContext, params: &Params, sf: f64) -> Self {
+        let matrix = |n: usize, denom: f64, ranks: Vec<u16>| {
+            debug_assert!(n.is_power_of_two());
+            let scaled_shifts = ranks
+                .into_iter()
+                .map(|rank| ((f64::from(rank) + 0.5) / denom - 0.5) * sf)
+                .collect();
+            Self::Matrix {
+                mask: n - 1,
+                shift: n.trailing_zeros(),
+                scaled_shifts,
+            }
+        };
+        let white_noise = |n: u32| {
+            debug_assert!(n.is_power_of_two());
+            Self::WhiteNoise {
+                n,
+                mask: n - 1,
+                seed: effective_seed(ctx, params),
+                sf,
+            }
+        };
         match matrix_index(params) {
-            0 => Self::Matrix {
-                n: 2,
-                denom: 4.0,
-                ranks: bayer_matrix(2),
-            },
-            1 => Self::Matrix {
-                n: 4,
-                denom: 16.0,
-                ranks: bayer_matrix(4),
-            },
-            2 => Self::Matrix {
-                n: 8,
-                denom: 64.0,
-                ranks: bayer_matrix(8),
-            },
-            3 => Self::Matrix {
-                n: 16,
-                denom: 256.0,
-                ranks: bayer_matrix(16),
-            },
-            4 => Self::Matrix {
-                n: 4,
-                denom: 16.0,
-                ranks: SPIRAL_4X4.to_vec(),
-            },
-            5 => Self::Matrix {
-                n: 8,
-                denom: 64.0,
-                ranks: SPIRAL_8X8.to_vec(),
-            },
-            6 => Self::Matrix {
-                n: 4,
-                denom: 8.0,
-                ranks: DUAL_SPIRAL_4X4.to_vec(),
-            },
-            7 => Self::Matrix {
-                n: 8,
-                denom: 32.0,
-                ranks: dual_spiral_8x8(),
-            },
-            8 => Self::Matrix {
-                n: 16,
-                denom: 256.0,
-                ranks: cached_blue_noise(16, effective_seed(ctx, params)),
-            },
-            9 => Self::Matrix {
-                n: 32,
-                denom: 1024.0,
-                ranks: cached_blue_noise(32, effective_seed(ctx, params)),
-            },
-            10 => Self::Matrix {
-                n: 64,
-                denom: 4096.0,
-                ranks: cached_blue_noise(64, effective_seed(ctx, params)),
-            },
-            11 => Self::WhiteNoise {
-                n: 8,
-                seed: effective_seed(ctx, params),
-            },
-            12 => Self::WhiteNoise {
-                n: 16,
-                seed: effective_seed(ctx, params),
-            },
-            13 => Self::WhiteNoise {
-                n: 32,
-                seed: effective_seed(ctx, params),
-            },
-            _ => Self::WhiteNoise {
-                n: 64,
-                seed: effective_seed(ctx, params),
-            },
+            0 => matrix(2, 4.0, bayer_matrix(2)),
+            1 => matrix(4, 16.0, bayer_matrix(4)),
+            2 => matrix(8, 64.0, bayer_matrix(8)),
+            3 => matrix(16, 256.0, bayer_matrix(16)),
+            4 => matrix(4, 16.0, SPIRAL_4X4.to_vec()),
+            5 => matrix(8, 64.0, SPIRAL_8X8.to_vec()),
+            6 => matrix(4, 8.0, DUAL_SPIRAL_4X4.to_vec()),
+            7 => matrix(8, 32.0, dual_spiral_8x8()),
+            8 => matrix(
+                16,
+                256.0,
+                cached_blue_noise(16, effective_seed(ctx, params)),
+            ),
+            9 => matrix(
+                32,
+                1024.0,
+                cached_blue_noise(32, effective_seed(ctx, params)),
+            ),
+            10 => matrix(
+                64,
+                4096.0,
+                cached_blue_noise(64, effective_seed(ctx, params)),
+            ),
+            11 => white_noise(8),
+            12 => white_noise(16),
+            13 => white_noise(32),
+            _ => white_noise(64),
         }
     }
 
-    fn threshold(&self, gx: u32, gy: u32) -> f64 {
+    #[inline]
+    fn scaled_shift(&self, gx: u32, gy: u32) -> f64 {
         match self {
-            Self::Matrix { n, denom, ranks } => {
-                let mx = (gx as usize) % n;
-                let my = (gy as usize) % n;
-                let rank = ranks[my * n + mx];
-                (f64::from(rank) + 0.5) / *denom - 0.5
+            Self::Matrix {
+                mask,
+                shift,
+                scaled_shifts,
+            } => {
+                let mx = (gx as usize) & *mask;
+                let my = (gy as usize) & *mask;
+                scaled_shifts[(my << *shift) | mx]
             }
-            Self::WhiteNoise { n, seed } => {
-                let mx = u64::from(gx % *n);
-                let my = u64::from(gy % *n);
+            Self::WhiteNoise { n, mask, seed, sf } => {
+                let mx = u64::from(gx & *mask);
+                let my = u64::from(gy & *mask);
                 let h = splitmix64(
                     seed.wrapping_add(mx.wrapping_mul(0x9e37_79b9_7f4a_7c15))
                         .wrapping_add(my.wrapping_mul(0xbf58_476d_1ce4_e5b9))
                         .wrapping_add(u64::from(*n).wrapping_mul(0x94d0_49bb_1331_11eb)),
                 );
-                (((h >> 11) as f64) + 0.5) * INV_2_53 - 0.5
+                ((((h >> 11) as f64) + 0.5) * INV_2_53 - 0.5) * *sf
             }
         }
     }
@@ -407,14 +393,14 @@ impl EffectPlugin for OrderedDither {
         let strength = strength(params);
         let lm1 = f64::from(levels - 1);
         let sf = f64::from(strength) / 100.0;
-        let source = ThresholdSource::from_params(ctx, params);
+        let source = ThresholdSource::from_params(ctx, params, sf);
 
         for y in 0..dst.height() {
             let gy = dst.origin_y() + y;
             for x in 0..dst.width() {
                 let gx = dst.origin_x() + x;
                 let [r, g, b, a] = src.rgba8(x as i32, y as i32);
-                let shift = source.threshold(gx, gy) * sf;
+                let shift = source.scaled_shift(gx, gy);
 
                 let qr = round_ties_even((f64::from(r) / 255.0) * lm1 + shift).clamp(0.0, lm1);
                 let qg = round_ties_even((f64::from(g) / 255.0) * lm1 + shift).clamp(0.0, lm1);

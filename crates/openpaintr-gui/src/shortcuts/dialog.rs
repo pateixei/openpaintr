@@ -8,6 +8,7 @@ use crate::{
     dialogs::{escaped, modal},
     i18n::{self, text as tr},
     mouse_shortcuts,
+    plugin_text::PluginTexts,
 };
 
 pub struct ShortcutDialog {
@@ -15,6 +16,47 @@ pub struct ShortcutDialog {
     name: String,
     problem: Option<String>,
     mouse_tab: bool,
+}
+
+impl ShortcutDialog {
+    /// Merges late actions (such as plugins that finished loading while the
+    /// dialog was open) into the live draft so saving does not drop them.
+    pub fn register_actions(&mut self, actions: impl IntoIterator<Item = super::OperationAction>) {
+        self.draft.register_late_actions(actions);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_operation(&self, action_id: &str) -> bool {
+        self.draft
+            .operations
+            .iter()
+            .any(|action| action.id == action_id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_active_binding(&mut self, action_id: &str, bindings: Vec<String>) {
+        let active = self.draft.active.clone();
+        self.draft
+            .profiles
+            .get_mut(&active)
+            .expect("active profile")
+            .bindings
+            .insert(action_id.to_owned(), bindings);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_binding(&self, action_id: &str) -> Option<&[String]> {
+        self.draft
+            .profiles
+            .get(&self.draft.active)
+            .and_then(|profile| profile.bindings.get(action_id))
+            .map(Vec::as_slice)
+    }
+
+    #[cfg(test)]
+    pub(super) fn into_draft(self) -> Profiles {
+        self.draft
+    }
 }
 
 impl Shortcuts {
@@ -27,7 +69,12 @@ impl Shortcuts {
         }
     }
 
-    pub fn settings(&mut self, ctx: &egui::Context, dialog: &mut ShortcutDialog) -> bool {
+    pub fn settings(
+        &mut self,
+        ctx: &egui::Context,
+        dialog: &mut ShortcutDialog,
+        plugin_texts: &PluginTexts,
+    ) -> bool {
         let response = modal(ctx, "configure_shortcuts").show(ctx, |ui| {
             let width = (ctx.content_rect().width() - 36.0).clamp(320.0, 560.0);
             ui.set_width(width);
@@ -120,7 +167,8 @@ impl Shortcuts {
                                             .collect();
                                         binding_editor_row(
                                             ui,
-                                            tr(&action.label_key),
+                                            plugin_texts
+                                                .text(action.operation.as_str(), &action.label_key),
                                             &action.id,
                                             175.0,
                                             values,
@@ -149,7 +197,7 @@ impl Shortcuts {
             (clicked == Some(1), close || clicked == Some(0))
         });
         if response.inner.0 {
-            match self.save_draft(dialog.draft.clone()) {
+            match self.save_draft_with_texts(dialog.draft.clone(), Some(plugin_texts)) {
                 Ok(()) => return true,
                 Err(error) => dialog.problem = Some(error),
             }
@@ -157,7 +205,25 @@ impl Shortcuts {
         response.inner.1 || escaped(&response)
     }
 
-    pub(super) fn save_draft(&mut self, mut config: Profiles) -> Result<(), String> {
+    #[cfg(test)]
+    pub(crate) fn save_dialog_with_texts(
+        &mut self,
+        dialog: &ShortcutDialog,
+        plugin_texts: &PluginTexts,
+    ) -> Result<(), String> {
+        self.save_draft_with_texts(dialog.draft.clone(), Some(plugin_texts))
+    }
+
+    #[cfg(test)]
+    pub(super) fn save_draft(&mut self, config: Profiles) -> Result<(), String> {
+        self.save_draft_with_texts(config, None)
+    }
+
+    pub(super) fn save_draft_with_texts(
+        &mut self,
+        mut config: Profiles,
+        plugin_texts: Option<&PluginTexts>,
+    ) -> Result<(), String> {
         let operations = config.operations.clone();
         for profile in config.profiles.values_mut() {
             let ids = Command::ALL
@@ -175,8 +241,8 @@ impl Shortcuts {
             }
             mouse_shortcuts::clean_empty(&mut profile.bindings);
         }
-        config.validate_all()?;
-        let (bindings, operation_bindings, mouse) = config.compile_active()?;
+        config.validate_all_with(plugin_texts)?;
+        let (bindings, operation_bindings, mouse) = config.compile_active_with(plugin_texts)?;
         let path = self
             .path
             .as_ref()

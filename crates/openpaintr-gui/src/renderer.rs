@@ -81,7 +81,8 @@ pub fn run_native<'app>(
         .ok()
         .and_then(|value| RendererChoice::from_override(&value))
         .unwrap_or(saved);
-    let attempts = choice.attempts(platform::prefers_opengl());
+    let prefers_opengl = choice == RendererChoice::Automatic && platform::prefers_opengl();
+    let attempts = choice.attempts(prefers_opengl);
     // Taken by the first renderer that starts the editor.
     let pending = Rc::new(RefCell::new(Some(start)));
     let mut failure: Option<Failure> = None;

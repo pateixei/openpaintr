@@ -2,12 +2,8 @@
 
 use std::{
     io,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex, OnceLock},
     thread,
-    time::Duration,
 };
 
 use openpaintr_core::{CancelToken, Pixel};
@@ -23,6 +19,50 @@ use crate::{
     messages::{cancelled_error, capability_error, run_error},
     runtime::{Instance, PackageRuntime, Stop, wit},
 };
+
+/// Maximum linear memory an idle pooled instance may retain before eviction.
+const MAX_RETAINED_MEMORY_BYTES: usize = 32 * 1024 * 1024;
+
+/// Maximum live WASI resources an idle pooled instance may retain.
+const MAX_RETAINED_RESOURCES: usize = 16;
+
+/// Maximum bytes kept from a guest-returned error message.
+const MAX_ERROR_BYTES: usize = 1024;
+
+/// Maximum parameter entries accepted back from `validate-params`.
+const MAX_RETURNED_PARAMS: usize = 256;
+
+fn max_pool_instances() -> usize {
+    static LIMIT: OnceLock<usize> = OnceLock::new();
+    *LIMIT.get_or_init(|| {
+        thread::available_parallelism()
+            .map_or(4, |n| n.get())
+            .clamp(2, 16)
+    })
+}
+
+fn should_retain_instance(memory_bytes: usize, resource_count: usize, pool_len: usize) -> bool {
+    memory_bytes <= MAX_RETAINED_MEMORY_BYTES
+        && resource_count <= MAX_RETAINED_RESOURCES
+        && pool_len < max_pool_instances()
+}
+
+fn guest_error(entry_id: &str, message: String) -> io::Error {
+    let bounded = if message.len() > MAX_ERROR_BYTES {
+        let mut end = MAX_ERROR_BYTES;
+        while end > 0 && !message.is_char_boundary(end) {
+            end -= 1;
+        }
+        // Allocate a fresh bounded string so an oversized guest buffer is freed immediately.
+        let mut fresh = String::with_capacity(end + '…'.len_utf8());
+        fresh.push_str(&message[..end]);
+        fresh.push('…');
+        fresh
+    } else {
+        message
+    };
+    run_error(entry_id, bounded)
+}
 
 /// One operation registry entry backed by a WebAssembly component.
 pub struct WasmOperation {
@@ -85,9 +125,8 @@ impl WasmOperation {
         self.descriptor.id.as_str()
     }
 
-    /// Runs one call on a pooled instance. While it runs, a watcher thread
-    /// copies the token's cancellation into the instance's flag, which the
-    /// epoch callback reads every tick.
+    /// Runs one call on a pooled instance with direct epoch-based cancellation
+    /// and time-limit enforcement (no per-call watcher thread).
     fn with_instance<T>(
         &self,
         cancel: &CancelToken,
@@ -101,26 +140,12 @@ impl WasmOperation {
             .pop();
         let mut instance = match pooled {
             Some(instance) => instance,
-            None => self.runtime.instantiate(self.id_str())?,
+            None => self.runtime.instantiate(self.id_str(), cancel)?,
         };
-        let flag = Arc::new(AtomicBool::new(false));
-        instance.begin_call(flag.clone());
-        let finished = AtomicBool::new(false);
-        let result = thread::scope(|scope| {
-            let watcher = scope.spawn(|| {
-                while !finished.load(Ordering::Acquire) {
-                    if cancel.is_cancelled() {
-                        flag.store(true, Ordering::Relaxed);
-                        break;
-                    }
-                    thread::park_timeout(Duration::from_millis(1));
-                }
-            });
-            let result = run(&mut instance);
-            finished.store(true, Ordering::Release);
-            watcher.thread().unpark();
-            result
-        });
+        let result = {
+            let _guard = instance.begin_call(cancel.clone());
+            run(&mut instance)
+        };
         match instance.stop_reason() {
             Some(Stop::Cancelled) => return Err(cancelled_error(self.id_str())),
             Some(Stop::TimeLimit) => {
@@ -128,12 +153,21 @@ impl WasmOperation {
             }
             None => {}
         }
-        // A trapped or failing instance is dropped rather than reused.
+        // Only clean, bounded instances return to the pool; trapped, high-memory,
+        // or resource-leaking instances are dropped immediately.
         if result.is_ok() {
-            self.pool
+            instance.clear_cancel();
+            let mut pool = self
+                .pool
                 .lock()
-                .map_err(|err| run_error(self.id_str(), err.to_string()))?
-                .push(instance);
+                .map_err(|err| run_error(self.id_str(), err.to_string()))?;
+            if should_retain_instance(
+                instance.memory_bytes(),
+                instance.resource_count(),
+                pool.len(),
+            ) {
+                pool.push(instance);
+            }
         }
         result
     }
@@ -184,7 +218,7 @@ fn params_from_wit(entry_id: &str, entries: Vec<wit::ParamEntry>) -> io::Result<
             wit::ParamValue::Boolean(v) => ParamValue::Bool(v),
             wit::ParamValue::Rgba8(bytes) => {
                 let rgba: [u8; 4] = bytes.try_into().map_err(|_| {
-                    run_error(
+                    guest_error(
                         entry_id,
                         format!("invalid rgba8 length for parameter {}", entry.key),
                     )
@@ -245,8 +279,17 @@ impl Operation for WasmOperation {
                 .plugin
                 .call_validate_params(&mut instance.store, &wit_ctx, &wit_params)
                 .map_err(|err| run_error(self.id_str(), err.to_string()))?
-                .map_err(|msg| run_error(self.id_str(), msg))
+                .map_err(|msg| guest_error(self.id_str(), msg))
         })?;
+        if returned.len() > MAX_RETURNED_PARAMS {
+            return Err(run_error(
+                self.id_str(),
+                format!(
+                    "returned {} parameters (limit {MAX_RETURNED_PARAMS})",
+                    returned.len()
+                ),
+            ));
+        }
         let bag = params_from_wit(self.id_str(), returned)?;
         self.schema
             .validate(&bag)
@@ -267,7 +310,7 @@ impl Operation for WasmOperation {
                 .plugin
                 .call_plan_render(&mut instance.store, &wit_ctx, &wit_params)
                 .map_err(|err| run_error(self.id_str(), err.to_string()))?
-                .map_err(|msg| run_error(self.id_str(), msg))
+                .map_err(|msg| guest_error(self.id_str(), msg))
         })?;
         if plan.halo > self.max_halo_px {
             return Err(capability_error(format!(
@@ -322,13 +365,17 @@ impl Operation for WasmOperation {
             out_h: size.1,
             halo,
         };
-        let rects = self.with_instance(cancel, |instance| {
+        let mut rects = self.with_instance(cancel, |instance| {
             instance
                 .plugin
                 .call_source_regions(&mut instance.store, &wit_ctx, &wit_params, region)
                 .map_err(|err| run_error(self.id_str(), err.to_string()))?
-                .map_err(|msg| run_error(self.id_str(), msg))
+                .map_err(|msg| guest_error(self.id_str(), msg))
         })?;
+        // Keep at most `MAX_SOURCE_RECTS + 1` entries so `host.rs` still observes
+        // budget overflow, tries tile quarter-subdivision, and emits localized
+        // `SOURCE_TOO_LARGE` when subdivision cannot fit.
+        rects.truncate(ops::MAX_SOURCE_RECTS + 1);
         Ok(rects
             .into_iter()
             .map(|rect| SourceRect {
@@ -359,7 +406,7 @@ impl Operation for WasmOperation {
         };
         let wit_ctx = context(ctx);
         let wit_params = params_to_wit(params);
-        let bytes = Pixel::to_rgba_bytes(src.pixels)?;
+        let bytes = Pixel::as_rgba_bytes(src.pixels);
         let wit_sources = sources_to_wit(src.sources)?;
         let result = self.with_instance(cancel, |instance| {
             instance
@@ -369,12 +416,12 @@ impl Operation for WasmOperation {
                     &wit_ctx,
                     &wit_params,
                     region,
-                    &bytes,
+                    bytes,
                     &wit_sources,
                     reduction,
                 )
                 .map_err(|err| run_error(self.id_str(), err.to_string()))?
-                .map_err(|msg| run_error(self.id_str(), msg))
+                .map_err(|msg| guest_error(self.id_str(), msg))
         })?;
         if result.len() != out.len() * 4 {
             return Err(run_error(
@@ -386,7 +433,7 @@ impl Operation for WasmOperation {
                 ),
             ));
         }
-        out.copy_from_slice(&Pixel::from_rgba_vec(result)?);
+        Pixel::as_rgba_bytes_mut(out).copy_from_slice(&result);
         Ok(())
     }
 
@@ -410,7 +457,7 @@ impl Operation for WasmOperation {
         };
         let wit_ctx = context(ctx);
         let wit_params = params_to_wit(params);
-        let bytes = Pixel::to_rgba_bytes(src.pixels)?;
+        let bytes = Pixel::as_rgba_bytes(src.pixels);
         let wit_sources = sources_to_wit(src.sources)?;
         let strip = self.with_instance(cancel, |instance| {
             instance
@@ -420,13 +467,13 @@ impl Operation for WasmOperation {
                     &wit_ctx,
                     &wit_params,
                     region,
-                    &bytes,
+                    bytes,
                     &wit_sources,
                     reduction,
                     carry,
                 )
                 .map_err(|err| run_error(self.id_str(), err.to_string()))?
-                .map_err(|msg| run_error(self.id_str(), msg))
+                .map_err(|msg| guest_error(self.id_str(), msg))
         })?;
         if strip.pixels.len() != out.len() * 4 {
             return Err(run_error(
@@ -438,7 +485,7 @@ impl Operation for WasmOperation {
                 ),
             ));
         }
-        out.copy_from_slice(&Pixel::from_rgba_vec(strip.pixels)?);
+        Pixel::as_rgba_bytes_mut(out).copy_from_slice(&strip.pixels);
         Ok(strip.carry)
     }
 }
@@ -464,7 +511,7 @@ impl Reduction for WasmOperation {
         };
         let wit_ctx = context(ctx);
         let wit_params = params_to_wit(params);
-        let bytes = Pixel::to_rgba_bytes(src.pixels)?;
+        let bytes = Pixel::as_rgba_bytes(src.pixels);
         self.with_instance(cancel, |instance| {
             instance
                 .plugin
@@ -473,11 +520,11 @@ impl Reduction for WasmOperation {
                     &wit_ctx,
                     &wit_params,
                     region,
-                    &bytes,
+                    bytes,
                     coverage,
                 )
                 .map_err(|err| run_error(self.id_str(), err.to_string()))?
-                .map_err(|msg| run_error(self.id_str(), msg))
+                .map_err(|msg| guest_error(self.id_str(), msg))
         })
     }
 
@@ -496,7 +543,41 @@ impl Reduction for WasmOperation {
                 .plugin
                 .call_finish_reduction(&mut instance.store, &wit_ctx, &wit_params, &partials)
                 .map_err(|err| run_error(self.id_str(), err.to_string()))?
-                .map_err(|msg| run_error(self.id_str(), msg))
+                .map_err(|msg| guest_error(self.id_str(), msg))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guest_error_truncates_safely_and_releases_oversized_capacity() {
+        let long = "é".repeat(MAX_ERROR_BYTES);
+        let err = guest_error("org.example.pkg/op", long);
+        let text = err.to_string();
+        assert!(text.contains('…'));
+        assert!(
+            text.len() < MAX_ERROR_BYTES + 128,
+            "guest error message must remain bounded, got {} bytes",
+            text.len()
+        );
+        // `params_from_wit` also routes oversized parameter keys through `guest_error`.
+        let bad_entry = wit::ParamEntry {
+            key: "k".repeat(MAX_ERROR_BYTES * 4),
+            val: wit::ParamValue::Rgba8(vec![1, 2]),
+        };
+        let param_err = params_from_wit("org.example.pkg/op", vec![bad_entry])
+            .expect_err("short rgba8 must fail");
+        assert!(param_err.to_string().len() < MAX_ERROR_BYTES + 128);
+    }
+
+    #[test]
+    fn pool_retention_policy_evicts_high_memory_leaky_or_excess_instances() {
+        assert!(should_retain_instance(1024 * 1024, 0, 0));
+        assert!(!should_retain_instance(MAX_RETAINED_MEMORY_BYTES + 1, 0, 0));
+        assert!(!should_retain_instance(1024, MAX_RETAINED_RESOURCES + 1, 0));
+        assert!(!should_retain_instance(1024, 0, max_pool_instances()));
     }
 }

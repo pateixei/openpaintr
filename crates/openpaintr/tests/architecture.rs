@@ -248,7 +248,7 @@ fn crates_declare_only_the_allowed_dependencies() {
             }
             if list(dependency, "features")
                 .iter()
-                .any(|feature| feature == "test-support")
+                .any(|feature| feature == "test-support" || feature == "testing")
             {
                 problems.push(format!("{name} enables test helpers of {wanted}"));
             }
@@ -528,7 +528,7 @@ fn unsafe_code_stays_out() -> io::Result<()> {
     let crates = root().join("crates");
     for rule in RULES {
         let directory = crates.join(rule.name);
-        let manifest = fs::read_to_string(directory.join("Cargo.toml"))?;
+        let manifest = fs::read_to_string(directory.join("Cargo.toml"))?.replace("\r\n", "\n");
         assert!(
             manifest.contains("[lints]\nworkspace = true"),
             "{} must use the workspace lints",
@@ -566,11 +566,25 @@ fn unsafe_code_stays_out() -> io::Result<()> {
             );
         }
     }
-    // The attribute that permits a block of unsafe code.
-    let found = offenders(
-        &["allow(unsafe_code", "expect(unsafe_code", "unsafe_code,"],
-        &["openpaintr-gui/src/platform/linux/clipboard.rs"],
-    )?;
+    // Any mention of `unsafe_code` outside the crate-root forbid/deny attribute
+    // and the one approved Wayland clipboard file is rejected, closing bypasses
+    // such as `#[allow(unused, unsafe_code)]`.
+    let mut found = Vec::new();
+    for (name, text) in sources()? {
+        if name == "openpaintr-gui/src/platform/linux/clipboard.rs" {
+            continue;
+        }
+        let has_override = text.lines().any(|line| {
+            let trimmed = line.trim();
+            !trimmed.starts_with("//")
+                && trimmed.contains("unsafe_code")
+                && trimmed != "#![forbid(unsafe_code)]"
+                && trimmed != "#![deny(unsafe_code)]"
+        });
+        if has_override {
+            found.push(name);
+        }
+    }
     assert!(found.is_empty(), "unsafe code is not allowed: {found:?}");
     Ok(())
 }

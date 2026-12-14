@@ -364,3 +364,55 @@ fn paste_larger_image_prompts_expands_or_keeps_according_to_setting() -> io::Res
     }
     Ok(())
 }
+
+#[test]
+fn cached_mask_overlay_matches_across_frames_and_invalidates_on_change() -> io::Result<()> {
+    let ctx = egui::Context::default();
+    let canvas = Rect::from_min_size(pos2(-6.0, -4.0), vec2(24.0, 24.0));
+    let clip = Rect::from_min_size(pos2(0.0, 0.0), vec2(18.0, 16.0));
+    let mut selection = Selection::lasso((24, 24), &[(4, 4), (19, 4), (19, 19), (4, 19)])?;
+    let render = |sel: &Selection, zoom: f32| {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(clip),
+                ..Default::default()
+            },
+            |ctx| {
+                let painter = ctx
+                    .layer_painter(egui::LayerId::background())
+                    .with_clip_rect(clip);
+                paint_selection_overlay(&painter, canvas, zoom, (24, 24), sel);
+            },
+        )
+    };
+    let line_segments = |out: &egui::FullOutput| -> Vec<([egui::Pos2; 2], egui::Color32)> {
+        out.shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::LineSegment { points, stroke } => Some((*points, stroke.color)),
+                _ => None,
+            })
+            .collect()
+    };
+
+    // Panned viewport (`start = (6, 4)`) hits the cache on the second frame with
+    // identical shapes.
+    let first = render(&selection, 1.0);
+    let second = render(&selection, 1.0);
+    assert_eq!(line_segments(&first), line_segments(&second));
+    assert!(!line_segments(&first).is_empty());
+
+    // A distinct `Arc<Mask>` under the exact same key must invalidate and redraw.
+    let other_mask = Selection::lasso((24, 24), &[(8, 8), (15, 8), (15, 15), (8, 15)])?;
+    let other = render(&other_mask, 1.0);
+    assert_ne!(line_segments(&first), line_segments(&other));
+
+    // Inverting and zooming must also invalidate.
+    selection.inverted = true;
+    let inverted = render(&selection, 1.0);
+    assert_ne!(line_segments(&first), line_segments(&inverted));
+
+    let zoomed = render(&selection, 2.0);
+    assert_ne!(line_segments(&inverted), line_segments(&zoomed));
+    Ok(())
+}
