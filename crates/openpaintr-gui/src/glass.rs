@@ -267,12 +267,14 @@ pub fn triangulate(points: &[Pos2]) -> Vec<[u32; 3]> {
     // and dialogs), falling back to ear-clipping for concave or degenerate shapes.
     let area_abs = area.abs();
     if area.is_finite() && area_abs > 1e-6 {
-        let eps = 1e-6 * area_abs;
         let convex = (0..n).all(|i| {
             let (a, b, c) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n]);
+            let ab = b - a;
+            let bc = c - b;
+            let eps = 1e-6 * (ab.length_sq() * bc.length_sq()).sqrt();
             let signed = cross(a, b, c) * orientation;
             if signed.abs() <= eps {
-                (b - a).dot(c - b) >= 0.0
+                ab.dot(bc) >= 0.0
             } else {
                 signed > 0.0
             }
@@ -690,5 +692,35 @@ mod tests {
         let outline_area = area(&first.points);
         let tri_area = triangles_area(&first.points, &first.triangles);
         assert!((outline_area - tri_area).abs() < 0.5);
+    }
+
+    #[test]
+    fn large_polygon_with_small_concave_notch_uses_ear_clipping_and_matches_area() {
+        // Total area ~ 1_000_000 (1e-6 * area_abs = 1.0), whereas the 2 px * 0.5 px
+        // inward notch has cross product -0.5, which previously tripped the convex fan.
+        let points = [
+            pos2(0.0, 0.0),
+            pos2(499.0, 0.0),
+            pos2(500.0, 0.5),
+            pos2(501.0, 0.0),
+            pos2(1000.0, 0.0),
+            pos2(1000.0, 1000.0),
+            pos2(0.0, 1000.0),
+        ];
+        let triangles = triangulate(&points);
+        let poly_area = area(&points);
+        let tri_area = triangles_area(&points, &triangles);
+        assert!(
+            (poly_area - tri_area).abs() < 1e-2,
+            "concave notch must not be bridged by convex fan: poly={poly_area}, tri={tri_area}"
+        );
+        // No triangle may cross outside y = 0 along the top notch (vertices 1 and 3
+        // cannot form a direct triangle edge skipping vertex 2).
+        assert!(
+            !triangles
+                .iter()
+                .any(|tri| tri.contains(&1) && tri.contains(&3) && !tri.contains(&2)),
+            "triangles must respect the inward notch: {triangles:?}"
+        );
     }
 }

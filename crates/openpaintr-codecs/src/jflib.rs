@@ -246,16 +246,16 @@ fn decode_flags(
     let height = u32::try_from(surface.h).map_err(|_| invalid_image())?;
     check_image_dimensions(width, height, 1)?;
     job.limits.check_image(width, height, 1)?;
-    if surface.fmt == FMT_PARGB {
-        img_core::meta::unpremultiply(&mut surface);
-    }
-    if surface.fmt != FMT_ARGB && surface.fmt != FMT_XRGB {
+    if !matches!(surface.fmt, FMT_ARGB | FMT_XRGB | FMT_PARGB) {
         return Err(unsupported_variant());
     }
     let row = width as usize * 4;
     let stride = usize::try_from(surface.stride).unwrap_or_default();
     if stride < row || surface.px.len() / stride < height as usize {
         return Err(invalid_image());
+    }
+    if surface.fmt == FMT_PARGB {
+        img_core::meta::unpremultiply(&mut surface);
     }
     let mut pixels = try_vec_with_capacity(width as usize * height as usize)?;
     let opaque = surface.fmt == FMT_XRGB;

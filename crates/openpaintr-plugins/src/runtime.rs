@@ -338,7 +338,7 @@ pub(crate) struct State {
     wasi: WasiCtx,
     table: ResourceTable,
     limits: SandboxLimits,
-    cancel: CancelToken,
+    cancel: Option<CancelToken>,
     started: Instant,
     time_limit: Duration,
     pub(crate) stop: Option<Stop>,
@@ -346,7 +346,7 @@ pub(crate) struct State {
 
 impl State {
     fn check_stop(&mut self) -> wasmtime::Result<()> {
-        if self.cancel.is_cancelled() {
+        if self.cancel.as_ref().is_some_and(CancelToken::is_cancelled) {
             self.stop = Some(Stop::Cancelled);
             return Err(wasmtime::Error::msg("plugin call cancelled"));
         }
@@ -465,11 +465,17 @@ impl Instance {
     /// Starts a call: it stops when `cancel` is set or the time limit passes.
     pub fn begin_call(&mut self, cancel: CancelToken) -> CallGuard {
         let state = self.store.data_mut();
-        state.cancel = cancel;
+        state.cancel = Some(cancel);
         state.started = Instant::now();
         state.stop = None;
         self.store.set_epoch_deadline(1);
         CallGuard::enter(shared_runtime().expect("shared runtime initialized"))
+    }
+
+    /// Clears the finished call's cancellation token before returning the
+    /// instance to the idle pool.
+    pub fn clear_cancel(&mut self) {
+        self.store.data_mut().cancel = None;
     }
 
     /// The reason the sandbox stopped the call, if it did.
@@ -566,7 +572,7 @@ impl PackageRuntime {
             wasi: WasiCtx::builder().build(),
             table,
             limits: SandboxLimits::new(self.limits.memory_bytes),
-            cancel: cancel.clone(),
+            cancel: Some(cancel.clone()),
             started: Instant::now(),
             time_limit: self.limits.time,
             stop: None,
@@ -608,7 +614,7 @@ mod tests {
             wasi: WasiCtx::builder().build(),
             table,
             limits: SandboxLimits::new(1024 * 1024),
-            cancel,
+            cancel: Some(cancel),
             started: Instant::now(),
             time_limit,
             stop: None,

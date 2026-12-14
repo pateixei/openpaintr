@@ -115,6 +115,9 @@ impl EffectPlugin for SquareBlur {
 
         let out_w = dst.width() as usize;
         let out_h = dst.height() as usize;
+        if out_w == 0 || out_h == 0 {
+            return Ok(());
+        }
 
         if radius <= 0.0 {
             for y in 0..dst.height() {
@@ -247,10 +250,10 @@ impl EffectPlugin for SquareBlur {
                     af,
                 ];
                 *slot = px;
-                running[0] += to_fp(px[0]);
-                running[1] += to_fp(px[1]);
-                running[2] += to_fp(px[2]);
-                running[3] += to_fp(px[3]);
+                running[0] = running[0].wrapping_add(to_fp(px[0]));
+                running[1] = running[1].wrapping_add(to_fp(px[1]));
+                running[2] = running[2].wrapping_add(to_fp(px[2]));
+                running[3] = running[3].wrapping_add(to_fp(px[3]));
                 h_prefix[col_idx + 1] = running;
             }
 
@@ -261,17 +264,17 @@ impl EffectPlugin for SquareBlur {
                     let lo = h_prefix[x];
                     let hi = h_prefix[x + span + 1];
                     let hv = [
-                        ((hi[0] - lo[0]) as f64 * INV_FP_SCALE) / norm,
-                        ((hi[1] - lo[1]) as f64 * INV_FP_SCALE) / norm,
-                        ((hi[2] - lo[2]) as f64 * INV_FP_SCALE) / norm,
-                        ((hi[3] - lo[3]) as f64 * INV_FP_SCALE) / norm,
+                        (hi[0].wrapping_sub(lo[0]) as f64 * INV_FP_SCALE) / norm,
+                        (hi[1].wrapping_sub(lo[1]) as f64 * INV_FP_SCALE) / norm,
+                        (hi[2].wrapping_sub(lo[2]) as f64 * INV_FP_SCALE) / norm,
+                        (hi[3].wrapping_sub(lo[3]) as f64 * INV_FP_SCALE) / norm,
                     ];
                     let prev = v_prefix[prev_v_start + x];
                     v_prefix[next_v_start + x] = [
-                        prev[0] + to_fp(hv[0]),
-                        prev[1] + to_fp(hv[1]),
-                        prev[2] + to_fp(hv[2]),
-                        prev[3] + to_fp(hv[3]),
+                        prev[0].wrapping_add(to_fp(hv[0])),
+                        prev[1].wrapping_add(to_fp(hv[1])),
+                        prev[2].wrapping_add(to_fp(hv[2])),
+                        prev[3].wrapping_add(to_fp(hv[3])),
                     ];
                 }
             } else {
@@ -282,22 +285,26 @@ impl EffectPlugin for SquareBlur {
                     let e0 = row_buf[x];
                     let e1 = row_buf[x + span];
                     let hv = [
-                        (((hi[0] - lo[0]) as f64 * INV_FP_SCALE) + edge_weight * (e0[0] + e1[0]))
+                        ((hi[0].wrapping_sub(lo[0]) as f64 * INV_FP_SCALE)
+                            + edge_weight * (e0[0] + e1[0]))
                             / norm,
-                        (((hi[1] - lo[1]) as f64 * INV_FP_SCALE) + edge_weight * (e0[1] + e1[1]))
+                        ((hi[1].wrapping_sub(lo[1]) as f64 * INV_FP_SCALE)
+                            + edge_weight * (e0[1] + e1[1]))
                             / norm,
-                        (((hi[2] - lo[2]) as f64 * INV_FP_SCALE) + edge_weight * (e0[2] + e1[2]))
+                        ((hi[2].wrapping_sub(lo[2]) as f64 * INV_FP_SCALE)
+                            + edge_weight * (e0[2] + e1[2]))
                             / norm,
-                        (((hi[3] - lo[3]) as f64 * INV_FP_SCALE) + edge_weight * (e0[3] + e1[3]))
+                        ((hi[3].wrapping_sub(lo[3]) as f64 * INV_FP_SCALE)
+                            + edge_weight * (e0[3] + e1[3]))
                             / norm,
                     ];
                     *out_px = hv;
                     let prev = v_prefix[prev_v_start + x];
                     v_prefix[next_v_start + x] = [
-                        prev[0] + to_fp(hv[0]),
-                        prev[1] + to_fp(hv[1]),
-                        prev[2] + to_fp(hv[2]),
-                        prev[3] + to_fp(hv[3]),
+                        prev[0].wrapping_add(to_fp(hv[0])),
+                        prev[1].wrapping_add(to_fp(hv[1])),
+                        prev[2].wrapping_add(to_fp(hv[2])),
+                        prev[3].wrapping_add(to_fp(hv[3])),
                     ];
                 }
             }
@@ -319,25 +326,25 @@ impl EffectPlugin for SquareBlur {
             for x in 0..out_w {
                 let acc = if is_int {
                     [
-                        ((hi_row[x][0] - lo_row[x][0]) as f64 * INV_FP_SCALE) / norm,
-                        ((hi_row[x][1] - lo_row[x][1]) as f64 * INV_FP_SCALE) / norm,
-                        ((hi_row[x][2] - lo_row[x][2]) as f64 * INV_FP_SCALE) / norm,
-                        ((hi_row[x][3] - lo_row[x][3]) as f64 * INV_FP_SCALE) / norm,
+                        (hi_row[x][0].wrapping_sub(lo_row[x][0]) as f64 * INV_FP_SCALE) / norm,
+                        (hi_row[x][1].wrapping_sub(lo_row[x][1]) as f64 * INV_FP_SCALE) / norm,
+                        (hi_row[x][2].wrapping_sub(lo_row[x][2]) as f64 * INV_FP_SCALE) / norm,
+                        (hi_row[x][3].wrapping_sub(lo_row[x][3]) as f64 * INV_FP_SCALE) / norm,
                     ]
                 } else {
                     let e0 = horiz[y * out_w + x];
                     let e1 = horiz[(y + span) * out_w + x];
                     [
-                        (((hi_row[x][0] - lo_row[x][0]) as f64 * INV_FP_SCALE)
+                        ((hi_row[x][0].wrapping_sub(lo_row[x][0]) as f64 * INV_FP_SCALE)
                             + edge_weight * (e0[0] + e1[0]))
                             / norm,
-                        (((hi_row[x][1] - lo_row[x][1]) as f64 * INV_FP_SCALE)
+                        ((hi_row[x][1].wrapping_sub(lo_row[x][1]) as f64 * INV_FP_SCALE)
                             + edge_weight * (e0[1] + e1[1]))
                             / norm,
-                        (((hi_row[x][2] - lo_row[x][2]) as f64 * INV_FP_SCALE)
+                        ((hi_row[x][2].wrapping_sub(lo_row[x][2]) as f64 * INV_FP_SCALE)
                             + edge_weight * (e0[2] + e1[2]))
                             / norm,
-                        (((hi_row[x][3] - lo_row[x][3]) as f64 * INV_FP_SCALE)
+                        ((hi_row[x][3].wrapping_sub(lo_row[x][3]) as f64 * INV_FP_SCALE)
                             + edge_weight * (e0[3] + e1[3]))
                             / norm,
                     ]

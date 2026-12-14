@@ -332,7 +332,10 @@ fn read_directory_file(
     }
     let cap = MAX_ENTRY_BYTES.min(remaining);
     let bytes = openpaintr_engine::files::read_capped(&path, cap).map_err(|err| {
-        if err.kind() == io::ErrorKind::InvalidData {
+        if matches!(
+            err.kind(),
+            io::ErrorKind::FileTooLarge | io::ErrorKind::InvalidInput
+        ) {
             package_error(format!("entry {relative} exceeds size limit ({cap} bytes)"))
         } else {
             err

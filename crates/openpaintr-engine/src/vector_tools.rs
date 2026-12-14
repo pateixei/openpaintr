@@ -109,7 +109,7 @@ fn composite_fill_and_outline_weights(
     let sa = u32::from(outline_px.0[3]);
     let sum_a = f_only * fa + overlap * oa + s_only * sa;
     let out_a = ((sum_a + total / 2) / total).min(255) as u8;
-    if sum_a == 0 {
+    if out_a == 0 {
         return Pixel::default();
     }
     let half = sum_a / 2;

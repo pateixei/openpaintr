@@ -53,7 +53,9 @@ mod tests {
         let scratch = Scratch::new("gui-files")?;
         let image = scratch.0.join("photo.png");
         let missing = scratch.0.join("missing.png");
+        let dash_image = scratch.0.join("-photo.png");
         fs::write(&image, b"png")?;
+        fs::write(&dash_image, b"png")?;
 
         assert_eq!(openpaintr_cli::gui_files(&[]), Some(Vec::new()));
         assert_eq!(
@@ -67,6 +69,10 @@ mod tests {
         assert_eq!(
             openpaintr_cli::gui_files(&[OsString::from("gui"), image.as_os_str().to_os_string()]),
             Some(vec![image.clone()])
+        );
+        assert_eq!(
+            openpaintr_cli::gui_files(&[dash_image.as_os_str().to_os_string()]),
+            Some(vec![dash_image.clone()])
         );
         assert_eq!(
             openpaintr_cli::gui_files(&[OsString::from("unknown")]),

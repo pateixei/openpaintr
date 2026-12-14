@@ -103,6 +103,10 @@ mod tests {
             OsString::from("extra"),
         ]));
         assert!(!super::starts_editor(&[
+            OsString::from("gui"),
+            OsString::from("--help"),
+        ]));
+        assert!(!super::starts_editor(&[
             OsString::from("info"),
             image.as_os_str().to_os_string(),
         ]));

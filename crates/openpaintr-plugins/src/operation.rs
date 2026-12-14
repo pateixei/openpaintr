@@ -156,6 +156,7 @@ impl WasmOperation {
         // Only clean, bounded instances return to the pool; trapped, high-memory,
         // or resource-leaking instances are dropped immediately.
         if result.is_ok() {
+            instance.clear_cancel();
             let mut pool = self
                 .pool
                 .lock()

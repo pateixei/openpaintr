@@ -58,7 +58,7 @@ pub fn gui_files(args: &[OsString]) -> Option<Vec<PathBuf>> {
         .then(|| rest.iter().map(PathBuf::from).collect());
     }
     let first = args[0].to_string_lossy();
-    let is_command = first.starts_with('-')
+    let is_command = looks_like_option(&args[0])
         || first == "help"
         || Cli::command()
             .get_subcommands()

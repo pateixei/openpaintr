@@ -76,41 +76,44 @@ impl Profile {
         operations: &[OperationAction],
     ) {
         let base = self.base;
-        if Self::actions_for(base, &self.bindings, operations, None).is_err() {
-            let mut existing = Vec::new();
-            for action in added {
-                if let Some(values) = self.bindings.remove(&action.id) {
-                    existing.push((action.id.clone(), values));
-                }
+        let added_ids: BTreeSet<&str> = added.iter().map(|action| action.id.as_str()).collect();
+        let mut occupied = std::collections::HashSet::new();
+        for &command in Command::ALL {
+            if command.layers_only() {
+                continue;
             }
-            for (id, values) in existing {
-                self.bindings.insert(id.clone(), Vec::new());
-                for value in values {
-                    let Some(chord) = Chord::parse(&value) else {
-                        continue;
-                    };
-                    self.bindings
-                        .get_mut(&id)
-                        .expect("inserted late action")
-                        .push(chord.label());
-                    if Self::actions_for(base, &self.bindings, operations, None).is_err() {
-                        self.bindings
-                            .get_mut(&id)
-                            .expect("inserted late action")
-                            .pop();
-                    }
+            for binding in self.bindings.get(command.id()).into_iter().flatten() {
+                if let Some(chord) = Chord::parse(binding) {
+                    occupied.insert(chord);
                 }
             }
         }
-        let defaults: Vec<(&str, Vec<String>)> = added
-            .iter()
-            .map(|action| (action.id.as_str(), canonical_defaults(action, base)))
-            .collect();
-        backfill_entries(
-            &mut self.bindings,
-            defaults.iter().map(|(id, values)| (*id, values.as_slice())),
-            |bindings| Self::actions_for(base, bindings, operations, None).is_ok(),
-        );
+        for action in operations {
+            if added_ids.contains(action.id.as_str()) {
+                continue;
+            }
+            for binding in self.bindings.get(&action.id).into_iter().flatten() {
+                if let Some(chord) = Chord::parse(binding) {
+                    occupied.insert(chord);
+                }
+            }
+        }
+        for action in added {
+            let candidates = match self.bindings.get(&action.id) {
+                Some(existing) => existing.clone(),
+                None => canonical_defaults(action, base),
+            };
+            let mut kept = Vec::new();
+            for value in candidates {
+                let Some(chord) = Chord::parse(&value) else {
+                    continue;
+                };
+                if occupied.insert(chord) {
+                    kept.push(chord.label());
+                }
+            }
+            self.bindings.insert(action.id.clone(), kept);
+        }
     }
 
     fn actions(

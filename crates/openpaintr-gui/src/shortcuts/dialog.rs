@@ -43,6 +43,20 @@ impl ShortcutDialog {
             .bindings
             .insert(action_id.to_owned(), bindings);
     }
+
+    #[cfg(test)]
+    pub(crate) fn active_binding(&self, action_id: &str) -> Option<&[String]> {
+        self.draft
+            .profiles
+            .get(&self.draft.active)
+            .and_then(|profile| profile.bindings.get(action_id))
+            .map(Vec::as_slice)
+    }
+
+    #[cfg(test)]
+    pub(super) fn into_draft(self) -> Profiles {
+        self.draft
+    }
 }
 
 impl Shortcuts {

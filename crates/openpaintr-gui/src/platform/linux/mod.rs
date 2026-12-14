@@ -1,7 +1,7 @@
 //! Linux: Wayland or X11, a Wayland clipboard reader, copied files, and file
 //! dialogs that match extensions case by case.
 
-use std::io;
+use std::{fs, io, path::Path};
 
 use openpaintr_core::Pixel;
 
@@ -117,44 +117,79 @@ fn uses_wayland(
     }
 }
 
-/// Whether *Automatic* should prefer OpenGL over Vulkan on a Wayland session
-/// given the available Vulkan adapters.
-///
-/// Transparent borderless `wgpu` windows on Wayland (`AutoVsync` / `Fifo` +
-/// `PreMultiplied` alpha) can stall event dispatch on Mesa Vulkan WSI drivers
-/// (`anv`, `radv`, `nvk`, `llvmpipe`) and on hybrid integrated+discrete setups
-/// where the compositor and `wgpu` run on different GPUs. Single-GPU
-/// proprietary drivers (such as desktop NVIDIA) keep Vulkan by default, and
-/// users can always override via Preferences or `OPENPAINTR_RENDERER`.
-fn wayland_vulkan_prefers_opengl(adapters: &[wgpu::AdapterInfo]) -> bool {
-    let mut has_integrated = false;
-    let mut has_discrete = false;
-    let mut has_mesa_or_intel = false;
-    for info in adapters {
-        match info.device_type {
-            wgpu::DeviceType::IntegratedGpu => has_integrated = true,
-            wgpu::DeviceType::DiscreteGpu => has_discrete = true,
-            _ => continue,
-        }
-        let is_mesa_or_intel = |s: &str| {
-            let lower = s.to_ascii_lowercase();
-            lower.contains("mesa") || lower.contains("intel")
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DrmCard {
+    vendor: Option<u32>,
+    driver: String,
+}
+
+fn read_drm_cards(root: &Path) -> Option<Vec<DrmCard>> {
+    let entries = fs::read_dir(root).ok()?;
+    let mut cards = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
         };
-        if info.vendor == 0x8086
-            || is_mesa_or_intel(&info.driver)
-            || is_mesa_or_intel(&info.driver_info)
-        {
-            has_mesa_or_intel = true;
+        let is_card = name
+            .strip_prefix("card")
+            .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()));
+        if !is_card {
+            continue;
         }
+        let path = entry.path();
+        let Ok(driver_link) = fs::read_link(path.join("device/driver")) else {
+            continue;
+        };
+        let Some(driver) = driver_link
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        let vendor = openpaintr_engine::files::read_capped(&path.join("device/vendor"), 64)
+            .ok()
+            .and_then(|bytes| {
+                let raw = std::str::from_utf8(&bytes).ok()?;
+                let trimmed = raw.trim();
+                let hex = trimmed
+                    .strip_prefix("0x")
+                    .or_else(|| trimmed.strip_prefix("0X"))?;
+                u32::from_str_radix(hex, 16).ok()
+            });
+        cards.push(DrmCard { vendor, driver });
     }
-    let has_hw_gpu = has_integrated || has_discrete;
-    !has_hw_gpu || (has_integrated && has_discrete) || has_mesa_or_intel
+    Some(cards)
+}
+
+/// Whether *Automatic* should prefer OpenGL over Vulkan on a Wayland session
+/// given the DRM hardware cards exposed under `/sys/class/drm`.
+///
+/// Inspecting sysfs avoids initializing Vulkan (and waking sleeping discrete
+/// GPUs on hybrid laptops) while keeping Vulkan default only on single-GPU
+/// proprietary NVIDIA desktops (`nvidia`, vendor `0x10de`).
+fn wayland_drm_prefers_opengl(cards: &[DrmCard]) -> bool {
+    let hw_cards: Vec<&DrmCard> = cards
+        .iter()
+        .filter(|card| {
+            !matches!(
+                card.driver.to_ascii_lowercase().as_str(),
+                "simpledrm" | "vkms" | "evdi" | "udl"
+            )
+        })
+        .collect();
+    !matches!(
+        hw_cards.as_slice(),
+        [only]
+            if only.driver.eq_ignore_ascii_case("nvidia")
+                && only.vendor.is_none_or(|v| v == 0x10de)
+    )
 }
 
 /// Whether *Automatic* starts with OpenGL rather than the native renderer:
 /// under WSL, where WSLg's OpenGL is the better-tested path, or on Linux
-/// Wayland sessions whose Vulkan adapter uses Mesa/Intel, software rendering,
-/// or a hybrid integrated+discrete GPU pair.
+/// Wayland sessions except single-GPU proprietary NVIDIA desktops.
 pub(crate) fn prefers_opengl() -> bool {
     let is_wsl = is_wsl();
     if is_wsl {
@@ -166,17 +201,8 @@ pub(crate) fn prefers_opengl() -> bool {
     if !uses_wayland(explicit.as_deref(), is_wsl, has_x11, has_wayland) {
         return false;
     }
-    let descriptor = graphics_instance();
-    if !descriptor.backends.contains(wgpu::Backends::VULKAN) {
-        return false;
-    }
-    let instance = wgpu::Instance::new(&descriptor);
-    let infos: Vec<wgpu::AdapterInfo> = instance
-        .enumerate_adapters(wgpu::Backends::VULKAN)
-        .into_iter()
-        .map(|adapter| adapter.get_info())
-        .collect();
-    wayland_vulkan_prefers_opengl(&infos)
+    read_drm_cards(Path::new("/sys/class/drm"))
+        .is_none_or(|cards| wayland_drm_prefers_opengl(&cards))
 }
 
 /// The graphics interface of the native renderer: Vulkan, which Mesa and
@@ -259,47 +285,30 @@ mod tests {
     }
 
     #[test]
-    fn wayland_vulkan_probe_keeps_single_proprietary_gpu_and_prefers_opengl_for_mesa_or_hybrid() {
-        let adapter = |device_type, vendor, driver: &str, driver_info: &str| wgpu::AdapterInfo {
-            name: String::new(),
+    fn wayland_drm_probe_keeps_single_proprietary_gpu_and_prefers_opengl_for_mesa_or_hybrid() {
+        let card = |vendor: Option<u32>, driver: &str| DrmCard {
             vendor,
-            device: 0,
-            device_type,
             driver: driver.into(),
-            driver_info: driver_info.into(),
-            backend: wgpu::Backend::Vulkan,
         };
-        let nvidia = adapter(
-            wgpu::DeviceType::DiscreteGpu,
-            0x10de,
-            "NVIDIA",
-            "570.124.04",
-        );
-        let intel_mesa = adapter(
-            wgpu::DeviceType::IntegratedGpu,
-            0x8086,
-            "Intel open-source Mesa driver",
-            "Mesa 26.2.4",
-        );
-        let amd_mesa = adapter(wgpu::DeviceType::DiscreteGpu, 0x1002, "radv", "Mesa 26.2.4");
-        let llvmpipe = adapter(wgpu::DeviceType::Cpu, 0x10005, "llvmpipe", "Mesa 26.2.4");
+        let nvidia = card(Some(0x10de), "nvidia");
+        let simpledrm = card(None, "simpledrm");
+        let intel = card(Some(0x8086), "i915");
+        let intel_xe = card(Some(0x8086), "xe");
+        let amd = card(Some(0x1002), "amdgpu");
+        let nouveau = card(Some(0x10de), "nouveau");
 
-        // Single desktop NVIDIA keeps Vulkan default on Wayland.
-        assert!(!wayland_vulkan_prefers_opengl(&[
-            nvidia.clone(),
-            llvmpipe.clone()
-        ]));
-        // Intel Mesa integrated GPU prefers OpenGL on Wayland.
-        assert!(wayland_vulkan_prefers_opengl(&[
-            intel_mesa.clone(),
-            llvmpipe.clone()
-        ]));
-        // AMD Mesa prefers OpenGL on Wayland.
-        assert!(wayland_vulkan_prefers_opengl(&[amd_mesa, llvmpipe.clone()]));
-        // Hybrid integrated + discrete laptop prefers OpenGL on Wayland.
-        assert!(wayland_vulkan_prefers_opengl(&[intel_mesa, nvidia]));
-        // CPU-only / empty adapter list prefers OpenGL on Wayland.
-        assert!(wayland_vulkan_prefers_opengl(&[llvmpipe]));
-        assert!(wayland_vulkan_prefers_opengl(&[]));
+        // Single desktop NVIDIA keeps Vulkan default on Wayland (even alongside simpledrm).
+        assert!(!wayland_drm_prefers_opengl(std::slice::from_ref(&nvidia)));
+        assert!(!wayland_drm_prefers_opengl(&[nvidia.clone(), simpledrm]));
+        // Mesa drivers (Intel, AMD, Nouveau) prefer OpenGL on Wayland.
+        assert!(wayland_drm_prefers_opengl(std::slice::from_ref(&intel)));
+        assert!(wayland_drm_prefers_opengl(&[intel_xe]));
+        assert!(wayland_drm_prefers_opengl(std::slice::from_ref(&amd)));
+        assert!(wayland_drm_prefers_opengl(&[nouveau]));
+        // Hybrid integrated + discrete laptops prefer OpenGL on Wayland.
+        assert!(wayland_drm_prefers_opengl(&[intel, nvidia.clone()]));
+        assert!(wayland_drm_prefers_opengl(&[amd, nvidia]));
+        // Empty DRM card list prefers OpenGL on Wayland.
+        assert!(wayland_drm_prefers_opengl(&[]));
     }
 }
