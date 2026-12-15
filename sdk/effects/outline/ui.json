@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "outline",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "thickness",
+          "label": "param.thickness",
+          "control": "int",
+          "min": 1,
+          "max": 70,
+          "default": 3
+        },
+        {
+          "key": "intensity",
+          "label": "param.intensity",
+          "control": "int",
+          "min": 0,
+          "max": 100,
+          "default": 50
+        },
+        {
+          "key": "quality",
+          "label": "param.quality",
+          "control": "int",
+          "min": 1,
+          "max": 9,
+          "default": 8
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.fragment-blur",
+  "name": "Fragment Blur",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "fragment-blur",
+      "kind": "effect",
+      "label": "menu.fragment_blur",
+      "category": "blurs",
+      "order": 10,
+      "shortcut": {
+        "action": "plugin.fragment-blur"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 400,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

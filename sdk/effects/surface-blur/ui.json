@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "surface-blur",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "radius",
+          "label": "param.radius",
+          "control": "int",
+          "min": 1,
+          "max": 50,
+          "default": 6
+        },
+        {
+          "key": "threshold",
+          "label": "param.threshold",
+          "control": "int",
+          "min": 1,
+          "max": 100,
+          "default": 15
+        }
+      ]
+    }
+  ]
+}

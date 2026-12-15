@@ -1,0 +1,16 @@
+{
+  "menu.halftone": "أنصاف النقاط",
+  "param.pattern": "النمط",
+  "param.monochrome": "أحاد اللون",
+  "param.cell_size": "حجم الخلية",
+  "param.angle": "الزاوية",
+  "param.black_generation": "توليد الأسود",
+  "param.softness": "النعومة",
+  "param.quality": "الجودة",
+  "option.dots": "نقاط",
+  "option.diamond": "معينات",
+  "option.ellipse": "إهيلات",
+  "option.square": "مربعات",
+  "option.crosshatch": "تظليل متقاطع",
+  "option.lines": "خطوط"
+}

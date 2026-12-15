@@ -1,0 +1,5 @@
+{
+  "menu.surface_blur": "Surface Blur",
+  "param.radius": "Radius",
+  "param.threshold": "Threshold"
+}

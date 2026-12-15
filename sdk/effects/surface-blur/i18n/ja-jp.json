@@ -1,0 +1,5 @@
+{
+  "menu.surface_blur": "表面ぼかし",
+  "param.radius": "半径",
+  "param.threshold": "しきい値"
+}

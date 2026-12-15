@@ -1,0 +1,6 @@
+{
+  "menu.median_blur": "تمويه وسيط",
+  "param.radius": "نصف القطر",
+  "param.percentile": "المئوي",
+  "param.quality": "الجودة"
+}

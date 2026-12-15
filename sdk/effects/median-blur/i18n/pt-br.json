@@ -1,0 +1,6 @@
+{
+  "menu.median_blur": "Desfoque Mediano",
+  "param.radius": "Raio",
+  "param.percentile": "Percentil",
+  "param.quality": "Qualidade"
+}

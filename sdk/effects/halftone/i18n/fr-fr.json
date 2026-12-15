@@ -1,0 +1,16 @@
+{
+  "menu.halftone": "Tramage",
+  "param.pattern": "Motif",
+  "param.monochrome": "Monochrome",
+  "param.cell_size": "Taille de la cellule",
+  "param.angle": "Angle",
+  "param.black_generation": "Génération du noir",
+  "param.softness": "Douceur",
+  "param.quality": "Qualité",
+  "option.dots": "Points",
+  "option.diamond": "Diamant",
+  "option.ellipse": "Ellipse",
+  "option.square": "Carré",
+  "option.crosshatch": "Tramage croisé",
+  "option.lines": "Lignes"
+}

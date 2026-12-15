@@ -1,0 +1,6 @@
+{
+  "menu.median_blur": "中值模糊",
+  "param.radius": "半径",
+  "param.percentile": "百分位",
+  "param.quality": "质量"
+}

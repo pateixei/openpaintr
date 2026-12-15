@@ -1,0 +1,6 @@
+{
+  "menu.median_blur": "中央値ぼかし",
+  "param.radius": "半径",
+  "param.percentile": "パーセンタイル",
+  "param.quality": "品質"
+}

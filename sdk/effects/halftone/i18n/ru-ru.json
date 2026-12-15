@@ -1,0 +1,16 @@
+{
+  "menu.halftone": "Полутон",
+  "param.pattern": "Узор",
+  "param.monochrome": "Монохромный",
+  "param.cell_size": "Размер ячейки",
+  "param.angle": "Угол",
+  "param.black_generation": "Генерация чёрного",
+  "param.softness": "Мягкость",
+  "param.quality": "Качество",
+  "option.dots": "Точки",
+  "option.diamond": "Ромбы",
+  "option.ellipse": "Эллипсы",
+  "option.square": "Квадраты",
+  "option.crosshatch": "Перекрёстная штриховка",
+  "option.lines": "Линии"
+}

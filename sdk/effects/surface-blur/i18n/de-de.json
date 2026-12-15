@@ -1,0 +1,5 @@
+{
+  "menu.surface_blur": "Flächenweichzeichner",
+  "param.radius": "Radius",
+  "param.threshold": "Schwellenwert"
+}

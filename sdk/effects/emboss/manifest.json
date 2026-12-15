@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.emboss",
+  "name": "Emboss",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "emboss",
+      "kind": "effect",
+      "label": "menu.emboss",
+      "category": "stylize",
+      "order": 20,
+      "shortcut": {
+        "action": "plugin.emboss"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 1,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

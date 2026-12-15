@@ -1,0 +1,6 @@
+{
+  "menu.fragment_blur": "Фрагментное размытие",
+  "param.fragment_count": "Число фрагментов",
+  "param.distance": "Расстояние",
+  "param.rotation": "Поворот"
+}

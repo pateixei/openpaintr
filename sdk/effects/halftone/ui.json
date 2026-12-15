@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "halftone",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "pattern",
+          "label": "param.pattern",
+          "control": "choice",
+          "default": 0,
+          "options": ["option.dots", "option.diamond", "option.ellipse", "option.square", "option.crosshatch", "option.lines"]
+        },
+        {
+          "key": "monochrome",
+          "label": "param.monochrome",
+          "control": "checkbox",
+          "default": false
+        },
+        {
+          "key": "cell_size",
+          "label": "param.cell_size",
+          "control": "float",
+          "min": 2,
+          "max": 200,
+          "default": 8
+        },
+        {
+          "key": "angle",
+          "label": "param.angle",
+          "control": "angle",
+          "default": 0
+        },
+        {
+          "key": "black_generation",
+          "label": "param.black_generation",
+          "control": "int",
+          "min": 0,
+          "max": 100,
+          "default": 75
+        },
+        {
+          "key": "softness",
+          "label": "param.softness",
+          "control": "int",
+          "min": 0,
+          "max": 100,
+          "default": 0
+        },
+        {
+          "key": "quality",
+          "label": "param.quality",
+          "control": "int",
+          "min": 1,
+          "max": 8,
+          "default": 2
+        }
+      ]
+    }
+  ]
+}

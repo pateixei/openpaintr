@@ -1,0 +1,16 @@
+{
+  "menu.halftone": "Halbtonraster",
+  "param.pattern": "Muster",
+  "param.monochrome": "Monochrom",
+  "param.cell_size": "Zellgröße",
+  "param.angle": "Winkel",
+  "param.black_generation": "Schwarzgenerierung",
+  "param.softness": "Weichheit",
+  "param.quality": "Qualität",
+  "option.dots": "Punkte",
+  "option.diamond": "Rauten",
+  "option.ellipse": "Ellipsen",
+  "option.square": "Quadrate",
+  "option.crosshatch": "Kreuzschraffur",
+  "option.lines": "Linien"
+}

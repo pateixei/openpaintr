@@ -1,0 +1,6 @@
+{
+  "menu.median_blur": "Median-Weichzeichner",
+  "param.radius": "Radius",
+  "param.percentile": "Perzentil",
+  "param.quality": "Qualität"
+}

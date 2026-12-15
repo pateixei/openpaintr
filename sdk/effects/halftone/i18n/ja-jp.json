@@ -1,0 +1,16 @@
+{
+  "menu.halftone": "ハーフトーン",
+  "param.pattern": "パターン",
+  "param.monochrome": "モノクロ",
+  "param.cell_size": "セルサイズ",
+  "param.angle": "角度",
+  "param.black_generation": "黒の生成",
+  "param.softness": "ソフトネス",
+  "param.quality": "品質",
+  "option.dots": "ドット",
+  "option.diamond": "ダイヤ",
+  "option.ellipse": "楕円",
+  "option.square": "四角",
+  "option.crosshatch": "クロスハッチ",
+  "option.lines": "線"
+}

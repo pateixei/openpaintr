@@ -1,0 +1,6 @@
+{
+  "menu.median_blur": "Медианное размытие",
+  "param.radius": "Радиус",
+  "param.percentile": "Процентиль",
+  "param.quality": "Качество"
+}

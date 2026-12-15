@@ -1,0 +1,16 @@
+{
+  "menu.halftone": "Halftone",
+  "param.pattern": "Pattern",
+  "param.monochrome": "Monochrome",
+  "param.cell_size": "Cell size",
+  "param.angle": "Angle",
+  "param.black_generation": "Black generation",
+  "param.softness": "Softness",
+  "param.quality": "Quality",
+  "option.dots": "Dots",
+  "option.diamond": "Diamond",
+  "option.ellipse": "Ellipse",
+  "option.square": "Square",
+  "option.crosshatch": "Crosshatch",
+  "option.lines": "Lines"
+}

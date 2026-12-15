@@ -546,6 +546,8 @@ Two pull requests by Marcus Vinicius Soares, accepted by the project owner on De
 | Render (4) | Clouds, Julia Fractal, Mandelbrot Fractal, Turbulence. |
 | Stylize (5) | Edge Detect, Emboss, Halftone, Outline, Relief. |
 
+  Progress, signed off by the project owner on December 15, 2026: **Halftone**, **Emboss**, **Relief**, **Outline** (completing the Stylize category), **Surface Blur**, **Fragment Blur**, and **Median Blur** built into `sdk/effects/` with full 10-language catalogs and verified against their Paint.NET 5.2 references (`crates/openpaintr-plugins/tests/effect_*.rs`).
+
 - [ ] **5D — Historical compatibility.** Evaluate Unfocus as a historical blur variant. Document the obsolete blur as a legacy Gaussian implementation and check whether classes such as Color Fill and Color Difference are exposed before adding menu commands. Rotate/Zoom is delivered in phase 2. [v3 effect source](https://github.com/nakijun/OpenPDN-1/tree/cca476b0df2a2f70996e6b9486ec45327631568c/src/Effects)
 - [ ] **5E — Advanced extensibility (codecs and pixel formats).** Extend the versioned `openpdnr:plugin@1.x` API and `openpdnr-plugin-sdk` from phase 5 to support third-party file codecs (`FileTypes`) in the same `.openpdnr-plugin` format. Third-party adjustments already arrive with the plugin engine as entries of kind `adjustment`. Evaluate Paint.NET 5.2 framework pixel formats and operations, including channel extraction and replacement, conversion, and interpolation. Support `RGBA16`, `RGBA32Float`, CMYK, and HDR at the import boundary as codecs require. Legacy .NET plugin binary compatibility remains a separate scope decision.
 

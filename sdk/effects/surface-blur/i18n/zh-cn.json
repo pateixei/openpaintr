@@ -1,0 +1,5 @@
+{
+  "menu.surface_blur": "表面模糊",
+  "param.radius": "半径",
+  "param.threshold": "阈值"
+}

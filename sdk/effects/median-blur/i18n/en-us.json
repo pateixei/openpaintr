@@ -1,0 +1,6 @@
+{
+  "menu.median_blur": "Median Blur",
+  "param.radius": "Radius",
+  "param.percentile": "Percentile",
+  "param.quality": "Quality"
+}

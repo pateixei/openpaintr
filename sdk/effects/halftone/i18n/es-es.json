@@ -1,0 +1,16 @@
+{
+  "menu.halftone": "Semitono",
+  "param.pattern": "Patrón",
+  "param.monochrome": "Monocromo",
+  "param.cell_size": "Tamaño de celda",
+  "param.angle": "Ángulo",
+  "param.black_generation": "Generación de negro",
+  "param.softness": "Suavidad",
+  "param.quality": "Calidad",
+  "option.dots": "Puntos",
+  "option.diamond": "Diamante",
+  "option.ellipse": "Elipse",
+  "option.square": "Cuadrado",
+  "option.crosshatch": "Tramado cruzado",
+  "option.lines": "Líneas"
+}

@@ -1,0 +1,6 @@
+{
+  "menu.median_blur": "Flou médian",
+  "param.radius": "Rayon",
+  "param.percentile": "Percentile",
+  "param.quality": "Qualité"
+}

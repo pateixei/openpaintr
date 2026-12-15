@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "fragment-blur",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "fragment_count",
+          "label": "param.fragment_count",
+          "control": "int",
+          "min": 2,
+          "max": 200,
+          "default": 4
+        },
+        {
+          "key": "distance",
+          "label": "param.distance",
+          "control": "int",
+          "min": 0,
+          "max": 400,
+          "default": 8
+        },
+        {
+          "key": "rotation",
+          "label": "param.rotation",
+          "control": "float",
+          "min": 0,
+          "max": 360,
+          "default": 0
+        }
+      ]
+    }
+  ]
+}

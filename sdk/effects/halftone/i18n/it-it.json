@@ -1,0 +1,16 @@
+{
+  "menu.halftone": "Retinatura",
+  "param.pattern": "Motivo",
+  "param.monochrome": "Monocromatico",
+  "param.cell_size": "Dimensione cellula",
+  "param.angle": "Angolo",
+  "param.black_generation": "Generazione del nero",
+  "param.softness": "Morbidità",
+  "param.quality": "Qualità",
+  "option.dots": "Punti",
+  "option.diamond": "Rombi",
+  "option.ellipse": "Ellissi",
+  "option.square": "Quadrati",
+  "option.crosshatch": "Trama incrociata",
+  "option.lines": "Linee"
+}

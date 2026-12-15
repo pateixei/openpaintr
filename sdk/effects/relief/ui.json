@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "relief",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "angle",
+          "label": "param.angle",
+          "control": "angle",
+          "default": 45
+        }
+      ]
+    }
+  ]
+}
