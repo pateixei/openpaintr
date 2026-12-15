@@ -28,6 +28,8 @@ Valid task types:
 
 Agent options:
   --prompt <text>                  Task instruction (reads stdin when omitted)
+  --prompt-file <path>             Read task instruction from file
+  --effort <level>                 Freehand reasoning effort: none|low|medium|high|xhigh|max (default: medium)
   --max-retries <n>                Self-repair iterations on quality-gate failure (default: 2)
   --allow-protected                Forward --allow-protected to scripts/quality-gate.sh
   --skip-tests                     Forward --skip-tests to scripts/quality-gate.sh
@@ -36,6 +38,7 @@ Run options:
   --system <text>                  System instruction
   --file <path>                    Prepend file contents as context (repeatable)
   --prompt <text>                  User prompt (reads stdin when omitted)
+  --prompt-file <path>             Read user prompt from file
   --max-tokens <n>                 Max completion tokens (default: 4096)
   --temperature <f>                Sampling temperature (default: 0.2)
 EOF
@@ -180,12 +183,18 @@ PY
     TASK_TYPE="${1:?agent requires <task-type>}"
     shift
     SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-    exec python3 - "$CONFIG_FILE" "$SCRIPT_DIR" "$TASK_TYPE" "$@" <<'PY'
+    read -r -d '' PY_SCRIPT <<'PY' || true
 import argparse, json, os, shutil, subprocess, sys, urllib.request
 
 cfg_path, script_dir, task_type = sys.argv[1:4]
 parser = argparse.ArgumentParser(prog="qwen.sh agent")
 parser.add_argument("--prompt", default=None)
+parser.add_argument("--prompt-file", default=None)
+parser.add_argument(
+    "--effort",
+    default="medium",
+    choices=["none", "low", "medium", "high", "xhigh", "max"],
+)
 parser.add_argument("--max-retries", type=int, default=2)
 parser.add_argument("--allow-protected", action="store_true")
 parser.add_argument("--skip-tests", action="store_true")
@@ -223,7 +232,14 @@ if not model_id or model_id == "auto":
     sys.stderr.write(f"error: could not resolve model ID from {endpoint}/v1/models.\n")
     sys.exit(1)
 
-task_prompt = args.prompt if args.prompt is not None else sys.stdin.read()
+if args.prompt_file is not None:
+    with open(args.prompt_file, "r", encoding="utf-8") as pf:
+        task_prompt = pf.read()
+elif args.prompt is not None:
+    task_prompt = args.prompt
+else:
+    task_prompt = sys.stdin.read()
+
 if not task_prompt.strip():
     sys.stderr.write("error: empty task prompt.\n")
     sys.exit(2)
@@ -240,6 +256,7 @@ fh_base_cmd = [
     "--provider", "openai-chat",
     "--api-base", f"{endpoint}/v1",
     "--model", model_id,
+    "--effort", args.effort,
 ]
 
 initial_prompt = (
@@ -251,7 +268,7 @@ initial_prompt = (
     f"{task_prompt.strip()}\n"
 )
 
-print(f"==> [agent] Running Freehand with {model_id} @ {endpoint}/v1 (task={task_type})")
+print(f"==> [agent] Running Freehand with {model_id} @ {endpoint}/v1 (task={task_type}, effort={args.effort})")
 res = subprocess.run(fh_base_cmd + ["-p", "-"], input=initial_prompt, text=True, env=fh_env)
 if res.returncode != 0:
     sys.stderr.write(f"error: freehand exited with code {res.returncode}.\n")
@@ -264,12 +281,23 @@ if args.skip_tests:
     gate_cmd.append("--skip-tests")
 
 for attempt in range(args.max_retries + 1):
-    gate = subprocess.run(gate_cmd, capture_output=True, text=True)
-    if gate.returncode == 0:
-        sys.stdout.write(gate.stdout)
-        print(f"PASS: quality-gate succeeded after {attempt} retry(ies).")
-        sys.exit(0)
-    gate_output = (gate.stdout + "\n" + gate.stderr).strip()
+    gate_ok = True
+    gate_output = ""
+    if task_type != "pr-triage":
+        wt = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True)
+        if not wt.stdout.strip():
+            gate_ok = False
+            gate_output = (
+                "FAIL [agent]: working tree has no file changes; "
+                "you must create/edit the required repository files before finishing."
+            )
+    if gate_ok:
+        gate = subprocess.run(gate_cmd, capture_output=True, text=True)
+        if gate.returncode == 0:
+            sys.stdout.write(gate.stdout)
+            print(f"PASS: quality-gate succeeded after {attempt} retry(ies).")
+            sys.exit(0)
+        gate_output = (gate.stdout + "\n" + gate.stderr).strip()
     sys.stderr.write(gate_output + "\n")
     if attempt >= args.max_retries:
         sys.stderr.write(
@@ -287,12 +315,13 @@ for attempt in range(args.max_retries + 1):
         sys.stderr.write(f"error: freehand retry exited with code {res.returncode}.\n")
         sys.exit(res.returncode)
 PY
+    exec python3 -c "$PY_SCRIPT" "$CONFIG_FILE" "$SCRIPT_DIR" "$TASK_TYPE" "$@"
     ;;
 
   run|ask)
     TASK_TYPE="${1:?run requires <task-type>}"
     shift
-    exec python3 - "$CONFIG_FILE" "$TASK_TYPE" "$@" <<'PY'
+    read -r -d '' PY_SCRIPT <<'PY' || true
 import argparse, json, sys, urllib.error, urllib.request
 
 cfg_path = sys.argv[1]
@@ -302,6 +331,7 @@ parser = argparse.ArgumentParser(prog="qwen.sh run")
 parser.add_argument("--system", default="You are a precise Rust software engineer working on OpenPaintR.")
 parser.add_argument("--file", action="append", default=[])
 parser.add_argument("--prompt", default=None)
+parser.add_argument("--prompt-file", default=None)
 parser.add_argument("--max-tokens", type=int, default=4096)
 parser.add_argument("--temperature", type=float, default=0.2)
 args = parser.parse_args(sys.argv[3:])
@@ -334,7 +364,18 @@ if not model_id or model_id == "auto":
     sys.stderr.write(f"error: could not resolve model ID from {endpoint}/v1/models.\n")
     sys.exit(1)
 
-user_prompt = args.prompt if args.prompt is not None else sys.stdin.read()
+if args.prompt_file is not None:
+    with open(args.prompt_file, "r", encoding="utf-8") as pf:
+        user_prompt = pf.read()
+elif args.prompt is not None:
+    user_prompt = args.prompt
+else:
+    user_prompt = sys.stdin.read()
+
+if not user_prompt.strip():
+    sys.stderr.write("error: empty task prompt.\n")
+    sys.exit(2)
+
 if args.file:
     parts = []
     for fpath in args.file:
@@ -370,6 +411,7 @@ sys.stdout.write(content)
 if not content.endswith("\n"):
     sys.stdout.write("\n")
 PY
+    exec python3 -c "$PY_SCRIPT" "$CONFIG_FILE" "$TASK_TYPE" "$@"
     ;;
 
   *)
