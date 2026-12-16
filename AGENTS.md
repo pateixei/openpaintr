@@ -20,6 +20,17 @@
 - Keep repository documentation and GitHub project descriptions in English.
 - Use stable translation keys for every new or changed user-facing text, label, or feature. Update every bundled catalog in `translations/` in the same change. The bundled languages are English, French, Spanish, German, Brazilian Portuguese, Italian, Russian, Arabic, Simplified Chinese, and Japanese. Verify matching keys and placeholders across the catalogs before requesting sign-off. The command-line interface is the exception: its usage, help, and messages stay in English.
 
+## Parallel agents
+
+Several agents (Claude Code, Antigravity, and others) work on this repository at the same time. Git is the shared record of who is doing what.
+
+- **Look first.** At the start of a session, run `git worktree list --verbose` and `git branch --no-merged main`. Do not start work that another branch already has in progress; ask the project owner when it overlaps.
+- **Commit before stopping.** Commit work in progress to its own branch, with a message starting with `WIP:`, at the end of each step and before any pause. The project owner authorizes these commits in advance, only on work branches and only locally: merging into `main`, pushing, and releasing still require sign-off. Tidy the `WIP:` commits during the sign-off process.
+- **Lock worktrees in use.** Right after creating a worktree, run `git worktree lock --reason "<agent>: <task>, unmerged" <path>`. Unlock it only when its work is merged or the project owner discards it.
+- **Remove only your own work.** Before removing another agent's worktree or branch, show the project owner its uncommitted files (`git status --short`) and unmerged commits (`git log main..<branch>`), then wait for explicit approval. Never force the removal (`worktree remove --force`, `branch -D`) without that approval, and never describe a worktree as obsolete without checking both.
+- **Free disk space from build output.** Delete a worktree's `target/` directory, which can be rebuilt, instead of the worktree. Check first that no build is running there.
+- **Keep nothing important only in temporary folders.** Commit specifications, fitted models, and notes that later work depends on to the work branch.
+
 ## Architecture
 
 Every change, including new roadmap items and tools, follows [docs/architecture.md](docs/architecture.md). Read it before designing or writing code. In short:
