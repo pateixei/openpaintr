@@ -531,7 +531,7 @@ Two pull requests by Marcus Vinicius Soares, accepted by the project owner on De
 
   The differences are within the run-to-run spread; both builds write identical output files.
 - [ ] **5B — First effect plugins.** Ship official `.openpdnr-plugin` packages using only the public API and `openpdnr-plugin-sdk`. Start with Gaussian Blur (two separable Wasm and WGSL passes), Square Blur, Sharpen, Pixelate, Add Noise (deterministic `Seed`), and Edge Detect. These cover kernels, halos, borders, antialiased selections, declarative UI, asynchronous previews, and CPU/GPU parity.
-  Progress, signed off by the project owner on December 9, 2026: the [effects plan](effects-plan.md)'s foundations and its Gaussian Blur pilot. Gaussian Blur ships built into the program as `sdk/effects/gaussian-blur/`, measured against 90 Paint.NET 5.2 references with per-case tolerances, and gives identical bytes on Linux, macOS, and Windows. Its WGSL pass waits for step 7 of the engine plan. Wave 1, signed off on December 10, 2026, adds Square Blur, Sharpen, Edge Detect, Pixelate, and Add Noise, built into the program the same way. Group D, signed off the same day, adds Drop Shadow and Straighten. The fourth reference collection and the first half of wave 2, signed off the same day, add Vignette and Ordered Dither and close the options of wave 1 and group D that had no reference; Red Eye Removal stays pending.
+  Progress, signed off by the project owner on December 9, 2026: the [effects plan](effects-plan.md)'s foundations and its Gaussian Blur pilot. Gaussian Blur ships built into the program as `sdk/effects/gaussian-blur/`, measured against 90 Paint.NET 5.2 references with per-case tolerances, and gives identical bytes on Linux, macOS, and Windows. Its WGSL pass waits for step 7 of the engine plan. Wave 1, signed off on December 10, 2026, adds Square Blur, Sharpen, Edge Detect, Pixelate, and Add Noise, built into the program the same way. Group D, signed off the same day, adds Drop Shadow and Straighten. The fourth reference collection and the first half of wave 2, signed off the same day, add Vignette and Ordered Dither and close the options of wave 1 and group D that had no reference; Red Eye Removal stays pending. Signed off on December 16, 2026, with the differences listed in the fidelity refinement item of 5C: Motion Blur, Radial Blur, Zoom Blur, Bokeh Blur, Glow, Soften Portrait, Bulge, Twist, Polar Inversion, Spherize, Tile Reflection, Waves, Morphology, Dents, Frosted Glass, Oil Painting, Ink Sketch, Pencil Sketch, Quantize / Dither, Julia Fractal, and Mandelbrot Fractal, and a correction to Vignette, which now uses the longer side of a non-square image, and new versions of Median Blur and Outline, which reproduce Paint.NET's approximate search below Quality 8 and its Thickness cap. Mosaic is held back until it has all 21 tile shapes.
 - [ ] **5C — Full effects catalog.** Deliver all 48 effects below as `.openpdnr-plugin` packages loaded through the same registry as external plugins. This catalog includes the phase 5B effects.
 
 | Category | Effects shown in Paint.NET 5.2 |
@@ -548,6 +548,63 @@ Two pull requests by Marcus Vinicius Soares, accepted by the project owner on De
 
   Progress, signed off by the project owner on December 15, 2026: **Halftone**, **Emboss**, **Relief**, **Outline** (completing the Stylize category), **Surface Blur**, **Fragment Blur**, and **Median Blur** built into `sdk/effects/` with full 10-language catalogs and verified against their Paint.NET 5.2 references (`crates/openpaintr-plugins/tests/effect_*.rs`).
 
+  *Performance, December 16, 2026.* Wall time of `openpaintr apply` in a release build on Linux `x86_64`, one run each, reading and writing PNG included, on `source.png` enlarged to 1024 × 1024 and 4000 × 3000. With default settings, the new effects take at most 2.7 s and 10.3 s, except:
+
+  | Effect | 1024 × 1024 | 4000 × 3000 |
+  | --- | --- | --- |
+  | Zoom Blur | 7.6 s | 106.8 s |
+  | Radial Blur | 1.6 s | 25.6 s |
+  | Radial Blur, Angle 360, Quality 8 | 17.2 s | 195.0 s |
+  | Quantize / Dither | 1.6 s | 15.7 s |
+
+  Effects that were already in `main` and changed, median of three runs at 4000 × 3000:
+
+  | Effect | Before | After |
+  | --- | --- | --- |
+  | Median Blur | 1.26 s | 1.10 s |
+  | Outline | 1.59 s | 1.29 s |
+  | Vignette | 0.86 s | 1.29 s |
+
+  At 1024 × 1024 the three take the same time as before or slightly less.
+
+- [ ] **5C — Fidelity refinement of the delivered effects.** Requested by the project owner on December 16, 2026, when accepting the effects below with their differences: bring the effects that still differ from Paint.NET 5.2 closer to it. The target is that of the [effects plan](effects-plan.md#5-acceptance-criteria-of-each-effect), at most 2 levels per channel and a mean of at most 0.5 on each reference. The figures are the tolerance tables of `crates/openpaintr-plugins/tests/effect_*.rs` on December 16, 2026.
+
+  *Group 1 — visible differences.* Large means on at least some settings:
+
+  | Effect | Cases within the target | Largest mean | What differs |
+  | --- | --- | --- | --- |
+  | Julia Fractal | 0 of 26 | 173.6 (579) | At Zoom 17.33 and 50, Paint.NET shows a smooth area where the model has dust |
+  | Mandelbrot Fractal | 0 of 29 | 26.8 (608) | Pixels on the chaotic boundary |
+  | Quantize / Dither | 7 of 16 | 22.5 (774) | Error diffusion is a first choice, not fitted; Octree |
+  | Waves | 39 of 45 | 18.0 (1005) | The From Edges pattern (1004–1006) |
+  | Soften Portrait | 2 of 16 | 9.8 (549) | Warmth on saturated colors |
+  | Motion Blur | 17 of 25 | 8.4 (929) | Excess alpha on transparent edges at ±90° not centered and ±180° centered |
+
+  *Group 2 — small differences.* Some means above 0.5, none above 4:
+
+  | Effect | Cases within the target | Largest mean |
+  | --- | --- | --- |
+  | Gaussian Blur | 72 of 90 | 3.9 (234, Radius 300) |
+  | Zoom Blur | 2 of 19 | 2.9 (633, Distance 0.25) |
+  | Median Blur | 17 of 28 | 2.0 (452 and 901, Quality 1) |
+  | Halftone | 7 of 29 | 1.9 (338, Diamond) |
+  | Glow | 1 of 13 | 1.8 (528) |
+  | Pixelate | 24 of 26 | 1.8 (786, Bicubic High Quality) |
+  | Radial Blur | 3 of 12 | 1.7 (622, 360°) |
+  | Oil Painting | 8 of 16 | 1.6 (519, Brush size 50) |
+  | Pencil Sketch | 7 of 10 | 1.2 (559, Range 20) |
+  | Surface Blur | 6 of 10 | 0.8 (458) |
+  | Tile Reflection | 7 of 22 | 0.7 (701, Curvature −200 or 200) |
+
+  *Group 3 — isolated pixels.* Every mean is within the target, but some pixels differ by more than 2 levels: Ink Sketch (1 of 10 cases within the target), Straighten (5 of 11), Twist (10 of 16), Outline (16 of 25), Bokeh Blur (14 of 21), Fragment Blur (9 of 11), Spherize (15 of 18), Edge Detect (23 of 26), Polar Inversion (15 of 16), and Bulge (16 of 17).
+
+  *To verify.* The fractals' 39 blend modes that no reference covers (46 in all, 7 covered, Overwrite included), and the direction of Fragment Blur's Rotation.
+
+  Frosted Glass and Dents stay compared by statistics, because Paint.NET draws a new seed at each opening. Mosaic has its own branch and criteria.
+
+  *Scope and rules.* The packages in `sdk/effects/`, their tests in `openpaintr-plugins`, and the references in `tests/fixtures/effects/`. No change to the host, the public API, or the menus. Rules A7 (same pixels on every system), B4 (shared helpers), F1 (golden tests first, for effects already signed off), F2, F3, and F4 apply.
+
+  **Acceptance criteria** — Work goes group by group, starting with the visible differences, in batches that the project owner signs off. Each effect either meets the target on every reference, or states per case its remaining difference and the cause found, for the project owner to accept. New references, where the present ones cannot settle a model, come from Paint.NET 5.2. No tolerance of an existing reference is loosened. Output stays identical on Linux, Windows, and macOS, tiles show no seams, and 12-megapixel images still render within the host's limits. Every effect that changes is recorded in the effects plan with its figures before and after.
 - [ ] **5D — Historical compatibility.** Evaluate Unfocus as a historical blur variant. Document the obsolete blur as a legacy Gaussian implementation and check whether classes such as Color Fill and Color Difference are exposed before adding menu commands. Rotate/Zoom is delivered in phase 2. [v3 effect source](https://github.com/nakijun/OpenPDN-1/tree/cca476b0df2a2f70996e6b9486ec45327631568c/src/Effects)
 - [ ] **5E — Advanced extensibility (codecs and pixel formats).** Extend the versioned `openpdnr:plugin@1.x` API and `openpdnr-plugin-sdk` from phase 5 to support third-party file codecs (`FileTypes`) in the same `.openpdnr-plugin` format. Third-party adjustments already arrive with the plugin engine as entries of kind `adjustment`. Evaluate Paint.NET 5.2 framework pixel formats and operations, including channel extraction and replacement, conversion, and interpolation. Support `RGBA16`, `RGBA32Float`, CMYK, and HDR at the import boundary as codecs require. Legacy .NET plugin binary compatibility remains a separate scope decision.
 
