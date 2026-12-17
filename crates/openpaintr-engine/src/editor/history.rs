@@ -138,6 +138,13 @@ pub(super) enum Edit {
         before: LayerMeta,
         after: LayerMeta,
     },
+    /// A change of the document's color profile. Applying it exchanges the
+    /// profile and the pixels of each layer with those held here; `layers` is
+    /// empty when only the profile changed.
+    Profile {
+        layers: Vec<Pixels>,
+        profile: Vec<u8>,
+    },
     /// A paste into an empty layer, which gives it the Merge mode.
     PastedMerge {
         layer: usize,
@@ -205,6 +212,12 @@ impl Edit {
                 data.as_ref().map_or(0, |d| d.pixels.len() * 4) + 128
             }
             Self::LayerMoved { .. } | Self::LayerMetadata { .. } => 128,
+            Self::Profile { layers, profile } => layers
+                .iter()
+                .map(|pixels| pixels.len() * mem::size_of::<Pixel>())
+                .sum::<usize>()
+                .saturating_add(profile.len())
+                .saturating_add(128),
             Self::Restored { paste, edge, .. } => {
                 paste.approx_bytes()
                     + match edge {
@@ -242,7 +255,8 @@ impl Edit {
             Self::LayerRemoved { .. }
             | Self::LayerMoved { .. }
             | Self::LayerMergedDown { .. }
-            | Self::LayerMetadata { .. } => None,
+            | Self::LayerMetadata { .. }
+            | Self::Profile { .. } => None,
         }
     }
 
@@ -394,6 +408,15 @@ impl Edit {
                 document.swap_layer_pixels(*layer, other)?;
                 editor.selected = *layer;
                 editor.swap_selection(selection);
+                editor.mark_full_refresh();
+            }
+            Self::Profile { layers, profile } => {
+                for (index, other) in layers.iter_mut().enumerate() {
+                    document.swap_layer_pixels(index, other)?;
+                }
+                let mut metadata = document.metadata().clone();
+                mem::swap(&mut metadata.color_profile, profile);
+                document.set_metadata(metadata)?;
                 editor.mark_full_refresh();
             }
             Self::LayerInserted {

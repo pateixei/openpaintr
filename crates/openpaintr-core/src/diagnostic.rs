@@ -58,6 +58,7 @@ pub(crate) mod msg {
         PNG_INVALID = "error.png-invalid" => "The PNG file is invalid, incomplete, or incompatible.";
         REGION_TOO_LARGE = "error.region-too-large" => "The region is too large.";
         TOTAL_LAYER_LIMIT = "error.total-layer-limit" => "The layers exceed the total pixel limit.";
+        UNSUPPORTED_PROFILE = "error.unsupported-profile" => "The color profile cannot be used.";
     }
 }
 

@@ -2,6 +2,7 @@
 
 use std::io;
 
+mod color_profile;
 mod diagnostic;
 mod document;
 pub mod exif;
@@ -19,6 +20,7 @@ mod pixels;
 mod png_io;
 mod thumbnail;
 
+pub use color_profile::{BuiltinProfile, ProfileTransform, check_profile};
 use diagnostic::msg;
 pub use diagnostic::{Diagnostic, Message};
 pub use document::{CompositeCache, Document, LayerData};

@@ -1,5 +1,6 @@
 mod history;
 mod layers;
+mod profile;
 mod selection_ops;
 mod stroke;
 #[cfg(test)]
@@ -73,7 +74,8 @@ impl LayerChanges {
             | Edit::LayerInserted { .. }
             | Edit::LayerRemoved { .. }
             | Edit::LayerMoved { .. }
-            | Edit::LayerMergedDown { .. } => self.all = true,
+            | Edit::LayerMergedDown { .. }
+            | Edit::Profile { .. } => self.all = true,
             Edit::Selection { .. } | Edit::LayerMetadata { .. } => {}
         }
     }

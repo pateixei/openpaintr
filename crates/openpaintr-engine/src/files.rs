@@ -43,6 +43,14 @@ pub fn read_capped(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The bytes of an ICC profile file (`.icc` or `.icm`), if the program can use
+/// the profile. The file is read up to the size a document may hold.
+pub fn read_profile(path: &Path) -> io::Result<Vec<u8>> {
+    let bytes = read_capped(path, openpaintr_core::MAX_METADATA_BLOCK as u64)?;
+    openpaintr_core::check_profile(&bytes)?;
+    Ok(bytes)
+}
+
 pub fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
