@@ -271,9 +271,20 @@ initial_prompt = (
     "Rules:\n"
     "- Work only within the repository in the current working directory.\n"
     "- Never weaken tests/architecture.rs, golden tests, deny.toml, AGENTS.md, or docs/architecture.md.\n"
-    "- Never use unsafe, #[ignore], #[allow(...)], todo!(), dbg!(), or .unwrap()/.expect() in non-test code.\n\n"
+    "- Never use unsafe, #[ignore], #[allow(...)], todo!(), dbg!(), or .unwrap()/.expect() in non-test code.\n"
+    "- Do not commit, switch branches, or push, even where AGENTS.md asks for WIP commits: "
+    "leave your changes uncommitted for review.\n\n"
     f"{task_prompt.strip()}\n"
 )
+
+def head():
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+# The gate also covers what was committed since this point, so that a commit made
+# by the agent does not escape it.
+start = head()
 
 print(f"==> [agent] Running Freehand with {model_id} @ {endpoint}/v1 (task={task_type}, effort={args.effort})")
 res = subprocess.run(fh_base_cmd + ["-p", "-"], input=initial_prompt, text=True, env=fh_env)
@@ -281,7 +292,7 @@ if res.returncode != 0:
     sys.stderr.write(f"error: freehand exited with code {res.returncode}.\n")
     sys.exit(res.returncode)
 
-gate_cmd = [os.path.join(script_dir, "quality-gate.sh"), "--task", task_type]
+gate_cmd = [os.path.join(script_dir, "quality-gate.sh"), "--task", task_type, "--base", start]
 if args.allow_protected:
     gate_cmd.append("--allow-protected")
 if args.skip_tests:
@@ -292,7 +303,7 @@ for attempt in range(args.max_retries + 1):
     gate_output = ""
     if task_type != "pr-triage":
         wt = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True)
-        if not wt.stdout.strip():
+        if not wt.stdout.strip() and head() == start:
             gate_ok = False
             gate_output = (
                 "FAIL [agent]: working tree has no file changes; "
