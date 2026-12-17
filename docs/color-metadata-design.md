@@ -1,6 +1,6 @@
 # Color and metadata: proposal
 
-Status: **approved by the project owner**; step 1 is signed off, and its Paint.NET 5.2 trials are done: see [what can be preserved](color-metadata-trials.md), whose six decisions refine this design. Step 2 is **signed off** by the project owner (November 29, 2026); [what differs](#what-differs-in-step-2) is at the end. Steps 3 and 4 remain.
+Status: **approved by the project owner**; step 1 is signed off, and its Paint.NET 5.2 trials are done: see [what can be preserved](color-metadata-trials.md), whose six decisions refine this design. Step 2 is **signed off** by the project owner (November 29, 2026); [what differs](#what-differs-in-step-2) is at the end. Step 3 is **signed off** by the project owner (December 17, 2026); [what differs](#what-differs-in-step-3) follows step 2's. Step 4 remains.
 
 The roadmap's [Color and metadata](roadmap.md#phase-4--color-formats-desktop-integration-and-performance) item asks for a **Color Profile** command with assignment and conversion for sRGB, Adobe RGB, Display P3, ProPhoto RGB, and imported ICC profiles; preservation of profiles, print resolution, and metadata where formats support them; PNG text, EXIF orientation, and CICP; and an evaluation of HDR import.
 
@@ -160,3 +160,15 @@ CICP that describes sRGB or Display P3 is turned into the matching profile. For 
 - **Limits** apply while reading: what fits is kept and the rest reported, at most 4096 blocks of a file are gathered, Photoshop resources are kept whole or not at all, and each kind of EXIF sub-directory is followed once in each directory.
 - A packet found only inside an EXIF block is also saved in PDN as Paint.NET's own item.
 
+## What differs in step 3
+
+- **Assign and Convert** are one history entry each, with an entry of their own that holds the layers as they were. The layers are shared with the document until the conversion writes them, so the entry costs memory only for the layers that change. Assigning holds only the previous profile.
+- **The same profile** (or none, which means sRGB, and sRGB itself) records nothing and changes nothing.
+- **The view** converts the composite of each dirty region, the tab and layer thumbnails, and the session previews from the document's profile to sRGB. The transform is built once for each profile and reused. Colors are converted after layers are composited, as a monitor would show them.
+- **A profile that cannot be used** (CMYK, Lab, device links, damaged) stays in the document and the file. The view shows the pixels as sRGB, and opening the file says so. The dialog and the commands refuse to assign or convert to such a profile.
+- **Profile files** (`.icc` and `.icm`) are read with the size limit of a metadata block, and refused when the program cannot use them.
+- **LittleCMS comparison:** the 12 conversions among the four built-in spaces, over a grid of 17 × 17 × 17 colors, differ from LittleCMS by at most **two** levels. The earlier measure of one level used another set of colors. `scripts/make_profile_references.py` writes the reference.
+- **A round trip** through a space whose curve has fewer steps near black (Adobe RGB) can differ by up to four levels, since the middle values have 8 bits. This is not a conversion error.
+- **No shortcut** is bound to `image.color_profile` in either profile, since neither Paint.NET nor Photoshop has one; the identifier is in the schema, so it can be bound.
+- **Command line:** `assign-profile` and `convert-profile` take `--profile <name|file>`; `--black-point-compensation` is for the second. They run the same engine operations as the dialog, and their output is compared with them byte for byte.
+- **Wide gamut cost:** against an sRGB document, a document in Display P3 draws at most 5% slower and navigates at the same speed; opening it costs 9% to 29% more. [The numbers](roadmap.md#phase-4--color-formats-desktop-integration-and-performance) are in the roadmap's Performance item.

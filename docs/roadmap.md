@@ -111,7 +111,7 @@ By the project owner's decision, **Common formats** comes before **Color and met
 
 - [x] **File format registry.** Put every file format behind one codec interface and registry in a headless crate, so that adding a format means writing one module and registering it. Formats declare their capabilities and save options; the interface, the command line, and background file work learn about them from the registry; files are recognized by their content; and saving warns about what a format cannot keep. PDN and PNG move behind it without changing their output ([design note](codec-design.md), architecture plan item 6.6). **Common formats**, **Additional formats**, and PSD build on it.
 - [x] **Common formats.** Complete PNG options and the read/write matrix for JPEG, BMP/DIB/RLE, GIF, TGA, and TIFF. Test palettes, transparency, quality, compression, and metadata where supported. Define handling for animated formats, including GIF and APNG. Credit the libraries, fonts, and licenses in an **About** window ([approved design](common-formats-design.md)). Offer every format in **Save As**, protecting what a file does not keep.
-- [ ] **Color and metadata.** Add Color Profile to the Image menu with assignment and conversion for sRGB, Adobe RGB, Display P3, ProPhoto RGB, and imported ICC/ICM profiles. Preserve profiles, print resolution, and metadata in formats that support them. Cover PNG text, EXIF orientation, and CICP. Evaluate HDR-to-SDR conversion on import for relevant codecs. No information in a file is removed ([approved design](color-metadata-design.md)).
+- [ ] **Color and metadata.** Add Color Profile to the Image menu with assignment and conversion for sRGB, Adobe RGB, Display P3, ProPhoto RGB, and imported ICC/ICM profiles. Preserve profiles, print resolution, and metadata in formats that support them. Cover PNG text, EXIF orientation, and CICP. Evaluate HDR-to-SDR conversion on import for relevant codecs. No information in a file is removed ([approved design](color-metadata-design.md)). Steps 1 to 3 signed off by the project owner (step 3 on December 17, 2026); step 4 remains.
 - [ ] **Saving: responsive file dialogs, format choice, and layer alert.** Requested by the project owner and approved on November 29, 2026; starts after step 2 of **Color and metadata** is signed off.
   - *Responsive file dialogs.* Done and signed off by the project owner on November 30, 2026. Fix the [known bug](#known-bugs): no file dialog is awaited on the interface's thread. This covers opening, importing, saving, exporting, and the palette dialogs. While a dialog is open, the document it was opened for cannot be changed or closed, and a second dialog cannot be opened. Do this first.
   - *Format in the options dialog.* The system file dialog does not tell the program when its filter changes, so it offers a single filter of supported formats, used for the name and folder. The save options dialog gains a **Format** choice that changes the extension of the shown path at once, with the options and losses. An extension typed in the name chooses the initial format. A new name that exists asks to confirm replacing it.
@@ -185,6 +185,24 @@ By the project owner's decision, **Common formats** comes before **Color and met
   | Paint Bucket, global, full refresh | `9.21 ms` | `10.73 ms` | **+16.6%** |
 
   The runs of the global refresh do not overlap (9.01–10.03 ms before, 10.37–11.01 ms after), while the contiguous one did not change; the cause is **not established**, and the project owner accepted it without further study, as too small to notice. Compositing two `2560 × 1440` layers took a median of `1.15 ms` with the upper one in Normal, `1.97 ms` in Merge, and `1.08 ms` in Multiply (21 runs, a separate measurement): Merge, which the program composites itself, is about 70% slower than the library's Normal.
+
+  **Color and metadata, step 3 (December 17, 2026).** `main` at `9fe7159` against `feat/color-profile-step3` at `b1af604` (before its commits were tidied), three alternating runs of the phase 1 workload on the same machine (`powersave` governor, other applications running); medians of the three median times. "After" documents have **no profile**, so they measure what the color-managed view costs a document in sRGB. "Display P3" is the same document with the built-in Display P3 profile, which the view converts to sRGB; it is the `phase1|p3` case of the benchmark.
+
+  | Large document | Before | After | Change | Display P3 | Change from sRGB |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Open to editable canvas | `46.33 ms` | `45.94 ms` | −0.8% | `49.89 ms` | **+8.6%** |
+  | Stroke + frame | `0.175 ms` | `0.173 ms` | −1.1% | `0.182 ms` | +5.2% |
+  | Zoom / scroll frame | `0.099 ms` | `0.100 ms` | +1.0% | `0.100 ms` | 0.0% |
+  | PNG export | `21.43 ms` | `21.24 ms` | −0.9% | `20.99 ms` | −1.2% |
+
+  | Typical document | Before | After | Change | Display P3 | Change from sRGB |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Open to editable canvas | `8.06 ms` | `8.00 ms` | −0.7% | `10.33 ms` | **+29.1%** |
+  | Stroke + frame | `0.176 ms` | `0.178 ms` | +1.1% | `0.185 ms` | +3.9% |
+  | Zoom / scroll frame | `0.096 ms` | `0.096 ms` | 0.0% | `0.096 ms` | 0.0% |
+  | PNG export | `2.93 ms` | `2.86 ms` | −2.4% | `2.89 ms` | +0.9% |
+
+  A document in sRGB is unchanged within the noise of the runs. For a wide-gamut document, drawing and navigating stay within the 15% of the acceptance criteria (at most +5.2%); only opening is slower, since the first frame converts the whole picture, its tab and layer thumbnails (+2.3 ms on the typical document, +3.6 ms on the large one). The conversion of a stroke's region is what the +4% to +5% of the stroke frame holds.
 
   **Per-tool baseline (November 27, 2026).** Development moved from WSL2 to native Ubuntu 26.04, so these numbers are **not comparable with the phase 1 table**. Compare later measurements only with results from this environment.
 
