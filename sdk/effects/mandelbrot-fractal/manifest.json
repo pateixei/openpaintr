@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.mandelbrot-fractal",
+  "name": "Mandelbrot Fractal",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "mandelbrot-fractal",
+      "kind": "effect",
+      "label": "menu.mandelbrot_fractal",
+      "category": "render",
+      "order": 30,
+      "shortcut": {
+        "action": "plugin.mandelbrot_fractal"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 0,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

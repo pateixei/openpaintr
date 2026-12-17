@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "ink-sketch",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "ink_outline",
+          "label": "param.ink_outline",
+          "control": "int",
+          "min": 0,
+          "max": 99,
+          "default": 50
+        },
+        {
+          "key": "coloring",
+          "label": "param.coloring",
+          "control": "int",
+          "min": 0,
+          "max": 100,
+          "default": 50
+        }
+      ]
+    }
+  ]
+}

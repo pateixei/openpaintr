@@ -1,0 +1,12 @@
+{
+  "menu.polar_inversion": "Inversão Polar",
+  "param.scale": "Escala",
+  "param.offset_x": "Deslocamento X",
+  "param.offset_y": "Deslocamento Y",
+  "param.edge_behavior": "Comportamento das bordas",
+  "option.clamp": "Estender",
+  "option.wrap": "Repetir",
+  "option.reflect": "Refletir",
+  "option.transparent": "Transparente",
+  "param.quality": "Qualidade"
+}

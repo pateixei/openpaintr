@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.pencil-sketch",
+  "name": "Pencil Sketch",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "pencil-sketch",
+      "kind": "effect",
+      "label": "menu.pencil_sketch",
+      "category": "artistic",
+      "order": 30,
+      "shortcut": {
+        "action": "plugin.pencil_sketch"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 30,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

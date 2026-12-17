@@ -1,0 +1,8 @@
+{
+  "menu.oil_painting": "رسم زيتي",
+  "param.brush_size": "حجم الفرشاة",
+  "param.granularity": "الحُبيبية",
+  "param.kernel_shape": "شكل النواة",
+  "option.circle": "دائرة",
+  "option.square": "مربع"
+}

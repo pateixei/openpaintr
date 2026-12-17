@@ -1,0 +1,9 @@
+{
+  "menu.morphology": "形态学",
+  "param.width": "宽度",
+  "param.height": "高度",
+  "param.linked": "链接",
+  "param.mode": "模式",
+  "option.erode": "腐蚀",
+  "option.dilate": "膨胀"
+}

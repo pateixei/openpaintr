@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "quantize-dither",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "algorithm",
+          "label": "param.algorithm",
+          "control": "choice",
+          "default": 0,
+          "options": ["option.octree", "option.median_cut"]
+        },
+        {
+          "key": "colors",
+          "label": "param.colors",
+          "control": "int",
+          "min": 2,
+          "max": 256,
+          "default": 256
+        },
+        {
+          "key": "dithering_level",
+          "label": "param.dithering_level",
+          "control": "int",
+          "min": 0,
+          "max": 8,
+          "default": 7
+        },
+        {
+          "key": "transparency_threshold",
+          "label": "param.transparency_threshold",
+          "control": "int",
+          "min": 0,
+          "max": 255,
+          "default": 128
+        }
+      ]
+    }
+  ]
+}

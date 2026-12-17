@@ -19,7 +19,7 @@
       },
       "capabilities": {
         "needs_reduction": false,
-        "max_halo_px": 70,
+        "max_halo_px": 50,
         "needs_seed": false,
         "supports_repeat": true,
         "gpu_wgsl": false,

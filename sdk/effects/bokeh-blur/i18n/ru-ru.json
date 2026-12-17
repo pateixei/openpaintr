@@ -1,0 +1,6 @@
+{
+  "menu.bokeh_blur": "Размытие боке",
+  "param.radius": "Радиус",
+  "param.gamma_boost": "Усиление гаммы",
+  "param.quality": "Качество"
+}

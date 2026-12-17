@@ -1,0 +1,13 @@
+{
+  "menu.tile_reflection": "Tile Reflection",
+  "param.angle": "Angle",
+  "param.tile_size": "Tile size",
+  "param.curvature": "Curvature",
+  "param.offset": "Offset",
+  "param.edge_behavior": "Edge behavior",
+  "option.clamp": "Clamp",
+  "option.wrap": "Wrap",
+  "option.reflect": "Reflect",
+  "option.transparent": "Transparent",
+  "param.quality": "Quality"
+}

@@ -1,0 +1,6 @@
+{
+  "menu.bokeh_blur": "Bokeh Blur",
+  "param.radius": "Radius",
+  "param.gamma_boost": "Gamma boost",
+  "param.quality": "Quality"
+}

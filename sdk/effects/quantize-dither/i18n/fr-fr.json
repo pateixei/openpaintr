@@ -1,0 +1,9 @@
+{
+  "menu.quantize_dither": "Quantifier / Tramer",
+  "param.algorithm": "Algorithme",
+  "option.octree": "Octree",
+  "option.median_cut": "Coupe médiane",
+  "param.colors": "Couleurs",
+  "param.dithering_level": "Niveau de tramage",
+  "param.transparency_threshold": "Seuil de transparence"
+}

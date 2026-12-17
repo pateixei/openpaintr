@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "glow",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "radius",
+          "label": "param.radius",
+          "control": "float",
+          "min": 1,
+          "max": 20,
+          "default": 6
+        },
+        {
+          "key": "brightness",
+          "label": "param.brightness",
+          "control": "int",
+          "min": -100,
+          "max": 100,
+          "default": 10
+        },
+        {
+          "key": "contrast",
+          "label": "param.contrast",
+          "control": "int",
+          "min": -100,
+          "max": 100,
+          "default": 10
+        }
+      ]
+    }
+  ]
+}

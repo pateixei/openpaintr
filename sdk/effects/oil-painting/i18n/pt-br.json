@@ -1,0 +1,8 @@
+{
+  "menu.oil_painting": "Pintura a óleo",
+  "param.brush_size": "Tamanho do pincel",
+  "param.granularity": "Granularidade",
+  "param.kernel_shape": "Forma do núcleo",
+  "option.circle": "Círculo",
+  "option.square": "Quadrada"
+}

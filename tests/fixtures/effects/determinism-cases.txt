@@ -30,3 +30,52 @@ ordered-dither source.png matrix=option.white_noise_16x16 seed=42
 ordered-dither cube.png matrix=option.blue_noise_64x64 levels=3 seed=7
 pixelate object.png cell_size=64 scale_down=option.anisotropic
 edge-detect cube.png overlay_edges=true strength=0.7 blurring=2
+emboss source.png angle=0
+emboss edge-alpha.png angle=137.5
+relief source.png angle=45
+relief object.png angle=-120
+outline source.png thickness=3
+outline edge-alpha.png thickness=12 intensity=80 quality=3
+median-blur source.png radius=10
+median-blur object.png radius=6 percentile=75 quality=2
+motion-blur source.png angle=25 distance=10
+motion-blur edge-alpha.png angle=-70 distance=40 centered=false edge_behavior=option.wrap
+motion-blur object.png angle=180 distance=25 edge_behavior=option.mirror
+bulge source.png bulge=-2 quality=3 edge_behavior=option.reflect
+twist edge-alpha.png amount=-120 quality=2
+polar-inversion source.png scale=3.33 quality=3
+polar-inversion object.png edge_behavior=option.transparent
+spherize object.png amount=-80 radius=70 center_x=0.4
+tile-reflection source.png curvature=72 quality=2 edge_behavior=option.wrap
+waves source.png pattern=option.spiral lobes=3 damping=20 waveform=option.harmonics quality=2
+waves edge-alpha.png pattern=option.diamond_rings angle=30 phase=45 edge_behavior=option.wrap
+waves object.png pattern=option.angular lobes=4 phase=30
+waves object.png pattern=option.from_edges waveform=option.triangle
+vignette object.png radius=0.8
+morphology source.png width=9
+morphology edge-alpha.png linked=false width=4 height=17 mode=option.erode
+fragment-blur source.png fragment_count=7 distance=23 rotation=37.5
+fragment-blur edge-alpha.png fragment_count=69 distance=139
+radial-blur source.png angle=45 center_x=0.7 center_y=-1.5
+zoom-blur edge-alpha.png distance=2.17 focus=2.67 quality=2
+surface-blur source.png radius=13 threshold=40
+bokeh-blur edge-alpha.png radius=7.5 gamma_boost=1.5
+bokeh-blur source.png radius=12.3 quality=1
+zoom-blur object.png distance=0.4 focus=3.5
+glow source.png radius=10.7 brightness=-40 contrast=60
+oil-painting object.png brush_size=7 granularity=0.47 kernel_shape=option.square
+halftone source.png
+halftone object.png pattern=option.diamond cell_size=13 angle=30 softness=40
+halftone object.png monochrome=true quality=3
+soften-portrait source.png
+soften-portrait object.png softness=10 lighting=-15 warmth=20
+quantize-dither source.png colors=16
+quantize-dither object.png algorithm=option.median_cut colors=8 dithering_level=4
+julia-fractal source.png
+julia-fractal object.png factor=7.5 zoom=3 angle=30 quality=3 blend_mode=option.blend_multiply
+mandelbrot-fractal source.png
+mandelbrot-fractal object.png factor=4 zoom=40 angle=-60 quality=3 invert_colors=true blend_mode=option.blend_overlay
+ink-sketch source.png
+ink-sketch edge-alpha.png ink_outline=80 coloring=10
+pencil-sketch source.png
+pencil-sketch edge-alpha.png tip_size=8 range=-12.5

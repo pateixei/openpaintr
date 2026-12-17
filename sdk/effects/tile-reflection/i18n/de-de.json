@@ -1,0 +1,13 @@
+{
+  "menu.tile_reflection": "Kachelspiegelung",
+  "param.angle": "Winkel",
+  "param.tile_size": "Kachelgröße",
+  "param.curvature": "Krümmung",
+  "param.offset": "Versatz",
+  "param.edge_behavior": "Randverhalten",
+  "option.clamp": "Fortsetzen",
+  "option.wrap": "Kacheln",
+  "option.reflect": "Spiegeln",
+  "option.transparent": "Transparent",
+  "param.quality": "Qualität"
+}

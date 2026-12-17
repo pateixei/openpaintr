@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.frosted-glass",
+  "name": "Frosted Glass",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "frosted-glass",
+      "kind": "effect",
+      "label": "menu.frosted_glass",
+      "category": "distort",
+      "order": 30,
+      "shortcut": {
+        "action": "plugin.frosted_glass"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 500,
+        "needs_seed": true,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

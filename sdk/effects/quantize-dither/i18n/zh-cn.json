@@ -1,0 +1,9 @@
+{
+  "menu.quantize_dither": "量化 / 抖动",
+  "param.algorithm": "算法",
+  "option.octree": "八叉树",
+  "option.median_cut": "中位切分",
+  "param.colors": "颜色数",
+  "param.dithering_level": "抖动级别",
+  "param.transparency_threshold": "透明度阈值"
+}

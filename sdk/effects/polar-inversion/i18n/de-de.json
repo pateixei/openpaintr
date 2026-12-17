@@ -1,0 +1,12 @@
+{
+  "menu.polar_inversion": "Polare Inversion",
+  "param.scale": "Skalierung",
+  "param.offset_x": "Versatz X",
+  "param.offset_y": "Versatz Y",
+  "param.edge_behavior": "Randverhalten",
+  "option.clamp": "Fortsetzen",
+  "option.wrap": "Kacheln",
+  "option.reflect": "Spiegeln",
+  "option.transparent": "Transparent",
+  "param.quality": "Qualität"
+}

@@ -1,0 +1,8 @@
+{
+  "menu.oil_painting": "油絵",
+  "param.brush_size": "ブラシサイズ",
+  "param.granularity": "粒度",
+  "param.kernel_shape": "カーネルの形",
+  "option.circle": "円",
+  "option.square": "矩形"
+}

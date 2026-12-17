@@ -1,0 +1,8 @@
+{
+  "menu.oil_painting": "Peinture à l’huile",
+  "param.brush_size": "Taille du pinceau",
+  "param.granularity": "Granularité",
+  "param.kernel_shape": "Forme du noyau",
+  "option.circle": "Cercle",
+  "option.square": "Carré"
+}

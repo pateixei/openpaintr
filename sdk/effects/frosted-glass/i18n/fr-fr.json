@@ -1,0 +1,8 @@
+{
+  "menu.frosted_glass": "Verre dépoli",
+  "param.diffusion": "Diffusion",
+  "param.max_scatter_radius": "Rayon de diffusion maximal",
+  "param.min_scatter_radius": "Rayon de diffusion minimal",
+  "param.randomize": "Rendre aléatoire",
+  "param.smoothness": "Lissage"
+}

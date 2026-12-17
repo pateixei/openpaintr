@@ -1,0 +1,9 @@
+{
+  "menu.quantize_dither": "Quantisieren / Dithern",
+  "param.algorithm": "Algorithmus",
+  "option.octree": "Octree",
+  "option.median_cut": "Median Cut",
+  "param.colors": "Farben",
+  "param.dithering_level": "Dithering-Stärke",
+  "param.transparency_threshold": "Transparenzschwelle"
+}

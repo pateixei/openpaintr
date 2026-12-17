@@ -1,0 +1,12 @@
+{
+  "menu.polar_inversion": "極座標反転",
+  "param.scale": "拡大率",
+  "param.offset_x": "オフセット X",
+  "param.offset_y": "オフセット Y",
+  "param.edge_behavior": "端の処理",
+  "option.clamp": "クランプ",
+  "option.wrap": "ラップ",
+  "option.reflect": "反射",
+  "option.transparent": "透明",
+  "param.quality": "品質"
+}

@@ -1,0 +1,9 @@
+{
+  "menu.morphology": "モルフォロジー",
+  "param.width": "幅",
+  "param.height": "高さ",
+  "param.linked": "リンク",
+  "param.mode": "モード",
+  "option.erode": "収縮",
+  "option.dilate": "膨張"
+}

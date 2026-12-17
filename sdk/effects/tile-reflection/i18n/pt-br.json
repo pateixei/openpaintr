@@ -1,0 +1,13 @@
+{
+  "menu.tile_reflection": "Reflexo em Ladrilhos",
+  "param.angle": "Ângulo",
+  "param.tile_size": "Tamanho do ladrilho",
+  "param.curvature": "Curvatura",
+  "param.offset": "Deslocamento",
+  "param.edge_behavior": "Comportamento das bordas",
+  "option.clamp": "Estender",
+  "option.wrap": "Repetir",
+  "option.reflect": "Refletir",
+  "option.transparent": "Transparente",
+  "param.quality": "Qualidade"
+}

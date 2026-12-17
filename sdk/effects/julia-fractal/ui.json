@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "julia-fractal",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "factor",
+          "label": "param.factor",
+          "control": "float",
+          "min": 1,
+          "max": 10,
+          "default": 4
+        },
+        {
+          "key": "zoom",
+          "label": "param.zoom",
+          "control": "float",
+          "min": 0.1,
+          "max": 50,
+          "default": 1
+        },
+        {
+          "key": "angle",
+          "label": "param.angle",
+          "control": "angle",
+          "default": 0
+        },
+        {
+          "key": "quality",
+          "label": "param.quality",
+          "control": "int",
+          "min": 1,
+          "max": 8,
+          "default": 1
+        },
+        {
+          "key": "blend_mode",
+          "label": "param.blend_mode",
+          "control": "choice",
+          "default": 2,
+          "options": ["option.blend_over", "option.blend_under", "option.blend_overwrite", "option.blend_multiply", "option.blend_screen", "option.blend_darken", "option.blend_lighten", "option.blend_dissolve", "option.blend_color_burn", "option.blend_linear_burn", "option.blend_darker_color", "option.blend_lighter_color", "option.blend_color_dodge", "option.blend_linear_dodge", "option.blend_overlay", "option.blend_soft_light", "option.blend_hard_light", "option.blend_vivid_light", "option.blend_linear_light", "option.blend_pin_light", "option.blend_hard_mix", "option.blend_difference", "option.blend_exclusion", "option.blend_hue", "option.blend_saturation", "option.blend_color", "option.blend_luminosity", "option.blend_subtract", "option.blend_division", "option.blend_additive", "option.blend_reflect", "option.blend_glow", "option.blend_negation", "option.blend_min", "option.blend_max", "option.blend_in", "option.blend_destination_in", "option.blend_out", "option.blend_destination_out", "option.blend_atop", "option.blend_destination_atop", "option.blend_plus", "option.blend_mask_invert", "option.blend_xor_8", "option.blend_xor_16", "option.blend_xor_composite"]
+        }
+      ]
+    }
+  ]
+}

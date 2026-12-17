@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "dents",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "scale",
+          "label": "param.scale",
+          "control": "float",
+          "min": 0,
+          "max": 200,
+          "default": 25
+        },
+        {
+          "key": "refraction",
+          "label": "param.refraction",
+          "control": "float",
+          "min": 0,
+          "max": 200,
+          "default": 50
+        },
+        {
+          "key": "detail",
+          "label": "param.detail",
+          "control": "float",
+          "min": 0,
+          "max": 100,
+          "default": 10
+        },
+        {
+          "key": "turbulence",
+          "label": "param.turbulence",
+          "control": "float",
+          "min": 0,
+          "max": 100,
+          "default": 10
+        },
+        {
+          "key": "angle",
+          "label": "param.angle",
+          "control": "angle",
+          "default": 0
+        },
+        {
+          "key": "quality",
+          "label": "param.quality",
+          "control": "int",
+          "min": 1,
+          "max": 8,
+          "default": 1
+        },
+        {
+          "key": "seed",
+          "label": "param.randomize",
+          "control": "seed",
+          "default": 0
+        }
+      ]
+    }
+  ]
+}

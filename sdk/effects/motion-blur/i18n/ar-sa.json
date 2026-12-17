@@ -1,0 +1,11 @@
+{
+  "menu.motion_blur": "تمويه الحركة",
+  "param.angle": "الزاوية",
+  "param.distance": "المسافة",
+  "param.centered": "في المنتصف",
+  "param.edge_behavior": "سلوك الحواف",
+  "option.clamp": "تمديد",
+  "option.wrap": "التفاف",
+  "option.mirror": "عكس",
+  "option.transparent": "شفاف"
+}

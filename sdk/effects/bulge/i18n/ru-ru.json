@@ -1,0 +1,11 @@
+{
+  "menu.bulge": "Выпуклость",
+  "param.bulge": "Выпуклость",
+  "param.center": "Центр",
+  "param.edge_behavior": "Поведение краёв",
+  "option.clamp": "Растянуть",
+  "option.wrap": "Повторить",
+  "option.reflect": "Отразить",
+  "option.transparent": "Прозрачный",
+  "param.quality": "Качество"
+}

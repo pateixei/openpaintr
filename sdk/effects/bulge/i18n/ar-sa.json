@@ -1,0 +1,11 @@
+{
+  "menu.bulge": "انتفاخ",
+  "param.bulge": "الانتفاخ",
+  "param.center": "المركز",
+  "param.edge_behavior": "سلوك الحواف",
+  "option.clamp": "تمديد",
+  "option.wrap": "التفاف",
+  "option.reflect": "انعكاس",
+  "option.transparent": "شفاف",
+  "param.quality": "الجودة"
+}

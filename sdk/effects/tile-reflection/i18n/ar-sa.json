@@ -1,0 +1,13 @@
+{
+  "menu.tile_reflection": "انعكاس البلاطات",
+  "param.angle": "الزاوية",
+  "param.tile_size": "حجم البلاطة",
+  "param.curvature": "الانحناء",
+  "param.offset": "الإزاحة",
+  "param.edge_behavior": "سلوك الحواف",
+  "option.clamp": "تمديد",
+  "option.wrap": "التفاف",
+  "option.reflect": "انعكاس",
+  "option.transparent": "شفاف",
+  "param.quality": "الجودة"
+}

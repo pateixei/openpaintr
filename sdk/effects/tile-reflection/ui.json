@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "tile-reflection",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "angle",
+          "label": "param.angle",
+          "control": "angle",
+          "default": 30
+        },
+        {
+          "key": "tile_size",
+          "label": "param.tile_size",
+          "control": "float",
+          "min": 1,
+          "max": 1600,
+          "default": 40
+        },
+        {
+          "key": "curvature",
+          "label": "param.curvature",
+          "control": "float",
+          "min": -200,
+          "max": 200,
+          "default": 8
+        },
+        {
+          "key": "offset",
+          "label": "param.offset",
+          "control": "center_offset",
+          "default": [0, 0]
+        },
+        {
+          "key": "edge_behavior",
+          "label": "param.edge_behavior",
+          "control": "choice",
+          "default": 2,
+          "options": ["option.clamp", "option.wrap", "option.reflect", "option.transparent"]
+        },
+        {
+          "key": "quality",
+          "label": "param.quality",
+          "control": "int",
+          "min": 1,
+          "max": 8,
+          "default": 1
+        }
+      ]
+    }
+  ]
+}

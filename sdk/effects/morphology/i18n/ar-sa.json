@@ -1,0 +1,9 @@
+{
+  "menu.morphology": "التشكل",
+  "param.width": "العرض",
+  "param.height": "الارتفاع",
+  "param.linked": "مرتبطان",
+  "param.mode": "الوضع",
+  "option.erode": "تآكل",
+  "option.dilate": "تمدد"
+}

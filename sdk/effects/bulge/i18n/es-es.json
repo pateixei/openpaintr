@@ -1,0 +1,11 @@
+{
+  "menu.bulge": "Abultar",
+  "param.bulge": "Abultamiento",
+  "param.center": "Centro",
+  "param.edge_behavior": "Comportamiento de bordes",
+  "option.clamp": "Extender",
+  "option.wrap": "Repetir",
+  "option.reflect": "Reflejar",
+  "option.transparent": "Transparente",
+  "param.quality": "Calidad"
+}

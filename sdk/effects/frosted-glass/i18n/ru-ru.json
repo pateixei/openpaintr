@@ -1,0 +1,8 @@
+{
+  "menu.frosted_glass": "Матовое стекло",
+  "param.diffusion": "Диффузия",
+  "param.max_scatter_radius": "Максимальный радиус рассеивания",
+  "param.min_scatter_radius": "Минимальный радиус рассеивания",
+  "param.randomize": "Случайное значение",
+  "param.smoothness": "Сглаживание"
+}

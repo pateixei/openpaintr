@@ -1,0 +1,11 @@
+{
+  "menu.bulge": "Renflement",
+  "param.bulge": "Renflement",
+  "param.center": "Centre",
+  "param.edge_behavior": "Comportement des bords",
+  "option.clamp": "Étendre",
+  "option.wrap": "Répéter",
+  "option.reflect": "Refléter",
+  "option.transparent": "Transparent",
+  "param.quality": "Qualité"
+}

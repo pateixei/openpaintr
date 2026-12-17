@@ -1,0 +1,13 @@
+{
+  "menu.spherize": "Kugel",
+  "param.amount": "Stärke",
+  "param.radius": "Radius",
+  "param.center_x": "Mitte X",
+  "param.center_y": "Mitte Y",
+  "param.edge_behavior": "Randverhalten",
+  "option.clamp": "Fortsetzen",
+  "option.wrap": "Kacheln",
+  "option.reflect": "Spiegeln",
+  "option.transparent": "Transparent",
+  "param.quality": "Qualität"
+}

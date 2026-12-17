@@ -1,0 +1,8 @@
+{
+  "menu.oil_painting": "Масляная живопись",
+  "param.brush_size": "Размер кисти",
+  "param.granularity": "Зернистость",
+  "param.kernel_shape": "Форма ядра",
+  "option.circle": "Круг",
+  "option.square": "Прямоугольник"
+}

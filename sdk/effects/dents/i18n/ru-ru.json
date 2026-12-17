@@ -1,0 +1,10 @@
+{
+  "menu.dents": "Вмятины",
+  "param.angle": "Угол",
+  "param.detail": "Детализация",
+  "param.quality": "Качество",
+  "param.randomize": "Случайное значение",
+  "param.refraction": "Преломление",
+  "param.scale": "Масштаб",
+  "param.turbulence": "Турбулентность"
+}

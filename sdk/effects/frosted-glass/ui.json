@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "frosted-glass",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "max_radius",
+          "label": "param.max_scatter_radius",
+          "control": "float",
+          "min": 0,
+          "max": 500,
+          "default": 3
+        },
+        {
+          "key": "min_radius",
+          "label": "param.min_scatter_radius",
+          "control": "float",
+          "min": 0,
+          "max": 500,
+          "default": 0
+        },
+        {
+          "key": "diffusion",
+          "label": "param.diffusion",
+          "control": "float",
+          "min": 0.01,
+          "max": 3,
+          "default": 1
+        },
+        {
+          "key": "smoothness",
+          "label": "param.smoothness",
+          "control": "int",
+          "min": 1,
+          "max": 8,
+          "default": 2
+        },
+        {
+          "key": "seed",
+          "label": "param.randomize",
+          "control": "seed",
+          "default": 0
+        }
+      ]
+    }
+  ]
+}

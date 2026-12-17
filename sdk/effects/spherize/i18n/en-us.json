@@ -1,0 +1,13 @@
+{
+  "menu.spherize": "Spherize",
+  "param.amount": "Amount",
+  "param.radius": "Radius",
+  "param.center_x": "Center X",
+  "param.center_y": "Center Y",
+  "param.edge_behavior": "Edge behavior",
+  "option.clamp": "Clamp",
+  "option.wrap": "Wrap",
+  "option.reflect": "Reflect",
+  "option.transparent": "Transparent",
+  "param.quality": "Quality"
+}

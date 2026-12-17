@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "twist",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "amount",
+          "label": "param.amount_direction",
+          "control": "int",
+          "min": -200,
+          "max": 200,
+          "default": 30
+        },
+        {
+          "key": "size",
+          "label": "param.size",
+          "control": "float",
+          "min": 0.01,
+          "max": 2,
+          "default": 1
+        },
+        {
+          "key": "center_x",
+          "label": "param.center_x",
+          "control": "float",
+          "min": -2,
+          "max": 2,
+          "default": 0
+        },
+        {
+          "key": "center_y",
+          "label": "param.center_y",
+          "control": "float",
+          "min": -2,
+          "max": 2,
+          "default": 0
+        },
+        {
+          "key": "quality",
+          "label": "param.quality",
+          "control": "int",
+          "min": 1,
+          "max": 8,
+          "default": 1
+        }
+      ]
+    }
+  ]
+}

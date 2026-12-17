@@ -1,0 +1,11 @@
+{
+  "menu.motion_blur": "Bewegungsunschärfe",
+  "param.angle": "Winkel",
+  "param.distance": "Abstand",
+  "param.centered": "Zentriert",
+  "param.edge_behavior": "Randverhalten",
+  "option.clamp": "Fortsetzen",
+  "option.wrap": "Kacheln",
+  "option.mirror": "Spiegeln",
+  "option.transparent": "Transparent"
+}

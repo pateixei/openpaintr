@@ -1,0 +1,11 @@
+{
+  "menu.motion_blur": "Размытие в движении",
+  "param.angle": "Угол",
+  "param.distance": "Расстояние",
+  "param.centered": "По центру",
+  "param.edge_behavior": "Поведение краёв",
+  "option.clamp": "Растянуть",
+  "option.wrap": "Повторить",
+  "option.mirror": "Отразить",
+  "option.transparent": "Прозрачный"
+}

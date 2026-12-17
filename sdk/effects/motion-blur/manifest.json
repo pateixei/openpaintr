@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.motion-blur",
+  "name": "Motion Blur",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "motion-blur",
+      "kind": "effect",
+      "label": "menu.motion_blur",
+      "category": "blurs",
+      "order": 40,
+      "shortcut": {
+        "action": "plugin.motion_blur"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 501,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

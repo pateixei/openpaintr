@@ -1,0 +1,13 @@
+{
+  "menu.tile_reflection": "タイル反射",
+  "param.angle": "角度",
+  "param.tile_size": "タイルサイズ",
+  "param.curvature": "曲率",
+  "param.offset": "オフセット",
+  "param.edge_behavior": "端の処理",
+  "option.clamp": "クランプ",
+  "option.wrap": "ラップ",
+  "option.reflect": "反射",
+  "option.transparent": "透明",
+  "param.quality": "品質"
+}

@@ -1,7 +1,7 @@
 //! Vignette: radial darkening in linear light with a `cos(t^2 * pi/2)^4`
-//! falloff curve relative to `radius * min(width, height)` around
+//! falloff curve relative to `radius * max(width, height)` around
 //! `((1 + cx) * width / 2, (1 + cy) * height / 2)`, fitted to Paint.NET 5.2
-//! references (tests 301-311).
+//! references (tests 301-311; 1015 shows the longer side on a 200 × 160 image).
 
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, TileMut, TileView,
@@ -102,7 +102,7 @@ impl EffectPlugin for Vignette {
         let h = f64::from(ctx.doc_height);
         let center_x = (1.0 + cx) * w * 0.5;
         let center_y = (1.0 + cy) * h * 0.5;
-        let max_r = radius * w.min(h);
+        let max_r = radius * w.max(h);
         if max_r <= 0.0 {
             for y in 0..dst.height() {
                 for x in 0..dst.width() {

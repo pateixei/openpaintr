@@ -1,0 +1,13 @@
+{
+  "menu.tile_reflection": "平铺反射",
+  "param.angle": "角度",
+  "param.tile_size": "平铺大小",
+  "param.curvature": "曲率",
+  "param.offset": "偏移",
+  "param.edge_behavior": "边缘行为",
+  "option.clamp": "钳制",
+  "option.wrap": "环绕",
+  "option.reflect": "反射",
+  "option.transparent": "透明",
+  "param.quality": "质量"
+}

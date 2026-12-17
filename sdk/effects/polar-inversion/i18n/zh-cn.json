@@ -1,0 +1,12 @@
+{
+  "menu.polar_inversion": "极坐标反转",
+  "param.scale": "缩放",
+  "param.offset_x": "偏移 X",
+  "param.offset_y": "偏移 Y",
+  "param.edge_behavior": "边缘行为",
+  "option.clamp": "钳制",
+  "option.wrap": "环绕",
+  "option.reflect": "反射",
+  "option.transparent": "透明",
+  "param.quality": "质量"
+}

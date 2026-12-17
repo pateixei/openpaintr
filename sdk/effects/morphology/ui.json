@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "morphology",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "width",
+          "label": "param.width",
+          "control": "int",
+          "min": 1,
+          "max": 100,
+          "default": 5
+        },
+        {
+          "key": "height",
+          "label": "param.height",
+          "control": "int",
+          "min": 1,
+          "max": 100,
+          "default": 5
+        },
+        {
+          "key": "linked",
+          "label": "param.linked",
+          "control": "checkbox",
+          "default": true
+        },
+        {
+          "key": "mode",
+          "label": "param.mode",
+          "control": "choice",
+          "default": 1,
+          "options": ["option.erode", "option.dilate"]
+        }
+      ]
+    }
+  ]
+}

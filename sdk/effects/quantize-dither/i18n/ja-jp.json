@@ -1,0 +1,9 @@
+{
+  "menu.quantize_dither": "量子化 / ディザ",
+  "param.algorithm": "アルゴリズム",
+  "option.octree": "八分木",
+  "option.median_cut": "メディアンカット",
+  "param.colors": "色数",
+  "param.dithering_level": "ディザリングのレベル",
+  "param.transparency_threshold": "透明度のしきい値"
+}

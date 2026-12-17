@@ -1,0 +1,9 @@
+{
+  "menu.quantize_dither": "Quantizar / Pontilhar",
+  "param.algorithm": "Algoritmo",
+  "option.octree": "Octree",
+  "option.median_cut": "Corte mediano",
+  "param.colors": "Cores",
+  "param.dithering_level": "Nível de pontilhado",
+  "param.transparency_threshold": "Limite de transparência"
+}

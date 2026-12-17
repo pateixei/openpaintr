@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.tile-reflection",
+  "name": "Tile Reflection",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "tile-reflection",
+      "kind": "effect",
+      "label": "menu.tile_reflection",
+      "category": "distort",
+      "order": 80,
+      "shortcut": {
+        "action": "plugin.tile_reflection"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 0,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": true
+      }
+    }
+  ]
+}

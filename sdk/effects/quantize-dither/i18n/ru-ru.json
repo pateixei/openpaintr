@@ -1,0 +1,9 @@
+{
+  "menu.quantize_dither": "Квантование / Дизеринг",
+  "param.algorithm": "Алгоритм",
+  "option.octree": "Октодерево",
+  "option.median_cut": "Медианное сечение",
+  "param.colors": "Цвета",
+  "param.dithering_level": "Уровень дизеринга",
+  "param.transparency_threshold": "Порог прозрачности"
+}

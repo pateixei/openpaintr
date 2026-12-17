@@ -1,0 +1,6 @@
+{
+  "menu.bokeh_blur": "تمويه بوكيه",
+  "param.radius": "نصف القطر",
+  "param.gamma_boost": "تعزيز جاما",
+  "param.quality": "الجودة"
+}

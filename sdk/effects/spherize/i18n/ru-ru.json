@@ -1,0 +1,13 @@
+{
+  "menu.spherize": "Сферизация",
+  "param.amount": "Степень",
+  "param.radius": "Радиус",
+  "param.center_x": "Центр X",
+  "param.center_y": "Центр Y",
+  "param.edge_behavior": "Поведение краёв",
+  "option.clamp": "Растянуть",
+  "option.wrap": "Повторить",
+  "option.reflect": "Отразить",
+  "option.transparent": "Прозрачный",
+  "param.quality": "Качество"
+}

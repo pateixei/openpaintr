@@ -1,0 +1,6 @@
+{
+  "menu.bokeh_blur": "Bokeh-Weichzeichner",
+  "param.radius": "Radius",
+  "param.gamma_boost": "Gamma-Verstärkung",
+  "param.quality": "Qualität"
+}

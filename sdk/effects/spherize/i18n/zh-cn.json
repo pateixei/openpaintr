@@ -1,0 +1,13 @@
+{
+  "menu.spherize": "球面化",
+  "param.amount": "数量",
+  "param.radius": "半径",
+  "param.center_x": "中心 X",
+  "param.center_y": "中心 Y",
+  "param.edge_behavior": "边缘行为",
+  "option.clamp": "钳制",
+  "option.wrap": "环绕",
+  "option.reflect": "反射",
+  "option.transparent": "透明",
+  "param.quality": "质量"
+}

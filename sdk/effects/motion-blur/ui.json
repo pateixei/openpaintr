@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "motion-blur",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "angle",
+          "label": "param.angle",
+          "control": "angle",
+          "default": 25
+        },
+        {
+          "key": "distance",
+          "label": "param.distance",
+          "control": "float",
+          "min": 1,
+          "max": 500,
+          "default": 10
+        },
+        {
+          "key": "centered",
+          "label": "param.centered",
+          "control": "checkbox",
+          "default": true
+        },
+        {
+          "key": "edge_behavior",
+          "label": "param.edge_behavior",
+          "control": "choice",
+          "default": 0,
+          "options": ["option.clamp", "option.wrap", "option.mirror", "option.transparent"]
+        }
+      ]
+    }
+  ]
+}

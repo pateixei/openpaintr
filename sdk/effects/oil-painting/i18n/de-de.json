@@ -1,0 +1,8 @@
+{
+  "menu.oil_painting": "Ölgemälde",
+  "param.brush_size": "Pinselgröße",
+  "param.granularity": "Körnung",
+  "param.kernel_shape": "Kernform",
+  "option.circle": "Kreis",
+  "option.square": "Rechteck"
+}

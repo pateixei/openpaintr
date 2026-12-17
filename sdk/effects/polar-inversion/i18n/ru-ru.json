@@ -1,0 +1,12 @@
+{
+  "menu.polar_inversion": "Полярная инверсия",
+  "param.scale": "Масштаб",
+  "param.offset_x": "Смещение X",
+  "param.offset_y": "Смещение Y",
+  "param.edge_behavior": "Поведение краёв",
+  "option.clamp": "Растянуть",
+  "option.wrap": "Повторить",
+  "option.reflect": "Отразить",
+  "option.transparent": "Прозрачный",
+  "param.quality": "Качество"
+}

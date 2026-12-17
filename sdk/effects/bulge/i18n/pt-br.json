@@ -1,0 +1,11 @@
+{
+  "menu.bulge": "Protuberância",
+  "param.bulge": "Protuberância",
+  "param.center": "Centro",
+  "param.edge_behavior": "Comportamento das bordas",
+  "option.clamp": "Estender",
+  "option.wrap": "Repetir",
+  "option.reflect": "Refletir",
+  "option.transparent": "Transparente",
+  "param.quality": "Qualidade"
+}

@@ -1,0 +1,6 @@
+{
+  "menu.bokeh_blur": "Desfoque bokeh",
+  "param.radius": "Raio",
+  "param.gamma_boost": "Reforço de gama",
+  "param.quality": "Qualidade"
+}

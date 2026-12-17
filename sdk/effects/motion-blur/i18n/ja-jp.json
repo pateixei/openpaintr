@@ -1,0 +1,11 @@
+{
+  "menu.motion_blur": "モーションぼかし",
+  "param.angle": "角度",
+  "param.distance": "距離",
+  "param.centered": "中央揃え",
+  "param.edge_behavior": "端の処理",
+  "option.clamp": "クランプ",
+  "option.wrap": "ラップ",
+  "option.mirror": "ミラー",
+  "option.transparent": "透明"
+}

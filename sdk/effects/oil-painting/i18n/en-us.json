@@ -1,0 +1,8 @@
+{
+  "menu.oil_painting": "Oil Painting",
+  "param.brush_size": "Brush size",
+  "param.granularity": "Granularity",
+  "param.kernel_shape": "Kernel shape",
+  "option.circle": "Circle",
+  "option.square": "Square"
+}

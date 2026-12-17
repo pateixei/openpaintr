@@ -1,0 +1,13 @@
+{
+  "menu.tile_reflection": "Réflexion en mosaïque",
+  "param.angle": "Angle",
+  "param.tile_size": "Taille des carreaux",
+  "param.curvature": "Courbure",
+  "param.offset": "Décalage",
+  "param.edge_behavior": "Comportement des bords",
+  "option.clamp": "Étendre",
+  "option.wrap": "Répéter",
+  "option.reflect": "Refléter",
+  "option.transparent": "Transparent",
+  "param.quality": "Qualité"
+}

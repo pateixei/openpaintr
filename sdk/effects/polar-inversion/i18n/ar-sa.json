@@ -1,0 +1,12 @@
+{
+  "menu.polar_inversion": "انعكاس قطبي",
+  "param.scale": "المقياس",
+  "param.offset_x": "الإزاحة X",
+  "param.offset_y": "الإزاحة Y",
+  "param.edge_behavior": "سلوك الحواف",
+  "option.clamp": "تمديد",
+  "option.wrap": "التفاف",
+  "option.reflect": "انعكاس",
+  "option.transparent": "شفاف",
+  "param.quality": "الجودة"
+}

@@ -1,0 +1,13 @@
+{
+  "menu.tile_reflection": "Отражение плиток",
+  "param.angle": "Угол",
+  "param.tile_size": "Размер плитки",
+  "param.curvature": "Кривизна",
+  "param.offset": "Смещение",
+  "param.edge_behavior": "Поведение краёв",
+  "option.clamp": "Растянуть",
+  "option.wrap": "Повторить",
+  "option.reflect": "Отразить",
+  "option.transparent": "Прозрачный",
+  "param.quality": "Качество"
+}

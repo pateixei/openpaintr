@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "key": "polar-inversion",
+      "dialog": true,
+      "parameters": [
+        {
+          "key": "scale",
+          "label": "param.scale",
+          "control": "float",
+          "min": -8,
+          "max": 8,
+          "default": 1
+        },
+        {
+          "key": "offset_x",
+          "label": "param.offset_x",
+          "control": "float",
+          "min": -2,
+          "max": 2,
+          "default": 0
+        },
+        {
+          "key": "offset_y",
+          "label": "param.offset_y",
+          "control": "float",
+          "min": -2,
+          "max": 2,
+          "default": 0
+        },
+        {
+          "key": "edge_behavior",
+          "label": "param.edge_behavior",
+          "control": "choice",
+          "default": 2,
+          "options": ["option.clamp", "option.wrap", "option.reflect", "option.transparent"]
+        },
+        {
+          "key": "quality",
+          "label": "param.quality",
+          "control": "int",
+          "min": 1,
+          "max": 8,
+          "default": 1
+        }
+      ]
+    }
+  ]
+}

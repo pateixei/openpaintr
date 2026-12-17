@@ -296,10 +296,10 @@ test,input,effect,parameters,output
 413,source.png,Stylize > Outline,Quality=1,413-outline-source-qualityMIN.png
 414,source.png,Stylize > Outline,Quality=9,414-outline-source-qualityMAX.png
 415,edge-alpha.png,Stylize > Outline,Quality=8,415-outline-edge-alpha-quality-third.png
-416,source.png,Blurs > Motion Blur,Angle=25.00; Distance=10.00; Centered=unchecked; Edge Behavior=Clamp,416-motion-blur-source-default.png
-417,impulse-alpha.png,Blurs > Motion Blur,Angle=25.00; Distance=10.00; Centered=unchecked; Edge Behavior=Clamp,417-motion-blur-impulse-alpha-default.png
-418,edge-alpha.png,Blurs > Motion Blur,Angle=25.00; Distance=10.00; Centered=unchecked; Edge Behavior=Clamp,418-motion-blur-edge-alpha-default.png
-419,cube.png,Blurs > Motion Blur,Angle=25.00; Distance=10.00; Centered=unchecked; Edge Behavior=Clamp,419-motion-blur-cube-default.png
+416,source.png,Blurs > Motion Blur,Angle=25.00; Distance=10.00; Centered=checked; Edge Behavior=Clamp,416-motion-blur-source-default.png
+417,impulse-alpha.png,Blurs > Motion Blur,Angle=25.00; Distance=10.00; Centered=checked; Edge Behavior=Clamp,417-motion-blur-impulse-alpha-default.png
+418,edge-alpha.png,Blurs > Motion Blur,Angle=25.00; Distance=10.00; Centered=checked; Edge Behavior=Clamp,418-motion-blur-edge-alpha-default.png
+419,cube.png,Blurs > Motion Blur,Angle=25.00; Distance=10.00; Centered=checked; Edge Behavior=Clamp,419-motion-blur-cube-default.png
 420,source.png,Blurs > Motion Blur,Angle=-180.00,420-motion-blur-source-angleMIN.png
 421,source.png,Blurs > Motion Blur,Angle=180.00,421-motion-blur-source-angleMAX.png
 422,edge-alpha.png,Blurs > Motion Blur,Angle=76.67,422-motion-blur-edge-alpha-angle-third.png
@@ -371,10 +371,10 @@ test,input,effect,parameters,output
 488,source.png,Blurs > Bokeh Blur,Quality=1,488-bokeh-blur-source-qualityMIN.png
 489,source.png,Blurs > Bokeh Blur,Quality=10,489-bokeh-blur-source-qualityMAX.png
 490,edge-alpha.png,Blurs > Bokeh Blur,Quality=5,490-bokeh-blur-edge-alpha-quality-third.png
-491,source.png,Distort > Morphology,Width=5; Height=5; Linked=unchecked; Mode=Dilate,491-morphology-source-default.png
-492,impulse-alpha.png,Distort > Morphology,Width=5; Height=5; Linked=unchecked; Mode=Dilate,492-morphology-impulse-alpha-default.png
-493,edge-alpha.png,Distort > Morphology,Width=5; Height=5; Linked=unchecked; Mode=Dilate,493-morphology-edge-alpha-default.png
-494,cube.png,Distort > Morphology,Width=5; Height=5; Linked=unchecked; Mode=Dilate,494-morphology-cube-default.png
+491,source.png,Distort > Morphology,Width=5; Height=5; Linked=checked; Mode=Dilate,491-morphology-source-default.png
+492,impulse-alpha.png,Distort > Morphology,Width=5; Height=5; Linked=checked; Mode=Dilate,492-morphology-impulse-alpha-default.png
+493,edge-alpha.png,Distort > Morphology,Width=5; Height=5; Linked=checked; Mode=Dilate,493-morphology-edge-alpha-default.png
+494,cube.png,Distort > Morphology,Width=5; Height=5; Linked=checked; Mode=Dilate,494-morphology-cube-default.png
 495,source.png,Distort > Morphology,Width=1,495-morphology-source-widthMIN.png
 496,source.png,Distort > Morphology,Width=100,496-morphology-source-widthMAX.png
 497,edge-alpha.png,Distort > Morphology,Width=37,497-morphology-edge-alpha-width-third.png
@@ -685,3 +685,112 @@ test,input,effect,parameters,output
 803,edge-alpha.png,Photo > Straighten,Angle=20.00,803-straighten-edge-alpha-edge-alpha.png
 804,object.png,Photo > Straighten,Angle=-33.30,804-straighten-object-object.png
 805,cube.png,Photo > Straighten,Angle=7.25,805-straighten-cube-cube.png
+901,source.png,Blurs > Median Blur,Radius=10; Percentile=50; Quality=1,901-median-blur-source-q1.png
+902,source.png,Blurs > Median Blur,Radius=10; Percentile=50; Quality=2,902-median-blur-source-q2.png
+903,source.png,Blurs > Median Blur,Radius=10; Percentile=50; Quality=3,903-median-blur-source-q3.png
+904,source.png,Blurs > Median Blur,Radius=10; Percentile=50; Quality=4,904-median-blur-source-q4.png
+905,source.png,Blurs > Median Blur,Radius=10; Percentile=50; Quality=5,905-median-blur-source-q5.png
+906,source.png,Blurs > Median Blur,Radius=10; Percentile=50; Quality=6,906-median-blur-source-q6.png
+907,source.png,Blurs > Median Blur,Radius=10; Percentile=50; Quality=7,907-median-blur-source-q7.png
+908,edge-alpha.png,Blurs > Median Blur,Radius=10; Percentile=50; Quality=2,908-median-blur-edge-alpha-q2.png
+909,edge-alpha.png,Blurs > Median Blur,Radius=10; Percentile=50; Quality=4,909-median-blur-edge-alpha-q4.png
+910,impulse-alpha.png,Blurs > Median Blur,Radius=10; Percentile=50; Quality=2,910-median-blur-impulse-alpha-q2.png
+911,impulse-alpha.png,Blurs > Median Blur,Radius=10; Percentile=50; Quality=4,911-median-blur-impulse-alpha-q4.png
+912,source.png,Blurs > Median Blur,Radius=3; Percentile=50; Quality=1,912-median-blur-source-r3-q1.png
+913,source.png,Blurs > Median Blur,Radius=3; Percentile=50; Quality=4,913-median-blur-source-r3-q4.png
+914,source.png,Blurs > Median Blur,Radius=30; Percentile=50; Quality=1,914-median-blur-source-r30-q1.png
+915,source.png,Blurs > Median Blur,Radius=30; Percentile=50; Quality=4,915-median-blur-source-r30-q4.png
+916,source.png,Stylize > Outline,Thickness=3; Intensity=50; Quality=1,916-outline-source-q1.png
+917,source.png,Stylize > Outline,Thickness=3; Intensity=50; Quality=2,917-outline-source-q2.png
+918,source.png,Stylize > Outline,Thickness=3; Intensity=50; Quality=3,918-outline-source-q3.png
+919,source.png,Stylize > Outline,Thickness=3; Intensity=50; Quality=4,919-outline-source-q4.png
+920,source.png,Stylize > Outline,Thickness=3; Intensity=50; Quality=5,920-outline-source-q5.png
+921,source.png,Stylize > Outline,Thickness=3; Intensity=50; Quality=6,921-outline-source-q6.png
+922,source.png,Stylize > Outline,Thickness=3; Intensity=50; Quality=7,922-outline-source-q7.png
+923,edge-alpha.png,Stylize > Outline,Thickness=3; Intensity=50; Quality=2,923-outline-edge-alpha-q2.png
+924,edge-alpha.png,Stylize > Outline,Thickness=3; Intensity=50; Quality=4,924-outline-edge-alpha-q4.png
+925,source.png,Stylize > Outline,Thickness=10; Intensity=50; Quality=1,925-outline-source-t10-q1.png
+926,source.png,Stylize > Outline,Thickness=10; Intensity=50; Quality=4,926-outline-source-t10-q4.png
+927,source.png,Stylize > Outline,Thickness=10; Intensity=50; Quality=8,927-outline-source-t10-q8.png
+928,source.png,Blurs > Motion Blur,Angle=0.00; Distance=10.00; Centered=unchecked; Edge Behavior=Clamp,928-motion-blur-source-a0.png
+929,source.png,Blurs > Motion Blur,Angle=90.00; Distance=10.00; Centered=unchecked; Edge Behavior=Clamp,929-motion-blur-source-a90.png
+930,source.png,Blurs > Motion Blur,Angle=-90.00; Distance=10.00; Centered=unchecked; Edge Behavior=Clamp,930-motion-blur-source-am90.png
+931,source.png,Blurs > Motion Blur,Angle=45.00; Distance=10.00; Centered=unchecked; Edge Behavior=Clamp,931-motion-blur-source-a45.png
+932,source.png,Blurs > Motion Blur,Angle=179.00; Distance=10.00; Centered=unchecked; Edge Behavior=Clamp,932-motion-blur-source-a179.png
+933,source.png,Blurs > Motion Blur,Angle=135.00; Distance=10.00; Centered=unchecked; Edge Behavior=Clamp,933-motion-blur-source-a135.png
+934,source.png,Blurs > Motion Blur,Angle=180.00; Distance=10.00; Centered=unchecked; Edge Behavior=Clamp,934-motion-blur-source-a180.png
+935,impulse-alpha.png,Blurs > Motion Blur,Angle=0.00; Distance=10.00; Centered=unchecked; Edge Behavior=Clamp,935-motion-blur-impulse-alpha-a0.png
+936,impulse-alpha.png,Blurs > Motion Blur,Angle=90.00; Distance=10.00; Centered=unchecked; Edge Behavior=Clamp,936-motion-blur-impulse-alpha-a90.png
+937,source.png,Blurs > Motion Blur,Angle=25.00; Distance=10.00; Centered=checked; Edge Behavior=Transparent,937-motion-blur-source-centered-transparent.png
+1001,source.png,Distort > Waves,Pattern=Angular,1001-waves-source-angular.png
+1002,object.png,Distort > Waves,Pattern=Angular,1002-waves-object-angular.png
+1004,source.png,Distort > Waves,Pattern=From Edges,1004-waves-source-fromedges.png
+1005,object.png,Distort > Waves,Pattern=From Edges,1005-waves-object-fromedges.png
+1006,source.png,Distort > Waves,Pattern=From Edges; Waveform=Triangle,1006-waves-source-fromedges-triangle.png
+1007,object.png,Distort > Waves,Pattern=Linear,1007-waves-object-default.png
+1008,ramp.png,Distort > Waves,Pattern=Radial,1008-waves-ramp-radial.png
+1009,object.png,Distort > Waves,Pattern=Spiral; Lobes=3; Damping=20.00,1009-waves-object-spiral.png
+1010,object.png,Distort > Bulge,Bulge=0.45,1010-bulge-object.png
+1011,object.png,Distort > Twist,Amount / Direction=30,1011-twist-object.png
+1012,object.png,Distort > Polar Inversion,Scale=1.00,1012-polar-inversion-object.png
+1013,object.png,Distort > Spherize,Amount=50.00,1013-spherize-object.png
+1014,object.png,Distort > Tile Reflection,Angle=30.00,1014-tile-reflection-object.png
+1015,object.png,Photo > Vignette,Radius=0.50,1015-vignette-object.png
+1016,ramp.png,Distort > Bulge,Bulge=1.00,1016-bulge-ramp.png
+1017,source.png,Distort > Dents,Scale=25.00; Refraction=50.00; Detail=10.00; Turbulence=10.00; Angle=0.00; Quality=1,1017-dents-source-default.png
+1019,edge-alpha.png,Distort > Dents,Scale=25.00; Refraction=50.00; Detail=10.00; Turbulence=10.00; Angle=0.00; Quality=1,1019-dents-edge-alpha-default.png
+1020,source.png,Distort > Dents,Scale=100.00; Refraction=50.00; Detail=10.00; Turbulence=10.00; Angle=0.00; Quality=1,1020-dents-source-scale100.png
+1021,source.png,Distort > Dents,Scale=25.00; Refraction=150.00; Detail=10.00; Turbulence=10.00; Angle=0.00; Quality=1,1021-dents-source-refraction150.png
+1022,source.png,Distort > Dents,Scale=25.00; Refraction=50.00; Detail=50.00; Turbulence=10.00; Angle=0.00; Quality=1,1022-dents-source-detail50.png
+1023,source.png,Distort > Dents,Scale=25.00; Refraction=50.00; Detail=10.00; Turbulence=50.00; Angle=0.00; Quality=1,1023-dents-source-turbulence50.png
+1024,source.png,Distort > Dents,Scale=25.00; Refraction=50.00; Detail=10.00; Turbulence=10.00; Angle=60.00; Quality=1,1024-dents-source-angle60.png
+1025,source.png,Distort > Dents,Scale=25.00; Refraction=50.00; Detail=10.00; Turbulence=10.00; Angle=0.00; Quality=3,1025-dents-source-quality3.png
+1026,object.png,Distort > Dents,Scale=25.00; Refraction=50.00; Detail=10.00; Turbulence=10.00; Angle=0.00; Quality=1,1026-dents-object-default.png
+1027,source.png,Distort > Frosted Glass,Maximum Scatter Radius=3.00; Minimum Scatter Radius=0.00; Diffusion=1.00; Smoothness=2,1027-frosted-source-default.png
+1029,edge-alpha.png,Distort > Frosted Glass,Maximum Scatter Radius=3.00; Minimum Scatter Radius=0.00; Diffusion=1.00; Smoothness=2,1029-frosted-edge-alpha-default.png
+1030,source.png,Distort > Frosted Glass,Maximum Scatter Radius=20.00; Minimum Scatter Radius=0.00; Diffusion=1.00; Smoothness=2,1030-frosted-source-max20.png
+1031,source.png,Distort > Frosted Glass,Maximum Scatter Radius=20.00; Minimum Scatter Radius=10.00; Diffusion=1.00; Smoothness=2,1031-frosted-source-min10.png
+1032,source.png,Distort > Frosted Glass,Maximum Scatter Radius=3.00; Minimum Scatter Radius=0.00; Diffusion=3.00; Smoothness=2,1032-frosted-source-diffusion3.png
+1033,source.png,Distort > Frosted Glass,Maximum Scatter Radius=3.00; Minimum Scatter Radius=0.00; Diffusion=1.00; Smoothness=8,1033-frosted-source-smooth8.png
+1034,source.png,Distort > Frosted Glass,Maximum Scatter Radius=3.00; Minimum Scatter Radius=0.00; Diffusion=1.00; Smoothness=1,1034-frosted-source-smooth1.png
+1035,source.png,Distort > Morphology,Width=20; Height=20; Linked=checked,1035-morphology-source-w20-default-linked.png
+1036,source.png,Distort > Morphology,Width=20; Height=5; Linked=unchecked,1036-morphology-source-w20-h5-unlinked.png
+1037,source.png,Distort > Morphology,Width=5; Height=20; Linked=unchecked; Mode=Erode,1037-morphology-source-w5-h20-erode.png
+1038,edge-alpha.png,Distort > Morphology,Width=12; Height=12; Linked=checked,1038-morphology-edge-alpha-w12.png
+1039,object.png,Distort > Morphology,Width=5; Height=5; Linked=checked; Mode=Dilate,1039-morphology-object-default.png
+1040,impulse-alpha.png,Distort > Morphology,Width=5; Height=5; Linked=checked; Mode=Dilate,1040-morphology-impulse-alpha-default.png
+1075,point.png,Blurs > Bokeh Blur,Radius=25.0,1075-bokeh-point-default.png
+1076,point.png,Blurs > Bokeh Blur,Radius=10.0,1076-bokeh-point-r10.png
+1077,point.png,Blurs > Bokeh Blur,Quality=1,1077-bokeh-point-q1.png
+1078,point.png,Blurs > Bokeh Blur,Quality=10,1078-bokeh-point-q10.png
+1079,point.png,Blurs > Bokeh Blur,Gamma Boost=2.00,1079-bokeh-point-gb2.png
+1080,step.png,Blurs > Bokeh Blur,Radius=25.0,1080-bokeh-step-default.png
+1081,step.png,Blurs > Bokeh Blur,Gamma Boost=-0.99,1081-bokeh-step-gbm099.png
+1082,gray-ramp.png,Blurs > Bokeh Blur,Gamma Boost=1.00,1082-bokeh-ramp-gb1.png
+1083,gray-ramp.png,Artistic > Oil Painting,Brush size=10,1083-oil-ramp-default.png
+1084,gray-ramp.png,Artistic > Oil Painting,Granularity=0.05,1084-oil-ramp-g005.png
+1085,noise.png,Artistic > Oil Painting,Brush size=10,1085-oil-noise-default.png
+1086,noise.png,Artistic > Oil Painting,Brush size=3,1086-oil-noise-b3.png
+1087,square.png,Artistic > Oil Painting,Brush size=5,1087-oil-square-b5.png
+1088,point.png,Blurs > Zoom Blur,Distance=0.25,1088-zoom-point-d025.png
+1089,point.png,Blurs > Zoom Blur,Distance=4.00,1089-zoom-point-d4.png
+1090,square.png,Blurs > Zoom Blur,Distance=0.50,1090-zoom-square-d05.png
+1091,square.png,Blurs > Zoom Blur,Distance=3.00; Focus=1.00,1091-zoom-square-d3-f1.png
+1110,gray-ramp.png,Photo > Soften Portrait,Softness=5.0; Lighting=0; Warmth=10,1110-soften-ramp-default.png
+1111,square.png,Photo > Soften Portrait,Softness=5.0; Lighting=0; Warmth=10,1111-soften-square-default.png
+1112,square.png,Photo > Soften Portrait,Softness=0.0; Lighting=20; Warmth=0,1112-soften-square-light20.png
+1113,point.png,Render > Mandelbrot Fractal,Factor=1.00; Zoom=10.00; Angle=0.00; Quality=1; Invert Colors=unchecked; Blend Mode=Overwrite,1113-mandelbrot-point-default.png
+1114,gray-ramp.png,Render > Mandelbrot Fractal,Factor=1.00; Zoom=10.00; Angle=0.00; Quality=1; Invert Colors=unchecked; Blend Mode=Overwrite,1114-mandelbrot-ramp-default.png
+1115,point.png,Render > Mandelbrot Fractal,Factor=1.00; Zoom=0.00; Angle=0.00; Quality=1; Invert Colors=unchecked; Blend Mode=Overwrite,1115-mandelbrot-point-z0.png
+1116,point.png,Render > Mandelbrot Fractal,Factor=1.00; Zoom=1.00; Angle=0.00; Quality=1; Invert Colors=unchecked; Blend Mode=Overwrite,1116-mandelbrot-point-z1.png
+1117,point.png,Render > Mandelbrot Fractal,Factor=1.00; Zoom=10.00; Angle=90.00; Quality=1; Invert Colors=unchecked; Blend Mode=Overwrite,1117-mandelbrot-point-a90.png
+1118,point.png,Render > Julia Fractal,Factor=4.00; Zoom=1.00; Angle=0.00; Quality=1; Blend Mode=Overwrite,1118-julia-point-default.png
+1119,gray-ramp.png,Render > Julia Fractal,Factor=4.00; Zoom=1.00; Angle=0.00; Quality=1; Blend Mode=Overwrite,1119-julia-ramp-default.png
+1120,point.png,Render > Julia Fractal,Factor=4.00; Zoom=0.10; Angle=0.00; Quality=1; Blend Mode=Overwrite,1120-julia-point-z01.png
+1121,point.png,Render > Julia Fractal,Factor=4.00; Zoom=1.00; Angle=90.00; Quality=1; Blend Mode=Overwrite,1121-julia-point-a90.png
+1122,gray-ramp.png,Stylize > Halftone,Pattern=Dots; Monochrome=unchecked; Cell size=8.00; Angle=0.00; Black generation=75; Softness=0; Quality=2,1122-halftone-ramp-default.png
+1123,gray-ramp.png,Stylize > Halftone,Monochrome=checked,1123-halftone-ramp-mono.png
+1124,square.png,Stylize > Halftone,Cell size=16.00; Angle=45.00,1124-halftone-square-c16-a45.png
+1128,gray-ramp.png,Color > Quantize / Dither,Colors=4; Dithering level=0,1128-quantize-ramp-c4-d0.png
+1129,gray-ramp.png,Color > Quantize / Dither,Colors=4,1129-quantize-ramp-c4.png
+1130,square.png,Color > Quantize / Dither,Algorithm=Median Cut; Colors=8,1130-quantize-square-mc8.png

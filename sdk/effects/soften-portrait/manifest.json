@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.soften-portrait",
+  "name": "Soften Portrait",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "soften-portrait",
+      "kind": "effect",
+      "label": "menu.soften_portrait",
+      "category": "photo",
+      "order": 35,
+      "shortcut": {
+        "action": "plugin.soften_portrait"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 42,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

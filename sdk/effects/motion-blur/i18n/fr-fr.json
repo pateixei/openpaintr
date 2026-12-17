@@ -1,0 +1,11 @@
+{
+  "menu.motion_blur": "Flou de mouvement",
+  "param.angle": "Angle",
+  "param.distance": "Distance",
+  "param.centered": "Centré",
+  "param.edge_behavior": "Comportement des bords",
+  "option.clamp": "Étendre",
+  "option.wrap": "Répéter",
+  "option.mirror": "Miroir",
+  "option.transparent": "Transparent"
+}

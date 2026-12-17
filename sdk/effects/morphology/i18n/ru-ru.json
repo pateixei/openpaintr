@@ -1,0 +1,9 @@
+{
+  "menu.morphology": "Морфология",
+  "param.width": "Ширина",
+  "param.height": "Высота",
+  "param.linked": "Связаны",
+  "param.mode": "Режим",
+  "option.erode": "Эрозия",
+  "option.dilate": "Расширение"
+}

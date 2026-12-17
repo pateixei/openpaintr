@@ -1,0 +1,13 @@
+{
+  "menu.tile_reflection": "Riflesso a tessere",
+  "param.angle": "Angolo",
+  "param.tile_size": "Dimensione tessere",
+  "param.curvature": "Curvatura",
+  "param.offset": "Spostamento",
+  "param.edge_behavior": "Comportamento dei bordi",
+  "option.clamp": "Estendi",
+  "option.wrap": "Ripeti",
+  "option.reflect": "Rifletti",
+  "option.transparent": "Trasparente",
+  "param.quality": "Qualità"
+}

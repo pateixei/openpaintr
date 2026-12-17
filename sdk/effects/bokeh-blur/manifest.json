@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.bokeh-blur",
+  "name": "Bokeh Blur",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "bokeh-blur",
+      "kind": "effect",
+      "label": "menu.bokeh_blur",
+      "category": "blurs",
+      "order": 5,
+      "shortcut": {
+        "action": "plugin.bokeh_blur"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 300,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

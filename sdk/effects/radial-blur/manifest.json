@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.radial-blur",
+  "name": "Radial Blur",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "radial-blur",
+      "kind": "effect",
+      "label": "menu.radial_blur",
+      "category": "blurs",
+      "order": 50,
+      "shortcut": {
+        "action": "plugin.radial_blur"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 0,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "menu.morphology": "Morphology",
+  "param.width": "Width",
+  "param.height": "Height",
+  "param.linked": "Linked",
+  "param.mode": "Mode",
+  "option.erode": "Erode",
+  "option.dilate": "Dilate"
+}

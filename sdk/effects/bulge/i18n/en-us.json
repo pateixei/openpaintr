@@ -1,0 +1,11 @@
+{
+  "menu.bulge": "Bulge",
+  "param.bulge": "Bulge",
+  "param.center": "Center",
+  "param.edge_behavior": "Edge behavior",
+  "option.clamp": "Clamp",
+  "option.wrap": "Wrap",
+  "option.reflect": "Reflect",
+  "option.transparent": "Transparent",
+  "param.quality": "Quality"
+}

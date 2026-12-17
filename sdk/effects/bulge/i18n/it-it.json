@@ -1,0 +1,11 @@
+{
+  "menu.bulge": "Rigonfiamento",
+  "param.bulge": "Rigonfiamento",
+  "param.center": "Centro",
+  "param.edge_behavior": "Comportamento dei bordi",
+  "option.clamp": "Estendi",
+  "option.wrap": "Ripeti",
+  "option.reflect": "Rifletti",
+  "option.transparent": "Trasparente",
+  "param.quality": "Qualità"
+}

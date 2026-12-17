@@ -1,0 +1,9 @@
+{
+  "menu.quantize_dither": "Quantizza / Retinatura",
+  "param.algorithm": "Algoritmo",
+  "option.octree": "Octree",
+  "option.median_cut": "Taglio mediano",
+  "param.colors": "Colori",
+  "param.dithering_level": "Livello di retinatura",
+  "param.transparency_threshold": "Soglia di trasparenza"
+}

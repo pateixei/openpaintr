@@ -1,0 +1,11 @@
+{
+  "menu.bulge": "Wölben",
+  "param.bulge": "Wölbung",
+  "param.center": "Mitte",
+  "param.edge_behavior": "Randverhalten",
+  "option.clamp": "Fortsetzen",
+  "option.wrap": "Kacheln",
+  "option.reflect": "Spiegeln",
+  "option.transparent": "Transparent",
+  "param.quality": "Qualität"
+}

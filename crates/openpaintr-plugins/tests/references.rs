@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 use openpaintr_core::Pixel;
 
 #[test]
-fn index_has_686_cases_and_covers_expected_effects() {
+fn index_has_795_cases_and_covers_expected_effects() {
     let cases = reference::cases();
-    assert_eq!(cases.len(), 686);
+    assert_eq!(cases.len(), 795);
 
     let covered: BTreeSet<&str> = cases
         .iter()
@@ -23,10 +23,12 @@ fn index_has_686_cases_and_covers_expected_effects() {
         "Add Noise",
         "Bokeh Blur",
         "Bulge",
+        "Dents",
         "Drop Shadow",
         "Edge Detect",
         "Emboss",
         "Fragment Blur",
+        "Frosted Glass",
         "Gaussian Blur",
         "Glow",
         "Halftone",

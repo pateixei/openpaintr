@@ -1,0 +1,13 @@
+{
+  "menu.spherize": "تكوير",
+  "param.amount": "المقدار",
+  "param.radius": "نصف القطر",
+  "param.center_x": "المركز X",
+  "param.center_y": "المركز Y",
+  "param.edge_behavior": "سلوك الحواف",
+  "option.clamp": "تمديد",
+  "option.wrap": "التفاف",
+  "option.reflect": "انعكاس",
+  "option.transparent": "شفاف",
+  "param.quality": "الجودة"
+}

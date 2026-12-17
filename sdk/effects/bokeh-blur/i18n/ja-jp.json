@@ -1,0 +1,6 @@
+{
+  "menu.bokeh_blur": "ボケぼかし",
+  "param.radius": "半径",
+  "param.gamma_boost": "ガンマブースト",
+  "param.quality": "品質"
+}

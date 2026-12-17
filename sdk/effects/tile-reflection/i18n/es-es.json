@@ -1,0 +1,13 @@
+{
+  "menu.tile_reflection": "Reflejo en mosaico",
+  "param.angle": "Ángulo",
+  "param.tile_size": "Tamaño de mosaico",
+  "param.curvature": "Curvatura",
+  "param.offset": "Desplazamiento",
+  "param.edge_behavior": "Comportamiento de bordes",
+  "option.clamp": "Extender",
+  "option.wrap": "Repetir",
+  "option.reflect": "Reflejar",
+  "option.transparent": "Transparente",
+  "param.quality": "Calidad"
+}

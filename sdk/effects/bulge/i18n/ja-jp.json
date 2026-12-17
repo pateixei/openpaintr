@@ -1,0 +1,11 @@
+{
+  "menu.bulge": "膨張",
+  "param.bulge": "膨張",
+  "param.center": "中心",
+  "param.edge_behavior": "端の処理",
+  "option.clamp": "クランプ",
+  "option.wrap": "ラップ",
+  "option.reflect": "反射",
+  "option.transparent": "透明",
+  "param.quality": "品質"
+}

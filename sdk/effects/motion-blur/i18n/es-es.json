@@ -1,0 +1,11 @@
+{
+  "menu.motion_blur": "Desenfoque de movimiento",
+  "param.angle": "Ángulo",
+  "param.distance": "Distancia",
+  "param.centered": "Centrado",
+  "param.edge_behavior": "Comportamiento de bordes",
+  "option.clamp": "Extender",
+  "option.wrap": "Repetir",
+  "option.mirror": "Espejo",
+  "option.transparent": "Transparente"
+}

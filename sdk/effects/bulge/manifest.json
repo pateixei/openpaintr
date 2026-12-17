@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.bulge",
+  "name": "Bulge",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "bulge",
+      "kind": "effect",
+      "label": "menu.bulge",
+      "category": "distort",
+      "order": 10,
+      "shortcut": {
+        "action": "plugin.bulge"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 0,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "menu.frosted_glass": "Frosted Glass",
+  "param.diffusion": "Diffusion",
+  "param.max_scatter_radius": "Maximum scatter radius",
+  "param.min_scatter_radius": "Minimum scatter radius",
+  "param.randomize": "Randomize",
+  "param.smoothness": "Smoothness"
+}

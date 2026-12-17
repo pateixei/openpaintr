@@ -1,0 +1,11 @@
+{
+  "menu.motion_blur": "Sfocatura di movimento",
+  "param.angle": "Angolo",
+  "param.distance": "Distanza",
+  "param.centered": "Centrato",
+  "param.edge_behavior": "Comportamento dei bordi",
+  "option.clamp": "Estendi",
+  "option.wrap": "Ripeti",
+  "option.mirror": "Specchio",
+  "option.transparent": "Trasparente"
+}

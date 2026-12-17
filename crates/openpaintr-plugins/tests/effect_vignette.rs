@@ -78,7 +78,7 @@ struct CaseTolerance {
 // tolerances are the measured per-channel means rounded up to two decimal
 // places.
 //
-// Target: max <= 2 and mean <= 0.50 per channel. All 11 cases meet the target.
+// Target: max <= 2 and mean <= 0.50 per channel. All 12 cases meet the target.
 const TOLERANCES: &[CaseTolerance] = &[
     CaseTolerance {
         test: 301,
@@ -132,6 +132,11 @@ const TOLERANCES: &[CaseTolerance] = &[
     },
     CaseTolerance {
         test: 311,
+        max: [1, 1, 1, 0],
+        mean: [0.01, 0.01, 0.01, 0.00],
+    },
+    CaseTolerance {
+        test: 1015,
         max: [1, 1, 1, 0],
         mean: [0.01, 0.01, 0.01, 0.00],
     },
@@ -216,7 +221,7 @@ fn vignette_matches_paint_net_references() -> io::Result<()> {
     }
 
     assert_eq!(tested, TOLERANCES.len());
-    assert_eq!(tested, 11);
+    assert_eq!(tested, 12);
     Ok(())
 }
 

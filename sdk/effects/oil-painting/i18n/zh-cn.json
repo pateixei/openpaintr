@@ -1,0 +1,8 @@
+{
+  "menu.oil_painting": "油画",
+  "param.brush_size": "画笔大小",
+  "param.granularity": "粒度",
+  "param.kernel_shape": "内核形状",
+  "option.circle": "圆形",
+  "option.square": "方波"
+}

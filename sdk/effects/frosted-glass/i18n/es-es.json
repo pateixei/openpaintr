@@ -1,0 +1,8 @@
+{
+  "menu.frosted_glass": "Cristal esmerilado",
+  "param.diffusion": "Difusión",
+  "param.max_scatter_radius": "Radio de dispersión máximo",
+  "param.min_scatter_radius": "Radio de dispersión mínimo",
+  "param.randomize": "Aleatorizar",
+  "param.smoothness": "Suavizado"
+}

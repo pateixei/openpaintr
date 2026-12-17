@@ -1,0 +1,13 @@
+{
+  "menu.spherize": "Sferizza",
+  "param.amount": "Quantità",
+  "param.radius": "Raggio",
+  "param.center_x": "Centro X",
+  "param.center_y": "Centro Y",
+  "param.edge_behavior": "Comportamento dei bordi",
+  "option.clamp": "Estendi",
+  "option.wrap": "Ripeti",
+  "option.reflect": "Rifletti",
+  "option.transparent": "Trasparente",
+  "param.quality": "Qualità"
+}

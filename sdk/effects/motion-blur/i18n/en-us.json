@@ -1,0 +1,11 @@
+{
+  "menu.motion_blur": "Motion Blur",
+  "param.angle": "Angle",
+  "param.distance": "Distance",
+  "param.centered": "Centered",
+  "param.edge_behavior": "Edge behavior",
+  "option.clamp": "Clamp",
+  "option.wrap": "Wrap",
+  "option.mirror": "Mirror",
+  "option.transparent": "Transparent"
+}

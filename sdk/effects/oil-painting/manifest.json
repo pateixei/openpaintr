@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.oil-painting",
+  "name": "Oil Painting",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "oil-painting",
+      "kind": "effect",
+      "label": "menu.oil_painting",
+      "category": "artistic",
+      "order": 20,
+      "shortcut": {
+        "action": "plugin.oil_painting"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 50,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": false
+      }
+    }
+  ]
+}

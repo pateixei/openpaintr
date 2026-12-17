@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "id": "org.openpaintr.effects.waves",
+  "name": "Waves",
+  "version": "1.0.0",
+  "api_version": "1.0",
+  "author": "OpenPaintR Team",
+  "license": "MIT",
+  "wasm": "plugin.wasm",
+  "entries": [
+    {
+      "key": "waves",
+      "kind": "effect",
+      "label": "menu.waves",
+      "category": "distort",
+      "order": 100,
+      "shortcut": {
+        "action": "plugin.waves"
+      },
+      "capabilities": {
+        "needs_reduction": false,
+        "max_halo_px": 0,
+        "needs_seed": false,
+        "supports_repeat": true,
+        "gpu_wgsl": false,
+        "source_regions": true
+      }
+    }
+  ]
+}

@@ -160,11 +160,11 @@ fn cases_for(effect: &str) -> Vec<reference::Case> {
         .into_iter()
         .filter(|case| case.effect == effect)
         .collect();
-    let expected: Vec<u32> = (334..=359).collect();
+    let expected: Vec<u32> = (334..=359).chain(1122..=1124).collect();
     let ids: Vec<u32> = cases.iter().map(|case| case.test).collect();
     assert_eq!(
         ids, expected,
-        "{effect} should cover tests 334..=359 in file order"
+        "{effect} should cover tests 334..=359 and 1122..=1124 in file order"
     );
     cases
 }
@@ -363,7 +363,7 @@ fn halftone_descriptor_and_dialog_match_the_package() -> io::Result<()> {
 #[test]
 fn halftone_reference_cases_cover_the_dialog_parameters() {
     let cases = cases_for(EFFECT_MENU);
-    assert_eq!(cases.len(), 26, "tests 334..=359");
+    assert_eq!(cases.len(), 29, "tests 334..=359 and 1122..=1124");
 
     let mut keys: Vec<&str> = Vec::new();
     for case in &cases {
@@ -545,7 +545,7 @@ fn halftone_matches_paint_net_references() -> io::Result<()> {
     );
 
     assert_eq!(tested, TOLERANCES.len());
-    assert_eq!(tested, 26);
+    assert_eq!(tested, 29);
     Ok(())
 }
 
@@ -555,6 +555,7 @@ fn halftone_matches_paint_net_references() -> io::Result<()> {
 // channels; 24 of 26 cases stay well below mean 0.50 per channel (typically
 // 0.00-0.02), with binary halftone edge boundary flips responsible for isolated
 // single-pixel maxima (`338` Diamond mean <= 1.86; `348` Angle=-180 mean <= 1.71).
+// Cases 1122-1124 (a gray ramp and a square) were added on 2026-12-16.
 const TOLERANCES: &[CaseTolerance] = &[
     CaseTolerance {
         test: 334,
@@ -685,6 +686,21 @@ const TOLERANCES: &[CaseTolerance] = &[
         test: 359,
         max: [0, 7, 0, 0],
         mean: [0.00, 0.01, 0.00, 0.00],
+    },
+    CaseTolerance {
+        test: 1122,
+        max: [0, 0, 0, 0],
+        mean: [0.00, 0.00, 0.00, 0.00],
+    },
+    CaseTolerance {
+        test: 1123,
+        max: [0, 0, 0, 0],
+        mean: [0.00, 0.00, 0.00, 0.00],
+    },
+    CaseTolerance {
+        test: 1124,
+        max: [0, 0, 0, 0],
+        mean: [0.00, 0.00, 0.00, 0.00],
     },
 ];
 

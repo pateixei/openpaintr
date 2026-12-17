@@ -1,0 +1,11 @@
+{
+  "menu.motion_blur": "动感模糊",
+  "param.angle": "角度",
+  "param.distance": "距离",
+  "param.centered": "居中",
+  "param.edge_behavior": "边缘行为",
+  "option.clamp": "钳制",
+  "option.wrap": "环绕",
+  "option.mirror": "镜像",
+  "option.transparent": "透明"
+}

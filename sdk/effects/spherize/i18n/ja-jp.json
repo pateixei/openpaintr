@@ -1,0 +1,13 @@
+{
+  "menu.spherize": "球面化",
+  "param.amount": "量",
+  "param.radius": "半径",
+  "param.center_x": "中心 X",
+  "param.center_y": "中心 Y",
+  "param.edge_behavior": "端の処理",
+  "option.clamp": "クランプ",
+  "option.wrap": "ラップ",
+  "option.reflect": "反射",
+  "option.transparent": "透明",
+  "param.quality": "品質"
+}

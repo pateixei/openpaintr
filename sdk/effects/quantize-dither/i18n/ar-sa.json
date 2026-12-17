@@ -1,0 +1,9 @@
+{
+  "menu.quantize_dither": "تكميم / تنقيط",
+  "param.algorithm": "الخوارزمية",
+  "option.octree": "شجرة ثمانية",
+  "option.median_cut": "القطع الوسيط",
+  "param.colors": "الألوان",
+  "param.dithering_level": "مستوى التنقيط",
+  "param.transparency_threshold": "عتبة الشفافية"
+}
