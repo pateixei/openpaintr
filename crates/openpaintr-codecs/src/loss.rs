@@ -38,10 +38,13 @@ pub enum Loss {
     MergeMode,
     /// A save carries a hidden layer with part of a picture that was cut.
     CutEdge,
+    /// The colors are for a high dynamic range display and are shown without
+    /// tone mapping.
+    HdrNotToneMapped,
 }
 
 impl Loss {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::LayersMerged,
         Self::TransparencyRemoved,
         Self::TransparencyReduced,
@@ -61,6 +64,7 @@ impl Loss {
         Self::MakerNote,
         Self::MergeMode,
         Self::CutEdge,
+        Self::HdrNotToneMapped,
     ];
 
     /// Whether the loss takes nothing the document holds: a warning about what
@@ -123,6 +127,10 @@ impl Loss {
                 "Only the first full-size image of the texture was opened, without its mipmaps, other faces, or other array elements.",
             ),
             Self::Depth => ("loss.depth", "Colors were reduced to 8 bits per channel."),
+            Self::HdrNotToneMapped => (
+                "loss.hdr-not-tone-mapped",
+                "The file's colors are for a high dynamic range display and are shown without tone mapping, so they look dull.",
+            ),
         };
         Message { key, text }
     }

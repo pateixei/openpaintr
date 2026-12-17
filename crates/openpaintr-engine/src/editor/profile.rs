@@ -16,8 +16,8 @@ impl Editor {
     /// document has. Returns whether the document changed.
     pub fn assign_profile(&mut self, profile: &[u8]) -> io::Result<bool> {
         self.finish_stroke();
-        let before = self.document.metadata().color_profile.clone();
-        if before == profile {
+        let before = self.document.metadata().clone();
+        if before.color_profile == profile {
             return Ok(false);
         }
         self.document.assign_profile(profile)?;
@@ -26,7 +26,7 @@ impl Editor {
             ASSIGN_PROFILE_LABEL,
             Edit::Profile {
                 layers: Vec::new(),
-                profile: before,
+                metadata: Box::new(before),
             },
         );
         Ok(true)
@@ -41,8 +41,8 @@ impl Editor {
         black_point_compensation: bool,
     ) -> io::Result<bool> {
         self.finish_stroke();
-        let before = self.document.metadata().color_profile.clone();
-        if before == target {
+        let before = self.document.metadata().clone();
+        if before.color_profile == target {
             return Ok(false);
         }
         let layers: Vec<_> = (0..self.document.layer_count())
@@ -55,7 +55,7 @@ impl Editor {
             CONVERT_PROFILE_LABEL,
             Edit::Profile {
                 layers,
-                profile: before,
+                metadata: Box::new(before),
             },
         );
         Ok(true)
@@ -144,6 +144,93 @@ mod tests {
         assert!(editor.assign_profile(&[9; 400]).is_err());
         assert!(editor.undo.is_empty());
         assert_eq!(layers(&editor), original);
+        Ok(())
+    }
+
+    fn picture(profile: &[u8]) -> io::Result<Document> {
+        let mut document = Document::new(32, 32)?;
+        let pixels: Vec<Pixel> = (0..32 * 32_u32)
+            .map(|i| {
+                let [r, g, b, _] = (i + 5).wrapping_mul(2_654_435_761).to_le_bytes();
+                Pixel([40 + r / 2, 40 + g / 2, 40 + b / 2, 255])
+            })
+            .collect();
+        document.swap_layer_pixels(0, &mut pixels.into())?;
+        document.assign_profile(profile)?;
+        Ok(document)
+    }
+
+    #[test]
+    fn imported_layers_are_converted_to_the_document_profile() -> io::Result<()> {
+        let p3 = BuiltinProfile::DisplayP3.bytes();
+        // The same picture in sRGB is what the P3 one looks like in sRGB.
+        let mut expected = picture(p3)?;
+        expected.convert_profile(&[], true)?;
+
+        let mut editor = Editor::new(Document::new(32, 32)?);
+        let before = editor.document.layer_count();
+        assert!(editor.import_document_layers(picture(p3)?)?);
+        assert_eq!(editor.document.layer_count(), before + 1);
+        assert_eq!(
+            editor.document.layer_pixels(before),
+            expected.layer_pixels(0)
+        );
+        // The file's profile does not come with the layer.
+        assert!(editor.document.metadata().color_profile.is_empty());
+
+        // Into a P3 document the layer keeps its values.
+        let mut in_p3 = Editor::new(picture(p3)?);
+        assert!(!in_p3.import_document_layers(picture(p3)?)?);
+        assert_eq!(in_p3.document.layer_pixels(1), picture(p3)?.layer_pixels(0));
+        // Without a profile on either side nothing moves.
+        let mut plain = Editor::new(Document::new(32, 32)?);
+        assert!(!plain.import_document_layers(picture(&[])?)?);
+        assert_eq!(
+            plain.document.layer_pixels(1),
+            picture(&[])?.layer_pixels(0)
+        );
+        Ok(())
+    }
+
+    fn cicp_data(editor: &Editor) -> Vec<Vec<u8>> {
+        editor
+            .document
+            .metadata()
+            .blocks
+            .iter()
+            .map(|block| block.data.clone())
+            .collect()
+    }
+
+    #[test]
+    fn the_chunk_that_states_the_space_follows_the_profile_through_the_history() -> io::Result<()> {
+        use openpaintr_core::{Block, BlockFormat, BlockPlace, Metadata};
+
+        let mut document = Document::new(8, 8)?;
+        document.set_metadata(Metadata {
+            blocks: vec![Block {
+                format: BlockFormat::Png,
+                kind: u32::from_be_bytes(*b"cICP"),
+                place: BlockPlace::Before,
+                data: vec![1, 13, 0, 1],
+            }],
+            ..Metadata::default()
+        })?;
+        let mut editor = Editor::new(document);
+
+        assert!(editor.convert_profile(BuiltinProfile::DisplayP3.bytes(), true)?);
+        assert_eq!(cicp_data(&editor), [vec![12, 13, 0, 1]]);
+        assert!(editor.convert_profile(BuiltinProfile::AdobeRgb.bytes(), true)?);
+        assert!(cicp_data(&editor).is_empty());
+
+        // Each step undoes to what it was, chunk included.
+        assert!(editor.undo()?);
+        assert_eq!(cicp_data(&editor), [vec![12, 13, 0, 1]]);
+        assert!(editor.undo()?);
+        assert_eq!(cicp_data(&editor), [vec![1, 13, 0, 1]]);
+        assert!(editor.redo()?);
+        assert!(editor.redo()?);
+        assert!(cicp_data(&editor).is_empty());
         Ok(())
     }
 }

@@ -432,3 +432,74 @@ fn tiff_write_strips_dangling_subifds_from_foreign_exif() -> io::Result<()> {
     );
     Ok(())
 }
+
+/// A PNG that states its color space with a cICP chunk and holds no profile.
+fn cicp(name: &str) -> io::Result<Decoded> {
+    open("openpaintr.png", &format!("cicp-{name}.png"))
+}
+
+#[test]
+fn a_png_in_srgb_by_cicp_is_kept_as_it_is() -> io::Result<()> {
+    let opened = cicp("srgb")?;
+    assert_eq!(opened.losses, []);
+    // sRGB is what a document without a profile is.
+    assert!(opened.document.metadata().color_profile.is_empty());
+    let saved = write("openpaintr.png", &opened.document)?;
+    assert_eq!(count(&saved, b"cICP"), 1);
+    assert!(contains(&saved, b"cICP\x01\x0d\x00\x01"));
+    assert_eq!(count(&saved, b"iCCP"), 0);
+    Ok(())
+}
+
+#[test]
+fn a_png_in_display_p3_by_cicp_is_opened_with_that_profile() -> io::Result<()> {
+    let opened = cicp("p3")?;
+    assert_eq!(opened.losses, []);
+    let p3 = openpaintr_core::BuiltinProfile::DisplayP3.bytes();
+    assert_eq!(opened.document.metadata().color_profile, p3);
+    // It is saved with the profile and the chunk that states the same space.
+    let saved = write("openpaintr.png", &opened.document)?;
+    assert_eq!(count(&saved, b"iCCP"), 1);
+    assert!(contains(&saved, b"cICP\x0c\x0d\x00\x01"));
+    let again = read("openpaintr.png", &saved)?;
+    assert_eq!(again.losses, []);
+    assert_eq!(again.document.metadata().color_profile, p3);
+    Ok(())
+}
+
+#[test]
+fn a_png_for_high_dynamic_range_is_reported_and_keeps_its_chunk() -> io::Result<()> {
+    for (name, chunk) in [
+        ("pq", &b"cICP\x09\x10\x00\x01"[..]),
+        ("hlg", b"cICP\x09\x12\x00\x01"),
+    ] {
+        let opened = cicp(name)?;
+        assert_eq!(opened.losses, [Loss::HdrNotToneMapped], "{name}");
+        // Its colors are shown as they are, as sRGB, and written back.
+        assert!(opened.document.metadata().color_profile.is_empty());
+        let saved = write("openpaintr.png", &opened.document)?;
+        assert!(contains(&saved, chunk), "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_new_profile_keeps_the_cicp_chunk_true() -> io::Result<()> {
+    let adobe = openpaintr_core::BuiltinProfile::AdobeRgb.bytes();
+    let p3 = openpaintr_core::BuiltinProfile::DisplayP3.bytes();
+    // sRGB by chunk, assigned Display P3: the chunk now says Display P3.
+    let mut document = cicp("srgb")?.document;
+    document.assign_profile(p3)?;
+    let saved = write("openpaintr.png", &document)?;
+    assert!(contains(&saved, b"cICP\x0c\x0d\x00\x01"));
+    assert_eq!(count(&saved, b"cICP"), 1);
+    // A space with no code is said by the profile alone.
+    document.assign_profile(adobe)?;
+    let saved = write("openpaintr.png", &document)?;
+    assert_eq!(count(&saved, b"cICP"), 0);
+    assert_eq!(count(&saved, b"iCCP"), 1);
+    // Back to sRGB: the chunk of a document that held one does not return.
+    document.assign_profile(&[])?;
+    assert_eq!(count(&write("openpaintr.png", &document)?, b"cICP"), 0);
+    Ok(())
+}

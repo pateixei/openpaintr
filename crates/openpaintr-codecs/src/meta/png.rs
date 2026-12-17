@@ -156,7 +156,26 @@ pub(crate) fn read(bytes: &[u8], profile: &[u8], losses: &mut Vec<Loss>) -> Meta
     if left_out {
         losses.push(Loss::MetadataDiscarded);
     }
+    read_cicp(bytes, &mut metadata, losses);
     metadata
+}
+
+/// What a `cICP` chunk adds to what the file's profile says. Without a profile,
+/// a chunk of Display P3 gives the document that profile (sRGB is what it has
+/// without one), and a chunk of a high dynamic range is reported, as the colors
+/// are shown without tone mapping.
+fn read_cicp(bytes: &[u8], metadata: &mut Metadata, losses: &mut Vec<Loss>) {
+    let Some(chunk) = chunks(bytes).find(|chunk| &chunk.kind == b"cICP") else {
+        return;
+    };
+    let cicp = openpaintr_core::describe_cicp(chunk.data);
+    if cicp == openpaintr_core::Cicp::Hdr {
+        losses.push(Loss::HdrNotToneMapped);
+    } else if metadata.color_profile.is_empty()
+        && let Some(profile) = openpaintr_core::cicp_profile(cicp)
+    {
+        metadata.color_profile = profile.to_vec();
+    }
 }
 
 /// Whether the document holds data that followed the end of a PNG file.

@@ -791,5 +791,8 @@
   "color-profile-black-point": "黒点補正",
   "assign-color-profile": "カラープロファイルを割り当て",
   "convert-color-profile": "カラープロファイルを変換",
-  "color-profile-unusable": "この画像のカラープロファイルは使用できないため、sRGB として表示されます。ファイルにはそのまま残ります。"
+  "color-profile-unusable": "この画像のカラープロファイルは使用できないため、sRGB として表示されます。ファイルにはそのまま残ります。",
+  "color-profile-converted-paste": "貼り付けた色をドキュメントのカラープロファイルに変換しました。",
+  "color-profile-converted-import": "読み込んだレイヤーをドキュメントのカラープロファイルに変換しました。",
+  "loss.hdr-not-tone-mapped": "このファイルの色はハイダイナミックレンジのディスプレイ向けで、トーンマッピングなしで表示されるため、くすんで見えます。"
 }

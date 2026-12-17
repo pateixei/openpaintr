@@ -111,22 +111,83 @@ impl ProfileTransform {
     }
 }
 
+/// The profile as the program uses it: one that cannot be used counts as sRGB,
+/// which is empty, as the view shows it.
+fn effective(profile: &[u8]) -> &[u8] {
+    if check_profile(profile).is_ok() {
+        profile
+    } else {
+        &[]
+    }
+}
+
+/// Converts `pixels`, rows of `width`, from the space of the profile `from` to
+/// that of `to`, so that the colors look the same. A profile that cannot be used
+/// counts as sRGB. Returns whether any pixel could change.
+pub fn convert_pixels(
+    pixels: &mut [Pixel],
+    width: usize,
+    from: &[u8],
+    to: &[u8],
+) -> io::Result<bool> {
+    let (from, to) = (effective(from), effective(to));
+    if from == to {
+        return Ok(false);
+    }
+    let transform = ProfileTransform::new(from, to, true)?;
+    if transform.is_identity() {
+        return Ok(false);
+    }
+    transform.apply(pixels, width);
+    Ok(true)
+}
+
 /// Whether `profile` can be used to show and convert pixels.
 pub fn check_profile(profile: &[u8]) -> io::Result<()> {
     ProfileTransform::new(profile, &[], false).map(drop)
 }
 
 impl Document {
+    /// The metadata with `profile`, and a `cICP` chunk that states the new space.
+    fn metadata_with(&self, profile: &[u8]) -> Metadata {
+        let mut metadata = self.metadata().clone();
+        metadata.blocks = crate::cicp::corrected(&metadata.blocks, profile);
+        metadata.color_profile = profile.to_vec();
+        metadata
+    }
+
     /// Gives the document `profile` (empty for none, which means sRGB) and keeps
     /// the pixel values, so that the colors look different. A profile that
     /// cannot be used is refused and nothing changes.
     pub fn assign_profile(&mut self, profile: &[u8]) -> io::Result<()> {
         check_profile(profile)?;
-        let metadata = Metadata {
-            color_profile: profile.to_vec(),
-            ..self.metadata().clone()
-        };
-        self.set_metadata(metadata)
+        self.set_metadata(self.metadata_with(profile))
+    }
+
+    /// Converts the pixels of every layer from the document's profile to the
+    /// `target` one, as [`convert_pixels`] does, and gives the document that
+    /// profile: for layers that arrive from another document. Returns whether
+    /// any pixel could change. On failure nothing changes.
+    pub fn adopt_profile(&mut self, target: &[u8]) -> io::Result<bool> {
+        let width = self.dimensions().0 as usize;
+        let source = self.metadata().color_profile.clone();
+        let before: Vec<_> = (0..self.layer_count())
+            .filter_map(|layer| self.layer_pixels_shared(layer))
+            .collect();
+        let result = (0..self.layer_count()).try_fold(false, |changed, layer| {
+            let pixels = self.layer_pixels_mut(layer)?;
+            Ok(convert_pixels(pixels, width, &source, target)? || changed)
+        });
+        let result = result.and_then(|changed| {
+            self.set_metadata(self.metadata_with(target))
+                .map(|()| changed)
+        });
+        if result.is_err() {
+            for (layer, mut pixels) in before.into_iter().enumerate() {
+                let _ = self.swap_layer_pixels(layer, &mut pixels);
+            }
+        }
+        result
     }
 
     /// Converts the pixels of every layer from the document's profile to
@@ -150,13 +211,7 @@ impl Document {
             transform.apply(self.layer_pixels_mut(layer)?, width);
             Ok(())
         });
-        let result = result.and_then(|()| {
-            let metadata = Metadata {
-                color_profile: target.to_vec(),
-                ..self.metadata().clone()
-            };
-            self.set_metadata(metadata)
-        });
+        let result = result.and_then(|()| self.set_metadata(self.metadata_with(target)));
         if result.is_err() {
             for (layer, mut pixels) in before.into_iter().enumerate() {
                 let _ = self.swap_layer_pixels(layer, &mut pixels);
@@ -288,6 +343,61 @@ mod tests {
         assert!(document.assign_profile(&[7; 300]).is_err());
         assert_eq!(document.layer_pixels(0), Some(&pixels()[..]));
         assert!(document.metadata().color_profile.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn convert_pixels_moves_colors_only_between_different_spaces() -> io::Result<()> {
+        let p3 = BuiltinProfile::DisplayP3.bytes();
+        let mut same = pixels();
+        // Neither side has a profile, or both have the same one, or sRGB is
+        // named on one side and absent on the other.
+        assert!(!convert_pixels(&mut same, 64, &[], &[])?);
+        assert!(!convert_pixels(&mut same, 64, p3, p3)?);
+        assert!(!convert_pixels(
+            &mut same,
+            64,
+            &[],
+            BuiltinProfile::Srgb.bytes()
+        )?);
+        assert_eq!(same, pixels());
+
+        let mut moved = pixels();
+        assert!(convert_pixels(&mut moved, 64, &[], p3)?);
+        assert_ne!(moved, pixels());
+        Ok(())
+    }
+
+    #[test]
+    fn a_profile_that_cannot_be_used_counts_as_srgb() -> io::Result<()> {
+        let p3 = BuiltinProfile::DisplayP3.bytes();
+        let (mut odd, mut srgb) = (pixels(), pixels());
+        assert!(convert_pixels(&mut odd, 64, &[3; 300], p3)?);
+        convert_pixels(&mut srgb, 64, &[], p3)?;
+        assert_eq!(odd, srgb);
+        // The same the other way: the target counts as sRGB.
+        let (mut to_odd, mut to_srgb) = (pixels(), pixels());
+        assert!(convert_pixels(&mut to_odd, 64, p3, &[3; 300])?);
+        convert_pixels(&mut to_srgb, 64, p3, &[])?;
+        assert_eq!(to_odd, to_srgb);
+        Ok(())
+    }
+
+    #[test]
+    fn adopting_a_profile_converts_every_layer_and_sets_it() -> io::Result<()> {
+        let p3 = BuiltinProfile::DisplayP3.bytes();
+        let mut document = document(4096)?;
+        document.add_layer("Second")?;
+        document.swap_layer_pixels(1, &mut pixels().into())?;
+        assert!(document.adopt_profile(p3)?);
+        assert_eq!(document.metadata().color_profile, p3);
+        for layer in 0..2 {
+            assert_ne!(document.layer_pixels(layer), Some(&pixels()[..]), "{layer}");
+        }
+        // Already in that space: nothing moves.
+        let before = document.layer_pixels(0).unwrap().to_vec();
+        assert!(!document.adopt_profile(p3)?);
+        assert_eq!(document.layer_pixels(0), Some(&before[..]));
         Ok(())
     }
 }

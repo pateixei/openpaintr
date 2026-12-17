@@ -134,8 +134,11 @@ impl Editor {
         Ok(())
     }
 
-    pub fn import_document_layers(&mut self, imported: Document) -> io::Result<()> {
+    /// Adds the layers of `imported`, converted to the color profile of this
+    /// document. Returns whether any color was converted.
+    pub fn import_document_layers(&mut self, mut imported: Document) -> io::Result<bool> {
         self.finish_stroke();
+        let converted = imported.adopt_profile(&self.document.metadata().color_profile)?;
         let cur = self.document.dimensions();
         let imp = imported.dimensions();
         let target_size = (cur.0.max(imp.0), cur.1.max(imp.1));
@@ -153,7 +156,7 @@ impl Editor {
                 prev_selected,
                 self.selection.clone(),
             );
-            return Ok(());
+            return Ok(converted);
         }
 
         let mut next = if target_size == cur {
@@ -169,7 +172,8 @@ impl Editor {
             next.insert_layer_data(next.layer_count(), data)?;
         }
         let target_layer = next.layer_count() - 1;
-        self.replace_geometry(next, target_layer, "import-layer")
+        self.replace_geometry(next, target_layer, "import-layer")?;
+        Ok(converted)
     }
 
     pub fn select_first_layer(&mut self) {

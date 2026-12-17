@@ -416,6 +416,7 @@ impl App {
 
     pub(super) fn import_layer(&mut self, ctx: &egui::Context, path: &Path) {
         let mut lost = String::new();
+        let mut converted = false;
         let result = (|| {
             let Opened {
                 document: imported,
@@ -429,12 +430,15 @@ impl App {
             if (cur.0.max(imp.0).max(cur.1.max(imp.1)) as usize) > limit {
                 return Err(io::Error::other(i18n::format("canvas-limit", &[&limit])));
             }
-            self.tab_mut().editor.import_document_layers(imported)
+            converted = self.tab_mut().editor.import_document_layers(imported)?;
+            Ok(())
         })();
         let imported = result.is_ok();
         self.finish_geometry(result);
         if imported && !lost.is_empty() {
             self.show_notice(i18n::display(&lost).into_owned(), false, None);
+        } else if imported && converted {
+            self.show_notice(tr("color-profile-converted-import").into(), false, None);
         }
     }
 

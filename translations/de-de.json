@@ -791,5 +791,8 @@
   "color-profile-black-point": "Schwarzpunktkompensierung",
   "assign-color-profile": "Farbprofil zuweisen",
   "convert-color-profile": "Farbprofil konvertieren",
-  "color-profile-unusable": "Das Farbprofil dieses Bildes kann nicht verwendet werden, daher wird es als sRGB angezeigt. Die Datei behält es."
+  "color-profile-unusable": "Das Farbprofil dieses Bildes kann nicht verwendet werden, daher wird es als sRGB angezeigt. Die Datei behält es.",
+  "color-profile-converted-paste": "Die eingefügten Farben wurden in das Farbprofil des Dokuments umgerechnet.",
+  "color-profile-converted-import": "Die importierten Ebenen wurden in das Farbprofil des Dokuments umgerechnet.",
+  "loss.hdr-not-tone-mapped": "Die Farben der Datei sind für ein HDR-Display gedacht und werden ohne Tonwertzuordnung angezeigt, daher wirken sie blass."
 }

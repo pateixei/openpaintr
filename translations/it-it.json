@@ -791,5 +791,8 @@
   "color-profile-black-point": "Compensazione del punto nero",
   "assign-color-profile": "Assegna profilo colore",
   "convert-color-profile": "Converti profilo colore",
-  "color-profile-unusable": "Il profilo colore di questa immagine non può essere usato, quindi viene mostrata come sRGB. Il file lo conserva."
+  "color-profile-unusable": "Il profilo colore di questa immagine non può essere usato, quindi viene mostrata come sRGB. Il file lo conserva.",
+  "color-profile-converted-paste": "I colori incollati sono stati convertiti nel profilo colore del documento.",
+  "color-profile-converted-import": "I livelli importati sono stati convertiti nel profilo colore del documento.",
+  "loss.hdr-not-tone-mapped": "I colori del file sono pensati per uno schermo ad alta gamma dinamica e vengono mostrati senza tone mapping, quindi appaiono spenti."
 }

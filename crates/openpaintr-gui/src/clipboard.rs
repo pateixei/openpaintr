@@ -13,6 +13,8 @@ pub struct Clipboard {
     /// What the operating system needs beyond `arboard`.
     desktop: SystemClipboard,
     local: Option<Image>,
+    /// The color profile of the document `local` was copied from; empty for none.
+    local_profile: Vec<u8>,
     /// The state that the layer `local` was cut from in part has after the cut.
     local_cut: Option<u64>,
     pub mask: Option<(Selection, Point)>,
@@ -24,6 +26,7 @@ impl Clipboard {
             system: None,
             desktop: SystemClipboard::new(),
             local: None,
+            local_profile: Vec::new(),
             local_cut: None,
             mask: None,
         }
@@ -50,7 +53,14 @@ impl Clipboard {
         self.system.as_mut()
     }
 
+    #[cfg(test)]
     pub fn put(&mut self, image: Image) -> bool {
+        self.put_with_profile(image, Vec::new())
+    }
+
+    /// Puts `image`, whose colors are in the space of `profile` (empty for
+    /// sRGB). The system clipboard holds only the pixels, as sRGB does.
+    pub fn put_with_profile(&mut self, image: Image, profile: Vec<u8>) -> bool {
         self.desktop.supersede_selection();
         let system = self.system();
         let exported = system.is_some_and(|system| {
@@ -66,6 +76,7 @@ impl Clipboard {
                 .is_ok()
         });
         self.local = Some(image);
+        self.local_profile = profile;
         self.local_cut = None;
         exported
     }
@@ -86,6 +97,16 @@ impl Clipboard {
                     && local.pixels == image.pixels
             })
         })
+    }
+
+    /// The color profile of `image`, if it is the one put here and still the
+    /// one on the clipboard: what comes from other programs has no profile, and
+    /// counts as sRGB.
+    pub fn profile_of(&self, image: &Image) -> Vec<u8> {
+        self.local
+            .as_ref()
+            .filter(|local| local.size == image.size && local.pixels == image.pixels)
+            .map_or_else(Vec::new, |_| self.local_profile.clone())
     }
 
     pub fn get(&mut self) -> io::Result<Image> {

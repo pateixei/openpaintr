@@ -34,7 +34,7 @@ Over the canvas, **Ctrl+Shift+wheel up** increases stroke width and **Ctrl+Shift
 
 ### Editing and navigation
 
-In **Editar** (Edit), copy the active layer or the flattened composition. Paste to the active layer, a new layer, or a new image. A paste into the active layer can be positioned or transformed with handles before you commit it. Pasting into a new image opens a separate tab and preserves the source. You can copy and combine selection masks within the application.
+In **Editar** (Edit), copy the active layer or the flattened composition. Paste to the active layer, a new layer, or a new image. A paste into the active layer can be positioned or transformed with handles before you commit it. Pasting into a new image opens a separate tab and preserves the source. You can copy and combine selection masks within the application. Pasting or importing a layer from a document in another color space converts its colors to the document's profile and says so. A PNG that states Display P3 by `cICP` opens with that profile, and a file for HDR opens with a warning that it is shown without tone mapping.
 
 Use **Mover/transformar máscara** (Move/Transform Mask) or **Mover/transformar pixels** (Move/Transform Pixels) to transform them separately. The handles support copying or resizing from the center with `Ctrl` or `Alt`, and aspect-ratio or 15° angle constraints with `Shift`. When transforming pixels or a mask, or editing a gradient, line, curve, shape, or text, drag the handles or nudge with the arrow keys. Press **Enter** to commit or **Esc** to cancel and restore the layer.
 

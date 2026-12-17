@@ -126,6 +126,7 @@ fn png_with(depth: PngDepth, compression: PngCompression) -> SaveFormat {
     format
 }
 
+mod color_exchange;
 mod credits;
 mod dock;
 mod driver;

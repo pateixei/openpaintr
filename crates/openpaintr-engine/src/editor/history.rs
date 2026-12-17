@@ -1,7 +1,8 @@
 use std::{fmt, io, mem};
 
 use openpaintr_core::{
-    BlendMode, Document, LayerData, LayerMeta, LayerProps, Pixel, Pixels, try_vec_with_capacity,
+    BlendMode, Document, LayerData, LayerMeta, LayerProps, Metadata, Pixel, Pixels,
+    try_vec_with_capacity,
 };
 
 use super::{Editor, PixelChange, SelectionSwap, Storage, bounds_of, difference, paint};
@@ -139,11 +140,12 @@ pub(super) enum Edit {
         after: LayerMeta,
     },
     /// A change of the document's color profile. Applying it exchanges the
-    /// profile and the pixels of each layer with those held here; `layers` is
-    /// empty when only the profile changed.
+    /// metadata, which holds the profile and the chunk that states it, and the
+    /// pixels of each layer with those held here; `layers` is empty when only
+    /// the profile changed.
     Profile {
         layers: Vec<Pixels>,
-        profile: Vec<u8>,
+        metadata: Box<Metadata>,
     },
     /// A paste into an empty layer, which gives it the Merge mode.
     PastedMerge {
@@ -212,11 +214,11 @@ impl Edit {
                 data.as_ref().map_or(0, |d| d.pixels.len() * 4) + 128
             }
             Self::LayerMoved { .. } | Self::LayerMetadata { .. } => 128,
-            Self::Profile { layers, profile } => layers
+            Self::Profile { layers, metadata } => layers
                 .iter()
                 .map(|pixels| pixels.len() * mem::size_of::<Pixel>())
                 .sum::<usize>()
-                .saturating_add(profile.len())
+                .saturating_add(metadata.bytes())
                 .saturating_add(128),
             Self::Restored { paste, edge, .. } => {
                 paste.approx_bytes()
@@ -410,13 +412,13 @@ impl Edit {
                 editor.swap_selection(selection);
                 editor.mark_full_refresh();
             }
-            Self::Profile { layers, profile } => {
+            Self::Profile { layers, metadata } => {
                 for (index, other) in layers.iter_mut().enumerate() {
                     document.swap_layer_pixels(index, other)?;
                 }
-                let mut metadata = document.metadata().clone();
-                mem::swap(&mut metadata.color_profile, profile);
-                document.set_metadata(metadata)?;
+                let mut current = document.metadata().clone();
+                mem::swap(&mut current, metadata);
+                document.set_metadata(current)?;
                 editor.mark_full_refresh();
             }
             Self::LayerInserted {

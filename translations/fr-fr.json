@@ -791,5 +791,8 @@
   "color-profile-black-point": "Compensation du point noir",
   "assign-color-profile": "Assigner un profil colorimétrique",
   "convert-color-profile": "Convertir le profil colorimétrique",
-  "color-profile-unusable": "Le profil colorimétrique de cette image est inutilisable ; elle s’affiche donc en sRGB. Le fichier le conserve."
+  "color-profile-unusable": "Le profil colorimétrique de cette image est inutilisable ; elle s’affiche donc en sRGB. Le fichier le conserve.",
+  "color-profile-converted-paste": "Les couleurs collées ont été converties vers le profil colorimétrique du document.",
+  "color-profile-converted-import": "Les calques importés ont été convertis vers le profil colorimétrique du document.",
+  "loss.hdr-not-tone-mapped": "Les couleurs du fichier sont prévues pour un affichage à grande plage dynamique et s’affichent sans mappage tonal : elles paraissent ternes."
 }
