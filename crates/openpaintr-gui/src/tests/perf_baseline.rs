@@ -12,9 +12,12 @@
 //! texture conversion, without tessellation or GPU upload. Every case checks
 //! that the timed frames did their work; those checks are not timed.
 
-use std::{io::Write as _, process::Command as Process, time::Instant};
+use std::{io::Write as _, process::Command as Process, time::Duration, time::Instant};
 
 use serde_json::json;
+
+use openpaintr_core::Metadata;
+use openpaintr_core::exif::{EXIF_DIRECTORY, Field, Tree};
 
 use super::{
     super::{selection::Selection, transform::Transform},
@@ -738,5 +741,128 @@ fn perf_baseline() -> io::Result<()> {
         }
     }
     println!("wrote {}", output.display());
+    Ok(())
+}
+
+/// A valid EXIF block whose MakerNote field is 30 MB, as in the document of
+/// the save-dialog metadata benchmark: `losses()` parses and copies it when
+/// it is not cached.
+fn heavy_exif_metadata() -> Metadata {
+    const MAKER_NOTE_BYTES: usize = 30 * 1024 * 1024;
+    let exif = Tree {
+        fields: Vec::new(),
+        children: vec![(
+            EXIF_DIRECTORY,
+            Tree {
+                fields: vec![Field {
+                    tag: 0x927c,
+                    kind: 7,
+                    count: MAKER_NOTE_BYTES as u32,
+                    value: vec![0; MAKER_NOTE_BYTES],
+                }],
+                children: Vec::new(),
+            },
+        )],
+    }
+    .to_block();
+    Metadata {
+        exif,
+        ..Metadata::default()
+    }
+}
+
+/// Sign-off benchmark for the save dialog's cached losses: steady frames of an
+/// open PNG save dialog for the same typical document with and without 30 MB
+/// of EXIF metadata, three alternating rounds.
+#[test]
+#[ignore]
+fn perf_baseline_save_dialog_metadata() -> io::Result<()> {
+    const ROUNDS: usize = 3;
+    const FRAMES: usize = 10;
+    let bytes = build_workload_pdn(800, 600, 4)?;
+    let metadata = heavy_exif_metadata();
+    let mut without = Vec::new();
+    let mut with = Vec::new();
+
+    for round in 0..ROUNDS {
+        // Alternate the order so that drift in machine load cancels out.
+        let order = if round % 2 == 0 {
+            [false, true]
+        } else {
+            [true, false]
+        };
+        for has_metadata in order {
+            let mut document = Document::read_pdn(bytes.as_slice())?;
+            if has_metadata {
+                document.set_metadata(metadata.clone())?;
+            }
+            let mut driver = TestDriver::new(document);
+            let top = driver.app.tab().editor.document.layer_count() - 1;
+            driver.app.tab_mut().editor.selected = top;
+            for _ in 0..3 {
+                driver.step();
+            }
+            let format = png_with(PngDepth::Rgba32, PngCompression::High);
+            let dialog = SaveOptionsDialog::new(
+                PathBuf::from("perf.png"),
+                format,
+                false,
+                &driver.app.tab().editor.document,
+                &driver.ctx,
+            );
+            driver.app.save_dialog = Some(dialog);
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while driver
+                .app
+                .save_dialog
+                .as_ref()
+                .expect("dialog")
+                .encoded_len()
+                .is_none()
+            {
+                driver.step();
+                assert!(Instant::now() < deadline, "no estimate");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            for _ in 0..WARMUPS {
+                driver.step();
+            }
+            let mut samples = Vec::with_capacity(FRAMES);
+            for _ in 0..FRAMES {
+                let started = Instant::now();
+                driver.step();
+                samples.push(started.elapsed().as_secs_f64() * 1000.0);
+            }
+            let (median, max) = stats(&samples);
+            let line = json!({
+                "type": "result",
+                "workload": "save_dialog_metadata",
+                "metadata_mb": if has_metadata { Some(30) } else { None },
+                "round": round,
+                "phase": "frame",
+                "samples": FRAMES,
+                "median_ms": median,
+                "max_ms": max,
+            });
+            println!("{line}");
+            if has_metadata {
+                with.push(median);
+            } else {
+                without.push(median);
+            }
+        }
+    }
+    let without_median = stats(&without).0;
+    let with_median = stats(&with).0;
+    let ratio = with_median / without_median;
+    println!(
+        "frame median of round medians: without metadata {without_median:.3} ms, \
+         with 30 MB metadata {with_median:.3} ms, ratio {ratio:.3}"
+    );
+    assert!(
+        ratio <= 1.15,
+        "with metadata frame time is {:.1}% above the metadata-free document",
+        (ratio - 1.0) * 100.0
+    );
     Ok(())
 }

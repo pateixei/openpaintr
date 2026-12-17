@@ -307,7 +307,8 @@ impl SaveOptionsDialog {
 
             ui.separator();
             if save_options(ui, &mut self.format) {
-                self.refresh_losses();
+                let now = ui.input(|input| input.time);
+                self.format_changed(now);
                 changed = true;
             }
             for loss in &self.cached_losses {
@@ -334,8 +335,6 @@ impl SaveOptionsDialog {
         });
 
         if changed {
-            let now = ctx.input(|input| input.time);
-            self.format_changed(now);
             ctx.request_repaint_after(Duration::from_secs_f64(ESTIMATE_DELAY));
         }
         let (save, cancel) = response.inner;
@@ -369,9 +368,131 @@ pub enum SaveDialogAction {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
-    use openpaintr_codecs::Registry;
+    use openpaintr_codecs::{
+        Alpha, Blocks, Capabilities, Codec, Format, Job, MetadataKinds, OptionSpec, Options, Probe,
+        Registry,
+    };
     use openpaintr_core::{Document, Pixel};
+
+    /// A codec that counts the calls to [`Codec::losses`], so that the dialog's
+    /// caching of the save-loss warnings can be observed.
+    struct Spy {
+        calls: Arc<AtomicUsize>,
+        loss: Loss,
+    }
+
+    const SPY_FORMAT: Format = Format {
+        id: "test.spy",
+        name_key: "lossless",
+        name: "Spy",
+        extensions: &["spy"],
+        media_type: "application/x-spy",
+        capabilities: Capabilities {
+            read: false,
+            write: true,
+            layers: false,
+            blend_modes: false,
+            alpha: Alpha::Full,
+            animation: false,
+            lossy: true,
+            metadata: MetadataKinds {
+                resolution: true,
+                color_profile: false,
+                exif: false,
+                xmp: false,
+                iptc: false,
+                blocks: Blocks::None,
+            },
+            max_side: None,
+        },
+    };
+
+    const SPY_OPTIONS: &[OptionSpec] = &[OptionSpec {
+        key: "lossless",
+        label_key: "lossless",
+        heading_key: None,
+        kind: OptionKind::Toggle { default: false },
+    }];
+
+    impl Codec for Spy {
+        fn format(&self) -> &Format {
+            &SPY_FORMAT
+        }
+
+        fn probe(&self, _head: &[u8]) -> Probe {
+            Probe::No
+        }
+
+        fn options(&self) -> &[OptionSpec] {
+            SPY_OPTIONS
+        }
+
+        fn encode(
+            &self,
+            _document: &Document,
+            _options: &Options,
+            output: &mut dyn Write,
+            _job: &Job,
+        ) -> io::Result<()> {
+            output.write_all(b"spy")?;
+            Ok(())
+        }
+
+        fn losses(&self, _document: &Document, options: &Options) -> Vec<Loss> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            if options.get("lossless") == Some(&Value::Toggle(true)) {
+                Vec::new()
+            } else {
+                vec![self.loss]
+            }
+        }
+    }
+
+    /// A one-pixel texture the dialog paints its preview over.
+    fn checker(ctx: &egui::Context) -> TextureHandle {
+        ctx.load_texture(
+            "checker",
+            egui::ColorImage::new([1, 1], vec![egui::Color32::WHITE]),
+            TextureOptions::NEAREST,
+        )
+    }
+
+    fn frame(
+        ctx: &egui::Context,
+        dialog: &mut SaveOptionsDialog,
+        checker: &TextureHandle,
+        time: f64,
+        events: Vec<egui::Event>,
+    ) {
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(1280.0, 800.0),
+                )),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                let _ = dialog.show(ctx, checker);
+            },
+        );
+    }
+
+    fn key_event(key: egui::Key, pressed: bool) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
 
     #[test]
     fn cached_losses_updates_and_obsolete_worker_disconnect_is_ignored() -> io::Result<()> {
@@ -414,6 +535,114 @@ mod tests {
             dialog.error.is_some(),
             "current worker disconnect must report an error instead of hanging"
         );
+
+        Ok(())
+    }
+
+    #[test]
+    fn frames_read_cached_losses_without_recomputing_them() -> io::Result<()> {
+        let ctx = egui::Context::default();
+        let mut doc = Document::new(4, 4)?;
+        doc.set_pixel(0, 0, 0, Pixel([100, 120, 140, 128]))?;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let format = SaveFormat::of(Arc::new(Spy {
+            calls: Arc::clone(&calls),
+            loss: Loss::Lossy,
+        }));
+        let mut dialog =
+            SaveOptionsDialog::new(PathBuf::from("out.spy"), format, false, &doc, &ctx);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(dialog.cached_losses, vec![Loss::Lossy]);
+
+        let checker = checker(&ctx);
+        for frame_index in 0..4 {
+            frame(
+                &ctx,
+                &mut dialog,
+                &checker,
+                f64::from(frame_index) * 0.05,
+                Vec::new(),
+            );
+        }
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "later frames must read the cached losses, not call the codec again"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn option_and_format_changes_refresh_losses_once() -> io::Result<()> {
+        let ctx = egui::Context::default();
+        let mut doc = Document::new(4, 4)?;
+        doc.set_pixel(0, 0, 0, Pixel([100, 120, 140, 128]))?;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut dialog = SaveOptionsDialog::new(
+            PathBuf::from("out.spy"),
+            SaveFormat::of(Arc::new(Spy {
+                calls: Arc::clone(&calls),
+                loss: Loss::Lossy,
+            })),
+            false,
+            &doc,
+            &ctx,
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(dialog.cached_losses, vec![Loss::Lossy]);
+
+        // An option change in the dialog refreshes the losses for the new
+        // options once, not once per refresh path.
+        let checker = checker(&ctx);
+        frame(&ctx, &mut dialog, &checker, 0.0, Vec::new());
+        let mut time = 0.05;
+        let mut toggled = false;
+        for _ in 0..12 {
+            for pressed in [true, false] {
+                frame(
+                    &ctx,
+                    &mut dialog,
+                    &checker,
+                    time,
+                    vec![key_event(egui::Key::Tab, pressed)],
+                );
+                time += 0.05;
+            }
+            for pressed in [true, false] {
+                frame(
+                    &ctx,
+                    &mut dialog,
+                    &checker,
+                    time,
+                    vec![key_event(egui::Key::Space, pressed)],
+                );
+                time += 0.05;
+            }
+            if dialog.format.options.toggle("lossless")? {
+                toggled = true;
+                break;
+            }
+        }
+        assert!(toggled, "keyboard navigation reaches the lossless toggle");
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "one option change refreshes the losses once"
+        );
+        assert!(dialog.cached_losses.is_empty());
+
+        // A format change refreshes them again, for the new codec.
+        dialog.format = SaveFormat::of(Arc::new(Spy {
+            calls: Arc::clone(&calls),
+            loss: Loss::Metadata,
+        }));
+        dialog.format_changed(time);
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            3,
+            "one format change refreshes the losses once"
+        );
+        assert_eq!(dialog.cached_losses, vec![Loss::Metadata]);
         Ok(())
     }
 }
