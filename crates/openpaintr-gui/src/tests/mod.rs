@@ -132,6 +132,7 @@ mod driver;
 mod extension;
 mod file_dialogs;
 mod formats;
+mod golden_color;
 mod golden_files;
 mod golden_gradient;
 mod golden_history;

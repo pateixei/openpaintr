@@ -40,6 +40,10 @@ pub enum Command {
     Flip(FlipArgs),
     /// Save the pixels of one layer
     ExportLayer(ExportLayerArgs),
+    /// Give the image a color profile and keep its pixel values
+    AssignProfile(AssignProfileArgs),
+    /// Convert the pixels to a color profile so that the colors look the same
+    ConvertProfile(ConvertProfileArgs),
     /// Convert a PNG image to PNG
     Png(AliasArgs),
     /// Convert a PDN document to PNG
@@ -164,6 +168,27 @@ pub struct InfoArgs {
 
 #[derive(Args, Debug)]
 pub struct ConvertArgs {
+    #[command(flatten)]
+    pub files: Files,
+}
+
+#[derive(Args, Debug)]
+pub struct AssignProfileArgs {
+    /// `srgb`, `adobe-rgb`, `display-p3`, `prophoto-rgb`, or the path of an ICC profile
+    #[arg(long, value_name = "NAME|FILE")]
+    pub profile: String,
+    #[command(flatten)]
+    pub files: Files,
+}
+
+#[derive(Args, Debug)]
+pub struct ConvertProfileArgs {
+    /// `srgb`, `adobe-rgb`, `display-p3`, `prophoto-rgb`, or the path of an ICC profile
+    #[arg(long, value_name = "NAME|FILE")]
+    pub profile: String,
+    /// Compensate for the difference between the black points of the profiles
+    #[arg(long)]
+    pub black_point_compensation: bool,
     #[command(flatten)]
     pub files: Files,
 }

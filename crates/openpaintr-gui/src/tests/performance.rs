@@ -67,6 +67,7 @@ pub(super) fn measure_phase1_workload(
     width: u32,
     height: u32,
     layers: usize,
+    wide_gamut: bool,
     warmups: usize,
     runs: usize,
 ) -> io::Result<Phase1Samples> {
@@ -77,7 +78,10 @@ pub(super) fn measure_phase1_workload(
 
     for iter in 0..(warmups + runs) {
         let t0 = std::time::Instant::now();
-        let doc = Document::read_pdn(pdn_bytes.as_slice())?;
+        let mut doc = Document::read_pdn(pdn_bytes.as_slice())?;
+        if wide_gamut {
+            doc.assign_profile(openpaintr_core::BuiltinProfile::DisplayP3.bytes())?;
+        }
         let mut app = App::new(&ctx, doc);
         let _ = ctx.run(
             egui::RawInput {
@@ -147,7 +151,7 @@ pub(super) fn measure_phase1_workload(
 #[ignore]
 fn phase1_interactive_performance_baseline() -> io::Result<()> {
     for (name, width, height, layers) in [("typical", 800, 600, 4), ("large", 2560, 1440, 8)] {
-        let samples = measure_phase1_workload(width, height, layers, 2, 10)?;
+        let samples = measure_phase1_workload(width, height, layers, false, 2, 10)?;
         let (o_med, o_max) = stats(&run_means(&samples.open));
         let (s_med, s_max) = stats(&run_means(&samples.stroke));
         let (n_med, n_max) = stats(&run_means(&samples.nav));

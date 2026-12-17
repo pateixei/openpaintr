@@ -36,8 +36,10 @@ const DOCUMENTS: [(&str, u32, u32, usize); 2] =
     [("typical", 800, 600, 4), ("large", 2560, 1440, 8)];
 
 /// `(workload, variant)`.
-const CASES: [(&str, &str); 28] = [
+const CASES: [(&str, &str); 29] = [
     ("phase1", "default"),
+    // The same document in Display P3, which the view converts to sRGB.
+    ("phase1", "p3"),
     ("transform_layer", "nearest"),
     ("transform_floating", "bilinear-64x64"),
     ("rotate_zoom", "nearest"),
@@ -601,7 +603,8 @@ fn run_case(case: &str, output: &Path, runs: usize) -> io::Result<()> {
     let warmups = WARMUPS.min(runs);
     let mut recorder = Recorder::default();
     if workload == "phase1" {
-        let samples = measure_phase1_workload(width, height, layers, warmups, runs)?;
+        let samples =
+            measure_phase1_workload(width, height, layers, variant == "p3", warmups, runs)?;
         recorder.phases = vec![
             ("open", samples.open),
             ("stroke", samples.stroke),

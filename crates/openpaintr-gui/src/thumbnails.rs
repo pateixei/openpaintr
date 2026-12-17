@@ -3,7 +3,9 @@
 use eframe::egui::{self, TextureHandle, TextureOptions};
 use openpaintr_core::{Document, Pixel, ThumbnailGrid};
 
-use super::{editor::LayerChanges, glass, widgets::pixels_to_color_image};
+use super::{
+    color_view::DisplayTransform, editor::LayerChanges, glass, widgets::pixels_to_color_image,
+};
 
 const TAB_SIDE: u32 = 24;
 const LAYER_SIDE: u32 = 28;
@@ -77,7 +79,13 @@ impl Thumbnails {
     }
 
     /// Redraws what changed, immediately when idle and at intervals when busy.
-    pub fn refresh(&mut self, ctx: &egui::Context, document: &Document, busy: bool) {
+    pub fn refresh(
+        &mut self,
+        ctx: &egui::Context,
+        document: &Document,
+        display: &mut DisplayTransform,
+        busy: bool,
+    ) {
         // At once: waiting would show other layers' thumbnails beside the names.
         self.follow_layers(document);
         if !self.tab_changed && self.changed_layers.is_empty() {
@@ -107,8 +115,14 @@ impl Thumbnails {
         self.drawn.resize(count, None);
         for (index, texture) in self.layers.iter_mut().enumerate() {
             if (changes.contains(index) || texture.is_none())
-                && let Some((width, height, pixels)) = document.layer_thumbnail(index, LAYER_SIDE)
+                && let Some((width, height, mut pixels)) =
+                    document.layer_thumbnail(index, LAYER_SIDE)
             {
+                display.convert_to_srgb(
+                    &document.metadata().color_profile,
+                    &mut pixels,
+                    width as usize,
+                );
                 let name = format!("layer_thumb_{index}");
                 update(ctx, texture, &name, (width, height), &pixels);
                 self.drawn[index] = document.layer_revision(index);

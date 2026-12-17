@@ -255,7 +255,8 @@ impl App {
         let tab = &mut self.tabs[self.active_tab];
         let changes = tab.editor.take_layer_changes();
         tab.thumbnails.layers_changed(changes);
-        tab.thumbnails.refresh(ctx, &tab.editor.document, busy);
+        tab.thumbnails
+            .refresh(ctx, &tab.editor.document, &mut tab.display, busy);
     }
 
     pub(crate) fn refresh_image(&mut self, ctx: &egui::Context, physical_scale: f32) {
@@ -312,7 +313,12 @@ impl App {
             tab.preview.clear();
             let (min, max) = align_bounds(rect, stride, (width, height));
             match tab.editor.document.composite_rect(min, max) {
-                Ok(pixels) => {
+                Ok(mut pixels) => {
+                    tab.display.convert_to_srgb(
+                        &tab.editor.document.metadata().color_profile,
+                        &mut pixels,
+                        (max.0 - min.0 + 1) as usize,
+                    );
                     tab.thumbnails
                         .composited((width, height), min, max, &pixels);
                     let rw = (max.0 - min.0 + 1) as usize;
@@ -350,8 +356,13 @@ impl App {
                         tab.image_options = Some(options);
                     }
                 }
-                Ok(Some(frame)) => {
+                Ok(Some(mut frame)) => {
                     let (min, max) = frame.region;
+                    tab.display.convert_to_srgb(
+                        &tab.editor.document.metadata().color_profile,
+                        &mut frame.pixels,
+                        (max.0 - min.0 + 1) as usize,
+                    );
                     tab.thumbnails
                         .composited((width, height), min, max, &frame.pixels);
                     let rw = (max.0 - min.0 + 1) as usize;
@@ -396,7 +407,12 @@ impl App {
         tab.preview.clear();
         let composite = tab.editor.document.composite();
         match composite {
-            Ok(pixels) => {
+            Ok(mut pixels) => {
+                tab.display.convert_to_srgb(
+                    &tab.editor.document.metadata().color_profile,
+                    &mut pixels,
+                    width as usize,
+                );
                 let last = (width - 1, height - 1);
                 tab.thumbnails
                     .composited((width, height), (0, 0), last, &pixels);

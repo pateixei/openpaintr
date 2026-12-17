@@ -6,6 +6,8 @@ mod app_settings;
 mod canvas;
 mod clipboard;
 mod clipboard_actions;
+mod color_profile_dialog;
+mod color_view;
 mod colors;
 mod command_bar;
 mod commands;
@@ -53,6 +55,7 @@ mod workspace;
 // The engine's modules, under the names the interface knows them by.
 use app_settings::GlobalSettings;
 use clipboard_actions::PasteResizeDialog;
+use color_profile_dialog::ColorProfileDialog;
 use colors::ColorPalette;
 use dialogs::{LayerPropertiesDialog, RecentFiles, SaveOptionsDialog};
 use eframe::egui;
@@ -186,6 +189,7 @@ struct App {
     recent: RecentFiles,
     clipboard: clipboard::Clipboard,
     size_dialog: Option<SizeDialog>,
+    color_profile_dialog: Option<ColorProfileDialog>,
     save_dialog: Option<SaveOptionsDialog>,
     paste_resize_dialog: Option<PasteResizeDialog>,
     /// The file formats that open and save.
@@ -270,6 +274,7 @@ impl App {
             recent: RecentFiles::default(),
             clipboard: clipboard::Clipboard::new(),
             size_dialog: None,
+            color_profile_dialog: None,
             save_dialog: None,
             paste_resize_dialog: None,
             formats: Arc::new(Registry::builtin()),
@@ -528,6 +533,7 @@ impl App {
             || self.file_dialog.is_some()
             || self.new_size.is_some()
             || self.size_dialog.is_some()
+            || self.color_profile_dialog.is_some()
             || self.save_dialog.is_some()
             || self.paste_resize_dialog.is_some()
             || self.layer_dialog.is_some()

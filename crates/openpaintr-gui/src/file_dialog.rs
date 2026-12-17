@@ -45,6 +45,7 @@ pub(super) enum Purpose {
     Save(SaveAim),
     SavePalette,
     LoadPalette,
+    LoadProfile,
 }
 
 /// Where the choice arrives: `None` if the dialog was canceled.
@@ -149,6 +150,7 @@ impl App {
                 Purpose::Save(aim) => self.save_path_chosen(ctx, aim, path),
                 Purpose::SavePalette => self.save_palette(path),
                 Purpose::LoadPalette => self.load_palette(&path),
+                Purpose::LoadProfile => self.load_profile(&path),
             }
         }
         // A close that waits for this save goes on waiting for its options, or

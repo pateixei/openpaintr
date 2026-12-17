@@ -169,6 +169,7 @@ actions! {
     RotateCcw: "image.rotate_counterclockwise", "rotate-image-counterclockwise", ["Ctrl+G"], [];
     RotateHalf: "image.rotate_half", "rotate-image-half", [], [];
     Flatten: "image.flatten", "flatten", ["Ctrl+Shift+F"], [];
+    ColorProfile: "image.color_profile", "color-profile", [], [];
     AddLayer: "layer.add", "add-layer", ["Ctrl+Shift+N"], ["Ctrl+Alt+Shift+N"];
     DeleteLayer: "layer.delete", "delete-layer", ["Ctrl+Shift+Delete"], [];
     InsertLayerInPanel: "layer.panel_insert", "layer-panel-insert", ["Insert"], ["Insert"];

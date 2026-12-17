@@ -40,7 +40,7 @@ Use **Mover/transformar máscara** (Move/Transform Mask) or **Mover/transformar 
 
 The **Exibir** (View) menu controls zoom, the pixel grid, and rulers. Zoom with `Ctrl+wheel` in the Paint.NET profile or `Alt+wheel` in the Adobe profile. The Zoom tool (`Z`) supports drag-to-region zoom in the Paint.NET profile and scrubby zoom in the Adobe profile. Pan with the Hand tool, middle mouse button, or `Space` while dragging. In the Adobe profile, double-click the Hand icon to fit the window or the Zoom icon to return to actual size. Rulers and coordinates can show pixels, inches, or centimeters. Documents without a valid physical resolution use 96 DPI.
 
-The **Imagem** (Image) menu crops to a selection, resizes images or the canvas, flips, rotates, and flattens. Canvas Size supports an anchor. You can also enter canvas resizing with `Ctrl+double-click` at the bottom-right corner, drag the boundary, and press `Enter` or `Ctrl` to confirm or `Esc` to cancel. The **Camadas** (Layers) menu includes **Girar/Zoom** (Rotate/Zoom) with a preview. In the Paint.NET profile, `Ctrl+Shift+Z` opens Rotate/Zoom and `Ctrl+Y` redoes an edit. In the Adobe profile, `Ctrl+Shift+Z` redoes an edit and `Ctrl+T` opens Free Transform.
+The **Imagem** (Image) menu crops to a selection, resizes images or the canvas, flips, rotates, and flattens. **Color Profile…** assigns a profile (the pixel values stay and the colors change) or converts the pixels to one (the colors stay), for sRGB, Adobe RGB, Display P3, ProPhoto RGB, or an ICC profile file. Documents in another space are shown converted to sRGB. Canvas Size supports an anchor. You can also enter canvas resizing with `Ctrl+double-click` at the bottom-right corner, drag the boundary, and press `Enter` or `Ctrl` to confirm or `Esc` to cancel. The **Camadas** (Layers) menu includes **Girar/Zoom** (Rotate/Zoom) with a preview. In the Paint.NET profile, `Ctrl+Shift+Z` opens Rotate/Zoom and `Ctrl+Y` redoes an edit. In the Adobe profile, `Ctrl+Shift+Z` redoes an edit and `Ctrl+T` opens Free Transform.
 
 ### Shortcut profiles
 
@@ -112,6 +112,8 @@ The commands inspect and edit images without opening the editor. They run the sa
 | `info [--json] <input>` | Shows the dimensions, resolution (DPI), and each layer's name, visibility, opacity (0 to 255), and blend mode, from bottom to top |
 | `convert <input> <output>` | Converts between the supported formats |
 | `flatten <input> <output>` | Merges the visible layers into one |
+| `assign-profile --profile <name\|file> <input> <output>` | Gives the image a color profile and keeps its pixel values, so the colors look different. The profile is `srgb`, `adobe-rgb`, `display-p3`, `prophoto-rgb`, or the path of an ICC profile (`.icc` or `.icm`) |
+| `convert-profile --profile <name\|file> [--black-point-compensation] <input> <output>` | Converts the pixels of every layer from the image's profile to another, so the colors look the same |
 | `resize --width <px> --height <px> [--method nearest\|antialiased\|bilinear] <input> <output>` | Scales the image. With one of the two sizes, it keeps the proportions. The default method is `antialiased` |
 | `canvas-size --width <px> --height <px> [--anchor <anchor>] <input> <output>` | Changes the canvas without scaling. A missing size stays. Anchors are `top-left`, `top`, `top-right`, `left`, `center` (default), `right`, `bottom-left`, `bottom`, and `bottom-right` |
 | `rotate --degrees 90\|180\|270 <input> <output>` | Rotates clockwise |

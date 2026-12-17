@@ -12,7 +12,7 @@ use std::{
 
 use openpaintr_cli::{Cli, execute, execute_with_operations, operation_list, run};
 use openpaintr_codecs::Registry;
-use openpaintr_core::{BlendMode, Document, LayerProps, Pixel};
+use openpaintr_core::{BlendMode, BuiltinProfile, Document, LayerProps, Pixel};
 use openpaintr_engine::{
     editor::Editor,
     files::SaveFormat,
@@ -109,9 +109,20 @@ fn installed(
     Ok(editor.document)
 }
 
+type Operation = Box<dyn Fn(&Document) -> io::Result<Document>>;
+
+/// What the interface does for the Color Profile dialog.
+fn profiled(change: impl Fn(&mut Editor) -> io::Result<bool> + 'static) -> Operation {
+    Box::new(move |document| {
+        // A copy of the document, as saving and reading it gives.
+        let mut editor = Editor::new(opened(&pdn(document)?)?);
+        change(&mut editor)?;
+        Ok(editor.document)
+    })
+}
+
 #[test]
 fn image_commands_match_the_interface_operations() -> io::Result<()> {
-    type Operation = Box<dyn Fn(&Document) -> io::Result<Document>>;
     let resize = |size, method| -> Operation {
         Box::new(move |document| geometry::resize(document, size, method))
     };
@@ -128,6 +139,23 @@ fn image_commands_match_the_interface_operations() -> io::Result<()> {
         (
             &["flatten"],
             Box::new(|document| geometry::flatten(document, "Merged image")),
+        ),
+        (
+            &["assign-profile", "--profile", "adobe-rgb"],
+            profiled(|editor| editor.assign_profile(BuiltinProfile::AdobeRgb.bytes())),
+        ),
+        (
+            &["convert-profile", "--profile", "display-p3"],
+            profiled(|editor| editor.convert_profile(BuiltinProfile::DisplayP3.bytes(), false)),
+        ),
+        (
+            &[
+                "convert-profile",
+                "--profile",
+                "prophoto-rgb",
+                "--black-point-compensation",
+            ],
+            profiled(|editor| editor.convert_profile(BuiltinProfile::ProPhotoRgb.bytes(), true)),
         ),
         (
             &["resize", "--width", "40", "--height", "9"],
@@ -370,6 +398,8 @@ fn every_command_is_covered() {
         "rotate",
         "flip",
         "export-layer",
+        "assign-profile",
+        "convert-profile",
         "png",
         "pdn",
         "demo",

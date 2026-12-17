@@ -1,5 +1,6 @@
 //! Open documents: their tabs, switching, reordering, closing, and shared history budget.
 
+use super::color_view::DisplayTransform;
 use super::editor::{Editor, LayerNames};
 use super::file_actions::{image_request, new_document};
 use super::file_dialog::Purpose;
@@ -83,6 +84,8 @@ pub(super) struct DocumentTab {
     pub(super) image_mip_level: u32,
     pub(super) image_source_size: Point,
     pub(super) thumbnails: Thumbnails,
+    /// The conversion from the document's profile to what the screen shows.
+    pub(super) display: DisplayTransform,
     /// What the texture shows while a session previews the active layer.
     pub(super) preview: PreviewState,
     /// Orders tabs by when each was last active; the largest is the latest.
@@ -125,6 +128,7 @@ impl App {
 
     pub(super) fn cancel_tab_modals(&mut self) {
         self.size_dialog = None;
+        self.color_profile_dialog = None;
         self.save_dialog = None;
         self.paste_resize_dialog = None;
         if let Some(dialog) = self.layer_dialog.take()
@@ -191,6 +195,11 @@ impl App {
             self.active_tab = self.tabs.len() - 1;
         }
         self.clear_notice();
+        // The profile stays in the document; the view cannot use it.
+        let profile = &self.tab().editor.document.metadata().color_profile;
+        if !profile.is_empty() && openpaintr_core::check_profile(profile).is_err() {
+            self.show_notice(tr("color-profile-unusable").into(), true, None);
+        }
     }
 
     pub(super) fn close_tab_at(&mut self, index: usize) {
@@ -537,6 +546,7 @@ impl DocumentTab {
             image_mip_level: 0,
             image_source_size: (0, 0),
             thumbnails: Thumbnails::default(),
+            display: DisplayTransform::default(),
             preview: PreviewState::default(),
             activated: 0,
             selection_gesture: None,

@@ -1,5 +1,6 @@
 //! Running the commands that shortcuts, menus, and buttons trigger.
 
+use super::color_profile_dialog::ColorProfileDialog;
 use super::editor::Editor;
 use super::geometry::{Affine, Orthogonal, Resampling};
 use super::geometry_dialogs::{SizeDialog, SizeKind};
@@ -158,6 +159,10 @@ impl App {
                 tab.view.rulers = !tab.view.rulers;
             }
             Crop => self.crop(ctx),
+            ColorProfile => {
+                self.commit_active_session();
+                self.color_profile_dialog = Some(ColorProfileDialog::new(self.active_tab));
+            }
             Resize | CanvasSize => {
                 self.commit_active_session();
                 let original = self.tab().editor.document.dimensions();

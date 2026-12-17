@@ -243,6 +243,9 @@
             "image.flatten": {
               "$ref": "#/$defs/bindings"
             },
+            "image.color_profile": {
+              "$ref": "#/$defs/bindings"
+            },
             "layer.add": {
               "$ref": "#/$defs/bindings"
             },

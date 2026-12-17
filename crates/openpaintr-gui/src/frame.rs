@@ -800,6 +800,7 @@ impl App {
         self.color_dropdown_popup(ctx, ribbon);
         self.dialogs(ctx);
         self.paste_resize_dialog(ctx);
+        self.color_profile_dialog(ctx);
         self.geometry_dialogs(ctx);
         self.file_dialog_blocker(ctx);
         self.operation_dialog(ctx);

@@ -245,5 +245,7 @@ impl App {
         ui.menu_button(tr("layer"), |ui| self.layer_geometry_items(ui));
         ui.separator();
         self.shortcut_item(ui, Flatten, true);
+        ui.separator();
+        self.shortcut_item(ui, ColorProfile, true);
     }
 }

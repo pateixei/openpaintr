@@ -19,8 +19,9 @@ use std::{
 
 use clap::{CommandFactory as _, FromArgMatches as _, builder::PossibleValuesParser};
 use openpaintr_codecs::{CancelToken, Loss, OptionKind, OptionSpec, Registry, unsupported_format};
-use openpaintr_core::{Document, LayerProps, Pixel};
+use openpaintr_core::{BuiltinProfile, Document, LayerProps, Pixel};
 use openpaintr_engine::{
+    editor::Editor,
     files::{self, SaveFormat},
     geometry,
     operations::{self, ControlKind, Operation, ParamBag},
@@ -166,6 +167,21 @@ fn report(result: Result<(), Vec<String>>) -> ExitCode {
     }
 }
 
+/// The bytes of the profile that `spec` names: a built-in space or an ICC file.
+fn profile_bytes(spec: &str) -> io::Result<Vec<u8>> {
+    let built_in = match spec {
+        "srgb" => Some(BuiltinProfile::Srgb),
+        "adobe-rgb" => Some(BuiltinProfile::AdobeRgb),
+        "display-p3" => Some(BuiltinProfile::DisplayP3),
+        "prophoto-rgb" => Some(BuiltinProfile::ProPhotoRgb),
+        _ => None,
+    };
+    match built_in {
+        Some(profile) => Ok(profile.bytes().to_vec()),
+        None => files::read_profile(Path::new(spec)),
+    }
+}
+
 /// Says what was lost reading or writing the file at `path`.
 fn warn(path: &Path, losses: &[Loss]) {
     for loss in losses {
@@ -228,6 +244,18 @@ pub fn execute_with_operations(
         }),
         Command::Flip(args) => edit(&args.files, &|document| {
             geometry::orthogonal(&document, args.direction.into())
+        }),
+        Command::AssignProfile(args) => edit(&args.files, &|document| {
+            let profile = profile_bytes(&args.profile)?;
+            let mut editor = Editor::new(document);
+            editor.assign_profile(&profile)?;
+            Ok(editor.document)
+        }),
+        Command::ConvertProfile(args) => edit(&args.files, &|document| {
+            let profile = profile_bytes(&args.profile)?;
+            let mut editor = Editor::new(document);
+            editor.convert_profile(&profile, args.black_point_compensation)?;
+            Ok(editor.document)
         }),
         // A single layer is mostly wanted as an image.
         Command::ExportLayer(args) => transform(registry, &args.files, Some(PNG), &|document| {
