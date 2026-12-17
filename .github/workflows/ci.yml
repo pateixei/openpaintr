@@ -66,6 +66,46 @@ jobs:
           desktop-file-validate packaging/openpaintr.desktop
           python3 -c "import xml.etree.ElementTree as ET; ET.parse('packaging/openpaintr.xml')"
 
+  # The same four verification commands as `check`, on each Windows architecture.
+  windows:
+    name: Windows (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-latest
+          - arch: aarch64
+            runner: windows-11-arm
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the Rust toolchain
+        shell: bash
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt
+
+      - name: Cache Cargo downloads and build output
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: windows-${{ matrix.arch }}
+          cache-on-failure: true
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Run Clippy
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+
+      - name: Test
+        run: cargo test --locked --workspace --exclude openpaintr-plugins
+
+      - name: Test the CLI-only build
+        run: cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-engine -p openpaintr-codecs -p openpaintr-core -p openpaintr-platform
+
   plugin-sdk:
     name: Plugin SDK and test packages
     runs-on: ubuntu-latest
@@ -178,7 +218,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [check, deny, plugin-sdk]
+    needs: [check, windows, deny, plugin-sdk]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job succeeded

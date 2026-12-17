@@ -193,7 +193,11 @@ impl ColorPalette {
         let file = storage::config_file(PALETTE_FILE).ok().map(|path| {
             storage::migrate(
                 path,
-                storage::exe_adjacent(LEGACY_PALETTE_FILE),
+                storage::legacy_file(
+                    openpaintr_platform::UserDirectory::Config,
+                    Some(LEGACY_PALETTE_FILE),
+                    PALETTE_FILE,
+                ),
                 PALETTE_LIMIT,
             )
         });

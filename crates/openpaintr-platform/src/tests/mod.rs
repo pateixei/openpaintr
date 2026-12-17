@@ -637,3 +637,49 @@ fn system_plugin_dirs_on_each_system() {
     );
     assert_eq!(plugins(System::MacOs, &[]), mac_expected);
 }
+
+#[test]
+fn earlier_builds_are_found_where_they_kept_their_files() {
+    let legacy = |system, list: &[(&str, &str)], kind| {
+        let lookup = variables(list);
+        let env = Environment::new(&lookup, None);
+        legacy_user_dirs(system, &env, kind)
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+    };
+    let windows = [
+        ("APPDATA", r"C:\Users\a\AppData\Roaming"),
+        ("LOCALAPPDATA", r"C:\Users\a\AppData\Local"),
+    ];
+    // The settings were already where they are: same folder, other case.
+    assert!(legacy(System::Windows, &windows, UserDirectory::Config).is_empty());
+    // The recent files moved from the roaming to the local folder.
+    assert_eq!(
+        legacy(System::Windows, &windows, UserDirectory::State),
+        [r"C:\Users\a\AppData\Roaming/openpaintr"]
+    );
+    // A variable that earlier builds honored comes first.
+    let with_xdg = [
+        ("XDG_CONFIG_HOME", r"D:\cfg"),
+        ("APPDATA", r"C:\Users\a\AppData\Roaming"),
+    ];
+    assert_eq!(
+        legacy(System::Windows, &with_xdg, UserDirectory::Config),
+        [r"D:\cfg/openpaintr"]
+    );
+    // Linux did not change, and macOS moved from the XDG directories.
+    assert!(legacy(System::Linux, &[("HOME", "/home/a")], UserDirectory::Config).is_empty());
+    assert_eq!(
+        legacy(System::MacOs, &[("HOME", "/Users/a")], UserDirectory::State),
+        ["/Users/a/.local/state/openpaintr"]
+    );
+    assert_eq!(
+        legacy(
+            System::MacOs,
+            &[("HOME", "/Users/a")],
+            UserDirectory::Config
+        ),
+        ["/Users/a/.config/openpaintr"]
+    );
+}

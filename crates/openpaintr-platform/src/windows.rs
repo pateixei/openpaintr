@@ -23,6 +23,25 @@ pub(crate) fn user_dir(env: &Environment<'_>, kind: UserDirectory) -> Option<Pat
         .map(|root| root.join(NAME))
 }
 
+/// Where earlier builds from source kept every file: `XDG_CONFIG_HOME`,
+/// `XDG_STATE_HOME`, or `XDG_DATA_HOME` when set, and `%APPDATA%\openpaintr`.
+pub(crate) fn legacy_user_dirs(env: &Environment<'_>, kind: UserDirectory) -> Vec<PathBuf> {
+    let variable = match kind {
+        UserDirectory::Config => "XDG_CONFIG_HOME",
+        UserDirectory::State => "XDG_STATE_HOME",
+        UserDirectory::Data => "XDG_DATA_HOME",
+    };
+    let roaming = env.absolute(System::Windows, "APPDATA").or_else(|| {
+        env.absolute(System::Windows, "USERPROFILE")
+            .map(|profile| profile.join("AppData").join("Roaming"))
+    });
+    env.absolute(System::Windows, variable)
+        .into_iter()
+        .chain(roaming)
+        .map(|root| root.join("openpaintr"))
+        .collect()
+}
+
 /// `translations\` beside the executable, then the user's, which `data`
 /// replaces when set.
 pub(crate) fn translation_dirs(env: &Environment<'_>, data: Option<PathBuf>) -> Vec<PathBuf> {

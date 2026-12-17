@@ -104,7 +104,7 @@ impl GlobalSettings {
     }
 
     fn settings_path() -> io::Result<PathBuf> {
-        super::storage::config_file("settings.json")
+        super::storage::migrated_config_file("settings.json")
     }
 }
 

@@ -119,7 +119,11 @@ impl Shortcuts {
             Ok(path) => Self::load_with(
                 storage::migrate(
                     path,
-                    storage::exe_adjacent(LEGACY_FILE_NAME),
+                    storage::legacy_file(
+                        openpaintr_platform::UserDirectory::Config,
+                        Some(LEGACY_FILE_NAME),
+                        FILE_NAME,
+                    ),
                     storage::JSON_LIMIT,
                 ),
                 operations,

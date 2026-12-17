@@ -175,6 +175,41 @@ pub fn user_dir(system: System, env: &Environment<'_>, kind: UserDirectory) -> i
         .ok_or_else(|| io::ErrorKind::NotFound.into())
 }
 
+/// Where builds made before the platform layer kept the files of `kind` on
+/// `system`, in order of preference and without the current directory. Only
+/// the directories that differ from [`user_dir`] are listed, so a system whose
+/// answer did not change has none.
+pub fn legacy_user_dirs(
+    system: System,
+    env: &Environment<'_>,
+    kind: UserDirectory,
+) -> Vec<PathBuf> {
+    let current = user_dir(system, env, kind).ok();
+    let same = |path: &Path| {
+        current.as_ref().is_some_and(|current| {
+            let (a, b) = (current.to_string_lossy(), path.to_string_lossy());
+            // Windows and macOS file systems ignore case.
+            if system == System::Linux {
+                a == b
+            } else {
+                a.to_lowercase() == b.to_lowercase()
+            }
+        })
+    };
+    let found = match system {
+        System::Linux => Vec::new(),
+        System::Windows => windows::legacy_user_dirs(env, kind),
+        System::MacOs => macos::legacy_user_dirs(env, kind),
+    };
+    let mut kept: Vec<PathBuf> = Vec::new();
+    for path in found {
+        if !same(&path) && !kept.contains(&path) {
+            kept.push(path);
+        }
+    }
+    kept
+}
+
 /// Directories that may add or override translation catalogs, later ones
 /// winning. The working directory is never searched.
 pub fn translation_dirs(system: System, env: &Environment<'_>) -> Vec<PathBuf> {

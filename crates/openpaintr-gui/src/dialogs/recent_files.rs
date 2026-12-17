@@ -2,8 +2,7 @@ use std::io;
 use std::path::PathBuf;
 
 use crate::storage::{
-    JSON_LIMIT, JsonWrite, UserFile, exe_adjacent, migrate, read_json, state_file,
-    write_json_atomic,
+    JSON_LIMIT, JsonWrite, UserFile, legacy_file, migrate, read_json, state_file, write_json_atomic,
 };
 
 const RECENT_FILE: &str = "recent.json";
@@ -22,7 +21,17 @@ impl RecentFiles {
     pub fn from_user_files() -> Self {
         state_file(RECENT_FILE).map_or_else(
             |_| Self::default(),
-            |path| Self::load(migrate(path, exe_adjacent(LEGACY_RECENT_FILE), JSON_LIMIT)),
+            |path| {
+                Self::load(migrate(
+                    path,
+                    legacy_file(
+                        openpaintr_platform::UserDirectory::State,
+                        Some(LEGACY_RECENT_FILE),
+                        RECENT_FILE,
+                    ),
+                    JSON_LIMIT,
+                ))
+            },
         )
     }
 

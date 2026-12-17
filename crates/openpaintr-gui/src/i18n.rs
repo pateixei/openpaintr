@@ -212,7 +212,7 @@ impl Locale {
     }
 
     fn settings_path() -> io::Result<PathBuf> {
-        super::storage::config_file("language.json")
+        super::storage::migrated_config_file("language.json")
     }
 
     pub fn save(self) -> io::Result<()> {
