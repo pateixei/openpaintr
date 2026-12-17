@@ -120,6 +120,52 @@ impl App {
         rejected
     }
 
+    /// Takes the installed fonts once their search finishes. A chosen family that
+    /// is not among them stays chosen and is reported once, since the default is
+    /// drawn in its place until it is installed again.
+    fn poll_font_discovery(&mut self) {
+        use std::sync::mpsc::TryRecvError;
+
+        let Some(receiver) = &self.font_loader else {
+            return;
+        };
+        let discovery = match receiver.try_recv() {
+            Ok(discovery) => discovery,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                self.font_loader = None;
+                return;
+            }
+        };
+        self.font_loader = None;
+        self.set_installed_fonts(&discovery.families);
+    }
+
+    /// Takes the Text tool's options, and keeps the family for the next run.
+    pub(super) fn set_text_params(&mut self, params: super::text_tool::TextParams) {
+        let changed = self.tool_settings.text_params().family != params.family;
+        let family = params.family.clone();
+        self.tool_settings.set_text_params(params);
+        if changed && let Err(error) = super::text_family::save(&family) {
+            let message = i18n::format("settings-save-error", &[&error]);
+            self.show_error(message);
+        }
+    }
+
+    /// Lists `families` in the Text tool.
+    pub(super) fn set_installed_fonts(
+        &mut self,
+        families: &[openpaintr_engine::installed_fonts::InstalledFamily],
+    ) {
+        self.font_catalog.set_installed(families);
+        self.font_picker.reset();
+        let family = self.tool_settings.text_params().family;
+        if !self.font_catalog.offers(&family) && !self.font_missing_reported {
+            self.font_missing_reported = true;
+            self.show_notice(tr("text-font-missing").replace("{0}", &family), false, None);
+        }
+    }
+
     /// Takes the installed packages once their background load finishes, and
     /// reports each problem in the status bar with one message.
     #[cfg(feature = "plugins")]
@@ -176,6 +222,7 @@ impl App {
         self.locale.with(|| {
             #[cfg(feature = "plugins")]
             self.poll_plugin_load(ctx);
+            self.poll_font_discovery();
             self.apply_pending_operations();
             self.localized_frame(ctx);
         });

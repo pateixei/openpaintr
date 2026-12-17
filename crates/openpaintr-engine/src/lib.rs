@@ -14,6 +14,7 @@ pub mod floating;
 pub mod geometry;
 pub mod glyph_outlines;
 pub mod gradient_tool;
+pub mod installed_fonts;
 pub mod operations;
 pub mod paint;
 pub mod render_settings;

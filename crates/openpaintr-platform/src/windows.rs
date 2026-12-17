@@ -45,20 +45,17 @@ pub(crate) fn system_plugin_dirs(env: &Environment<'_>) -> Vec<PathBuf> {
     vec![base.join(NAME).join("plugins")]
 }
 
-pub(crate) const FONT_FILES: &[(&str, &str, &str)] = &[
-    (
-        "Arial",
-        "C:\\Windows\\Fonts\\arial.ttf",
-        "C:\\Windows\\Fonts\\arialbd.ttf",
-    ),
-    (
-        "Times New Roman",
-        "C:\\Windows\\Fonts\\times.ttf",
-        "C:\\Windows\\Fonts\\timesbd.ttf",
-    ),
-    (
-        "Courier New",
-        "C:\\Windows\\Fonts\\cour.ttf",
-        "C:\\Windows\\Fonts\\courbd.ttf",
-    ),
-];
+/// The per-user `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and `%WINDIR%\Fonts`
+/// (`C:\Windows` when `WINDIR` is unset or relative).
+pub(crate) fn font_dirs(env: &Environment<'_>) -> Vec<PathBuf> {
+    let windows = env
+        .absolute(System::Windows, "WINDIR")
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let mut directories: Vec<PathBuf> = env
+        .absolute(System::Windows, "LOCALAPPDATA")
+        .map(|local| local.join("Microsoft").join("Windows").join("Fonts"))
+        .into_iter()
+        .collect();
+    directories.push(windows.join("Fonts"));
+    directories
+}

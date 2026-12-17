@@ -1,7 +1,8 @@
+use super::font_picker::FontPicker;
 use super::gradient_tool::{GradientChannelMode, GradientParams, GradientRepeat, GradientShape};
 use super::i18n::text as tr;
 use super::session::ActiveSession;
-use super::text_tool::{TextAlign, TextParams};
+use super::text_tool::{FontCatalog, TextAlign, TextParams};
 use super::theme::Theme;
 use super::tolerance::{AlphaMatchMode, FillPattern, StrokeBlend};
 use super::tools::ToolContext;
@@ -11,7 +12,7 @@ use super::vector_tools::{
 };
 use super::widgets::enum_combo;
 use super::widgets::translated;
-use super::{App, MAX_BRUSH_DIAMETER, MAX_OUTLINE_THICKNESS, text_tool, tool_icons, tools};
+use super::{App, MAX_BRUSH_DIAMETER, MAX_OUTLINE_THICKNESS, tool_icons, tools};
 use eframe::egui;
 use eframe::egui::RichText;
 
@@ -257,20 +258,12 @@ impl App {
 
     pub(super) fn text_controls(
         ui: &mut egui::Ui,
-        families: &[String],
+        fonts: &FontCatalog,
+        picker: &mut FontPicker,
         p: &mut TextParams,
     ) -> bool {
         let mut changed = false;
-        let prev_f = p.family.clone();
-        egui::ComboBox::from_id_salt("text_family")
-            .width(115.0)
-            .selected_text(family_name(&p.family))
-            .show_ui(ui, |ui| {
-                for fam in families {
-                    ui.selectable_value(&mut p.family, fam.clone(), family_name(fam));
-                }
-            });
-        changed |= p.family != prev_f;
+        changed |= picker.show(ui, fonts, &mut p.family);
         changed |= ui
             .add(
                 egui::DragValue::new(&mut p.size_px)
@@ -473,8 +466,4 @@ pub(crate) fn shape_grid_ui(ui: &mut egui::Ui, kind: &mut ShapeKind) -> bool {
             }
         });
     changed
-}
-
-fn family_name(family: &str) -> &str {
-    text_tool::family_label_key(family).map_or(family, tr)
 }

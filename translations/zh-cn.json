@@ -794,5 +794,9 @@
   "color-profile-unusable": "无法使用此图像的颜色配置文件，因此按 sRGB 显示。文件会保留该配置文件。",
   "color-profile-converted-paste": "粘贴的颜色已转换为文档的颜色配置文件。",
   "color-profile-converted-import": "导入的图层已转换为文档的颜色配置文件。",
-  "loss.hdr-not-tone-mapped": "该文件的颜色面向高动态范围显示器，此处未经色调映射直接显示，因此看起来偏灰暗。"
+  "loss.hdr-not-tone-mapped": "该文件的颜色面向高动态范围显示器，此处未经色调映射直接显示，因此看起来偏灰暗。",
+  "font-search": "搜索字体",
+  "font-no-match": "没有匹配的字体",
+  "font-missing-mark": "{0}（未安装）",
+  "text-font-missing": "字体“{0}”未安装，重新安装之前将使用默认字体。"
 }

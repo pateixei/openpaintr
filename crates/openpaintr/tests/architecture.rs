@@ -78,6 +78,7 @@ const RULES: &[Rule] = &[
             "arabic_reshaper",
             "emath",
             "epaint",
+            "fontdb",
             "jflib-gfx",
             "serde",
             "tempfile",

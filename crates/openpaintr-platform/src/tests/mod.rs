@@ -308,28 +308,70 @@ fn memory_is_read_from_the_mem_total_line() {
 }
 
 #[test]
-fn every_system_has_its_own_fonts() {
-    assert!(
-        font_files(System::Linux)
+fn every_system_names_its_font_directories() {
+    let paths = |system, list: &[(&str, &str)]| {
+        let lookup = variables(list);
+        let env = Environment::new(&lookup, None);
+        font_dirs(system, &env)
             .iter()
-            .all(|(_, regular, _)| regular.starts_with("/usr/share/fonts/"))
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        paths(System::Linux, &[("HOME", "/home/a")]),
+        [
+            "/home/a/.fonts",
+            "/home/a/.local/share/fonts",
+            "/usr/local/share/fonts",
+            "/usr/share/fonts"
+        ]
     );
-    assert!(
-        font_files(System::Linux)
-            .iter()
-            .any(|(_, regular, _)| regular.contains("dejavu-sans-fonts"))
+    assert_eq!(
+        paths(
+            System::Linux,
+            &[
+                ("HOME", "/home/a"),
+                ("XDG_DATA_HOME", "/data"),
+                ("XDG_DATA_DIRS", "/opt/share:relative:/usr/share"),
+            ]
+        ),
+        [
+            "/home/a/.fonts",
+            "/data/fonts",
+            "/opt/share/fonts",
+            "/usr/share/fonts"
+        ]
     );
-    assert!(
-        font_files(System::Linux)
-            .iter()
-            .any(|(_, regular, _)| regular.contains("/TTF/"))
+    assert_eq!(
+        paths(
+            System::Windows,
+            &[
+                ("LOCALAPPDATA", r"C:\Users\a\AppData\Local"),
+                ("WINDIR", r"D:\Win")
+            ]
+        ),
+        [
+            r"C:\Users\a\AppData\Local/Microsoft/Windows/Fonts",
+            r"D:\Win/Fonts"
+        ]
     );
-    assert!(
-        font_files(System::Windows)
-            .iter()
-            .all(|(_, regular, _)| regular.starts_with("C:\\Windows\\Fonts\\"))
+    assert_eq!(
+        paths(System::Windows, &[("WINDIR", "relative")]),
+        [r"C:\Windows/Fonts"]
     );
-    assert!(font_files(System::MacOs).is_empty());
+    assert_eq!(
+        paths(System::MacOs, &[("HOME", "/Users/a")]),
+        [
+            "/Users/a/Library/Fonts",
+            "/Library/Fonts",
+            "/System/Library/Fonts"
+        ]
+    );
+    // Without a home, only the system's own directories remain.
+    assert_eq!(
+        paths(System::MacOs, &[]),
+        ["/Library/Fonts", "/System/Library/Fonts"]
+    );
 }
 
 #[test]

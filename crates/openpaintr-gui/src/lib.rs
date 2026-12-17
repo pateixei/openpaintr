@@ -17,6 +17,8 @@ mod dialogs;
 mod file_actions;
 mod file_dialog;
 mod flash;
+mod font_picker;
+mod fonts_loader;
 mod frame;
 mod geometry_dialogs;
 mod glass;
@@ -39,6 +41,7 @@ mod session;
 mod session_handles;
 mod shortcuts;
 mod storage;
+mod text_family;
 mod theme;
 mod thumbnails;
 mod tool;
@@ -157,6 +160,11 @@ fn start(
     app.locale = locale;
     creation.egui_ctx.set_fonts(i18n::fonts(locale));
     app.font_catalog = FontCatalog::preferring(locale.prefers_simplified_chinese());
+    if let Some(family) = text_family::load() {
+        let mut params = app.tool_settings.text_params();
+        params.family = family;
+        app.tool_settings.set_text_params(params);
+    }
     app.locale.with(|| {
         // Set first, so that an error found below replaces it.
         if let Some((failed, why)) = failure {
@@ -224,6 +232,11 @@ struct App {
     tool_size_popup: bool,
     tool_settings: ToolSettings,
     font_catalog: FontCatalog,
+    font_picker: font_picker::FontPicker,
+    /// The installed fonts being found; the result arrives once.
+    font_loader: Option<std::sync::mpsc::Receiver<openpaintr_engine::installed_fonts::Discovery>>,
+    /// Whether the missing saved family was already reported.
+    font_missing_reported: bool,
     settings: GlobalSettings,
     /// The renderer drawing the window, for the Credits window.
     renderer: renderer::ActiveRenderer,
@@ -298,6 +311,9 @@ impl App {
             tool_size_popup: false,
             tool_settings: ToolSettings::default(),
             font_catalog: FontCatalog::new(),
+            font_picker: font_picker::FontPicker::default(),
+            font_loader: (!cfg!(test)).then(|| fonts_loader::spawn(ctx.clone())),
+            font_missing_reported: false,
             settings,
             renderer: renderer::ActiveRenderer::default(),
             checker,

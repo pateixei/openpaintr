@@ -40,8 +40,8 @@ impl ToolController for DrawingTool {
             }
             _ => {
                 let mut params = app.tool_settings.text_params();
-                if App::text_controls(ui, &app.font_catalog.families, &mut params) {
-                    app.tool_settings.set_text_params(params);
+                if App::text_controls(ui, &app.font_catalog, &mut app.font_picker, &mut params) {
+                    app.set_text_params(params);
                 }
             }
         }

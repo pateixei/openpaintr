@@ -23,6 +23,8 @@ emath.workspace = true
 epaint.workspace = true
 # Glyph outlines from the same font library egui lays text out with.
 ab_glyph.workspace = true
+# Describes the installed fonts without loading them.
+fontdb.workspace = true
 arabic_reshaper.workspace = true
 unicode-bidi.workspace = true
 serde.workspace = true

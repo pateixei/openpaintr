@@ -197,13 +197,13 @@ pub fn system_plugin_dirs(system: System, env: &Environment<'_>) -> Vec<PathBuf>
     }
 }
 
-/// Families of fonts installed with the system that the Text tool knows, each
-/// with its regular and bold files, which may be missing.
-pub fn font_files(system: System) -> &'static [(&'static str, &'static str, &'static str)] {
+/// Directories that hold installed fonts, in order of preference: the user's
+/// first. They are returned whether or not they exist on disk.
+pub fn font_dirs(system: System, env: &Environment<'_>) -> Vec<PathBuf> {
     match system {
-        System::Linux => linux::FONT_FILES,
-        System::Windows => windows::FONT_FILES,
-        System::MacOs => macos::FONT_FILES,
+        System::Linux => linux::font_dirs(env),
+        System::Windows => windows::font_dirs(env),
+        System::MacOs => macos::font_dirs(env),
     }
 }
 

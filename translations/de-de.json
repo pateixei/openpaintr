@@ -794,5 +794,9 @@
   "color-profile-unusable": "Das Farbprofil dieses Bildes kann nicht verwendet werden, daher wird es als sRGB angezeigt. Die Datei behält es.",
   "color-profile-converted-paste": "Die eingefügten Farben wurden in das Farbprofil des Dokuments umgerechnet.",
   "color-profile-converted-import": "Die importierten Ebenen wurden in das Farbprofil des Dokuments umgerechnet.",
-  "loss.hdr-not-tone-mapped": "Die Farben der Datei sind für ein HDR-Display gedacht und werden ohne Tonwertzuordnung angezeigt, daher wirken sie blass."
+  "loss.hdr-not-tone-mapped": "Die Farben der Datei sind für ein HDR-Display gedacht und werden ohne Tonwertzuordnung angezeigt, daher wirken sie blass.",
+  "font-search": "Schriftarten suchen",
+  "font-no-match": "Keine Schriftart passt",
+  "font-missing-mark": "{0} (nicht installiert)",
+  "text-font-missing": "Die Schriftart „{0}“ ist nicht installiert. Bis zur erneuten Installation wird die Standardschrift verwendet."
 }

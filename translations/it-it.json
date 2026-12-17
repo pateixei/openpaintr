@@ -794,5 +794,9 @@
   "color-profile-unusable": "Il profilo colore di questa immagine non può essere usato, quindi viene mostrata come sRGB. Il file lo conserva.",
   "color-profile-converted-paste": "I colori incollati sono stati convertiti nel profilo colore del documento.",
   "color-profile-converted-import": "I livelli importati sono stati convertiti nel profilo colore del documento.",
-  "loss.hdr-not-tone-mapped": "I colori del file sono pensati per uno schermo ad alta gamma dinamica e vengono mostrati senza tone mapping, quindi appaiono spenti."
+  "loss.hdr-not-tone-mapped": "I colori del file sono pensati per uno schermo ad alta gamma dinamica e vengono mostrati senza tone mapping, quindi appaiono spenti.",
+  "font-search": "Cerca font",
+  "font-no-match": "Nessun font corrisponde",
+  "font-missing-mark": "{0} (non installato)",
+  "text-font-missing": "Il font «{0}» non è installato. Si usa il font predefinito finché non viene reinstallato."
 }

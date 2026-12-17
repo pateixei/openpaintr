@@ -1,10 +1,10 @@
 use super::scripts;
-use std::{fs, path::Path, sync::Arc};
+use std::sync::Arc;
 
 use emath::{Align, Vec2, vec2};
 use epaint::{
     Color32, FontFamily, FontId, Stroke,
-    text::{FontData, Fonts, Galley, Glyph, LayoutJob, LayoutSection, TextFormat},
+    text::{FontData, FontDefinitions, Fonts, Galley, Glyph, LayoutJob, LayoutSection, TextFormat},
 };
 use gfx::{RULE_NONZERO, path::Path as GfxPath};
 use openpaintr_core::Pixel;
@@ -12,6 +12,7 @@ use openpaintr_core::Pixel;
 use super::{
     drag::HandleDrag,
     glyph_outlines::OutlineFonts,
+    installed_fonts::{FaceSource, InstalledFamily, MAX_FONT_FILE},
     paint::{self, Paint},
     render_settings::{AaMode, TextStyle},
     selection::{Point, Selection},
@@ -48,9 +49,19 @@ impl TextAlign {
 }
 
 pub struct FontCatalog {
+    /// The built-in families first, then the installed ones by name.
     pub families: Vec<String>,
     /// Families whose bold file was found.
     bold_families: Vec<String>,
+    simplified_chinese: bool,
+    /// The families found installed, whether or not their fonts are loaded.
+    installed: Vec<InstalledFamily>,
+    /// The definitions of the built-in fonts and the installed families that
+    /// were used.
+    definitions: FontDefinitions,
+    loaded: Vec<String>,
+    /// Families whose files could not be read, with the reason.
+    failed: Vec<String>,
     fonts: Fonts,
     outlines: OutlineFonts,
 }
@@ -80,56 +91,173 @@ impl FontCatalog {
         Self::preferring(false)
     }
 
-    /// The fonts of the system and the bundled ones, with Chinese forms of
-    /// shared characters first if `simplified_chinese`.
+    /// The bundled fonts, with Chinese forms of shared characters first if
+    /// `simplified_chinese`. The installed families come with
+    /// [`Self::set_installed`].
     pub fn preferring(simplified_chinese: bool) -> Self {
-        let candidates = openpaintr_platform::font_files(openpaintr_platform::System::CURRENT);
-        Self::from_candidates(simplified_chinese, candidates)
-    }
-
-    fn from_candidates(simplified_chinese: bool, candidates: &[(&str, &str, &str)]) -> Self {
-        let mut defs = scripts::fonts(simplified_chinese);
-        let mut families = vec![DEFAULT_FAMILY.to_owned(), MONOSPACE_FAMILY.to_owned()];
-        // Family name, regular file, and bold file.
-        let mut add = |key: &str, path: &str| {
-            let path = Path::new(path);
-            if !path.is_file() {
-                return false;
-            }
-            let Ok(bytes) = fs::read(path) else {
-                return false;
-            };
-            defs.font_data
-                .insert(key.to_owned(), Arc::new(FontData::from_owned(bytes)));
-            let mut family = vec![key.to_owned()];
-            family.extend(defs.families[&FontFamily::Proportional].iter().cloned());
-            defs.families
-                .insert(FontFamily::Name(Arc::from(key)), family);
-            true
-        };
-        let mut bold_families = Vec::new();
-        for &(name, regular, bold) in candidates {
-            if families.iter().any(|existing| existing == name) {
-                continue;
-            }
-            if add(name, regular) {
-                families.push(name.to_owned());
-                // A variable font is often linked under both names, and its
-                // default instance is not bold.
-                let distinct = fs::canonicalize(regular).ok() != fs::canonicalize(bold).ok();
-                if distinct && add(&bold_key(name), bold) {
-                    bold_families.push(name.to_owned());
-                }
-            }
-        }
-        let outlines = OutlineFonts::new(defs.clone());
-        let fonts = Fonts::new(4096, Default::default(), defs);
+        let definitions = scripts::fonts(simplified_chinese);
+        let outlines = OutlineFonts::new(definitions.clone());
+        let fonts = Fonts::new(4096, Default::default(), definitions.clone());
         Self {
-            families,
-            bold_families,
+            families: vec![DEFAULT_FAMILY.to_owned(), MONOSPACE_FAMILY.to_owned()],
+            bold_families: Vec::new(),
+            simplified_chinese,
+            installed: Vec::new(),
+            definitions,
+            loaded: Vec::new(),
+            failed: Vec::new(),
             fonts,
             outlines,
         }
+    }
+
+    /// The installed families found by [`crate::installed_fonts::discover`].
+    /// Families already loaded stay loaded if they are still installed.
+    pub fn set_installed(&mut self, installed: &[InstalledFamily]) {
+        let before = std::mem::take(&mut self.installed);
+        self.installed = installed
+            .iter()
+            .filter(|family| !is_built_in(&family.name))
+            .cloned()
+            .collect();
+        self.failed.clear();
+        self.families.truncate(2);
+        self.families
+            .extend(self.installed.iter().map(|family| family.name.clone()));
+        // What stays loaded is what is still installed in the same files.
+        let kept: Vec<String> = self
+            .loaded
+            .iter()
+            .filter(|name| {
+                let find =
+                    |list: &[InstalledFamily]| list.iter().find(|f| &f.name == *name).cloned();
+                find(&before).is_some() && find(&before) == find(&self.installed)
+            })
+            .cloned()
+            .collect();
+        if kept.len() != self.loaded.len() {
+            self.reload(kept);
+        }
+    }
+
+    /// An empty catalog that lists the same installed families, for previews
+    /// that must not keep every font they show loaded in this one.
+    pub fn scratch(&self) -> Self {
+        let mut scratch = Self::preferring(self.simplified_chinese);
+        scratch.set_installed(&self.installed);
+        scratch
+    }
+
+    /// How many installed families are loaded.
+    pub fn loaded_count(&self) -> usize {
+        self.loaded.len()
+    }
+
+    /// `text` drawn in `family` as white pixels whose alpha is the coverage, on a
+    /// transparent area of `size`, for a preview of the family.
+    pub fn sample(&mut self, family: &str, text: &str, size_px: f32, size: Point) -> Vec<Pixel> {
+        let mut session = TextSession::new(
+            vec2(2.0, 2.0),
+            Pixel([255, 255, 255, 255]),
+            TextParams {
+                family: family.to_owned(),
+                size_px,
+                ..TextParams::default()
+            },
+        );
+        session.text = text.to_owned();
+        let base = vec![Pixel::default(); size.0 as usize * size.1 as usize];
+        session.render_preview(
+            self,
+            &base,
+            size,
+            None,
+            AaMode::Analytical,
+            TextStyle::Smooth,
+        )
+    }
+
+    /// The installed families, whether loaded or not.
+    pub fn installed(&self) -> &[InstalledFamily] {
+        &self.installed
+    }
+
+    /// Whether `name` is a family that can be drawn with: a built-in one, or
+    /// an installed one whose files could be read so far.
+    pub fn offers(&self, name: &str) -> bool {
+        name.is_empty() || self.families.iter().any(|family| family == name)
+    }
+
+    /// Whether the files of `name` were found unreadable when it was first used.
+    pub fn failed(&self, name: &str) -> bool {
+        self.failed.iter().any(|family| family == name)
+    }
+
+    /// Loads the fonts of an installed family if it was not yet; built-in and
+    /// unknown names need nothing. A family whose file cannot be read is
+    /// removed from the list, so that it falls back to the default.
+    pub fn ensure_loaded(&mut self, name: &str) {
+        if is_built_in(name) || self.loaded.iter().any(|loaded| loaded == name) || self.failed(name)
+        {
+            return;
+        }
+        let Some(family) = self
+            .installed
+            .iter()
+            .find(|family| family.name == name)
+            .cloned()
+        else {
+            return;
+        };
+        let Some(regular) = read_face(&family.regular) else {
+            self.families.retain(|existing| existing != name);
+            self.failed.push(name.to_owned());
+            return;
+        };
+        self.insert(name, regular);
+        let bold = family
+            .bold
+            .as_ref()
+            .and_then(read_face)
+            .inspect(|bold| self.insert(&bold_key(name), bold.clone()));
+        if bold.is_some() {
+            self.bold_families.push(name.to_owned());
+        }
+        self.loaded.push(name.to_owned());
+        self.rebuild();
+    }
+
+    /// Loads exactly the families in `names` again, from the files found.
+    fn reload(&mut self, names: Vec<String>) {
+        self.definitions = scripts::fonts(self.simplified_chinese);
+        self.loaded.clear();
+        self.bold_families.clear();
+        self.rebuild();
+        for name in names {
+            self.ensure_loaded(&name);
+        }
+    }
+
+    fn insert(&mut self, key: &str, data: FontData) {
+        self.definitions
+            .font_data
+            .insert(key.to_owned(), Arc::new(data));
+        let mut family = vec![key.to_owned()];
+        family.extend(
+            self.definitions.families[&FontFamily::Proportional]
+                .iter()
+                .cloned(),
+        );
+        // The built-in fonts are fallbacks for characters a face lacks.
+        family.dedup();
+        self.definitions
+            .families
+            .insert(FontFamily::Name(Arc::from(key)), family);
+    }
+
+    fn rebuild(&mut self) {
+        self.outlines = OutlineFonts::new(self.definitions.clone());
+        self.fonts = Fonts::new(4096, Default::default(), self.definitions.clone());
     }
 
     fn font_family(&self, name: &str) -> FontFamily {
@@ -200,6 +328,19 @@ impl FontCatalog {
         let resolution = layout_resolution(session.params.size_px);
         self.fonts.with_pixels_per_point(resolution).layout_job(job)
     }
+}
+
+/// Whether `name` is one of the built-in families.
+fn is_built_in(name: &str) -> bool {
+    matches!(name, DEFAULT_FAMILY | MONOSPACE_FAMILY)
+}
+
+/// The data of one face of an installed font file, if it can be read.
+fn read_face(source: &FaceSource) -> Option<FontData> {
+    let bytes = crate::files::read_capped(&source.path, MAX_FONT_FILE).ok()?;
+    let mut data = FontData::from_owned(bytes);
+    data.index = source.index;
+    Some(data)
 }
 
 /// The font definition name of a family's bold file.
@@ -356,6 +497,7 @@ impl TextSession {
             self.last_bounds = vec2(12.0, self.params.size_px.max(12.0));
             return Vec::new();
         }
+        catalog.ensure_loaded(&self.params.family);
         let (family, simulate_bold) = catalog.face(&self.params, style);
         let galley = catalog.layout(self, family.clone());
         self.last_bounds = galley.size().max(vec2(12.0, self.params.size_px.max(12.0)));
@@ -649,66 +791,66 @@ mod tests {
         );
     }
 
+    /// A checksum of the pixels of text drawn in `family`.
+    fn drawn(family: &str, bold: bool, aa_mode: AaMode, style: TextStyle) -> u64 {
+        let mut catalog = FontCatalog::new();
+        let size = (120, 40);
+        let base = vec![Pixel::default(); (size.0 * size.1) as usize];
+        let mut session = TextSession::new(
+            vec2(3.0, 4.0),
+            Pixel([200, 40, 90, 255]),
+            TextParams {
+                family: family.to_owned(),
+                size_px: 22.0,
+                bold,
+                underline: true,
+                ..TextParams::default()
+            },
+        );
+        session.text = "Hamburgefonstiv 0123".to_owned();
+        let pixels = session.render_preview(&mut catalog, &base, size, None, aa_mode, style);
+        pixels
+            .iter()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, pixel| {
+                pixel.0.iter().fold(hash, |hash, &byte| {
+                    (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
+                })
+            })
+    }
+
+    /// The bundled families draw as they did before the installed fonts were
+    /// discovered (rule F1).
     #[test]
-    fn font_catalog_deduplicates_families_and_falls_back_past_missing_paths() {
-        let dir =
-            std::env::temp_dir().join(format!("openpaintr-font-dedup-{}", std::process::id()));
-        struct Guard(std::path::PathBuf);
-        impl Drop for Guard {
-            fn drop(&mut self) {
-                let _ = fs::remove_dir_all(&self.0);
+    fn bundled_families_draw_as_before() {
+        let mut found = Vec::new();
+        for family in [DEFAULT_FAMILY, MONOSPACE_FAMILY] {
+            for bold in [false, true] {
+                for aa_mode in [AaMode::Analytical, AaMode::Ssaa4x4] {
+                    for style in [TextStyle::Sharp, TextStyle::Smooth] {
+                        found.push(drawn(family, bold, aa_mode, style));
+                    }
+                }
             }
         }
-        let _guard = Guard(dir.clone());
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).expect("temp dir");
-
-        // Copy a bundled font to two distinct files on disk so the test does
-        // not depend on any system font layout.
-        let base_defs = scripts::fonts(false);
-        let bytes = base_defs
-            .font_data
-            .values()
-            .next()
-            .expect("bundled font")
-            .font
-            .as_ref();
-        let first = dir.join("First.ttf");
-        let second = dir.join("Second.ttf");
-        let missing = dir.join("Missing.ttf");
-        fs::write(&first, bytes).expect("first font");
-        fs::write(&second, bytes).expect("second font");
-
-        let first_s = first.to_str().expect("utf8");
-        let second_s = second.to_str().expect("utf8");
-        let missing_s = missing.to_str().expect("utf8");
-        let catalog = FontCatalog::from_candidates(
-            false,
-            &[
-                ("FallbackFamily", missing_s, missing_s),
-                ("FallbackFamily", second_s, second_s),
-                ("DuplicateFamily", first_s, first_s),
-                ("DuplicateFamily", second_s, second_s),
-            ],
-        );
-
-        assert_eq!(
-            catalog
-                .families
-                .iter()
-                .filter(|name| name.as_str() == "FallbackFamily")
-                .count(),
-            1,
-            "missing candidate path should fall through to later path for the same family"
-        );
-        assert_eq!(
-            catalog
-                .families
-                .iter()
-                .filter(|name| name.as_str() == "DuplicateFamily")
-                .count(),
-            1,
-            "existing duplicate paths for the same family must be registered only once"
-        );
+        assert_eq!(found, GOLDEN_BUNDLED);
     }
+
+    const GOLDEN_BUNDLED: [u64; 16] = [
+        3750001488357648468,
+        16546391022878455803,
+        9094349795657510375,
+        6325323132943564663,
+        12898165264624965711,
+        430765341525341231,
+        18103255839161266114,
+        595764146858100226,
+        7088994988272535799,
+        4943313370088218621,
+        7712455209753052328,
+        11406322619023860570,
+        3083288596886673579,
+        10985376529964600295,
+        10936584445823587582,
+        16223443512987756510,
+    ];
 }

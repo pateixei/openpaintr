@@ -65,77 +65,22 @@ pub(crate) fn system_plugin_dirs(env: &Environment<'_>) -> Vec<PathBuf> {
     directories
 }
 
-pub(crate) const FONT_FILES: &[(&str, &str, &str)] = &[
-    // Debian / Ubuntu
-    (
-        "DejaVu Sans",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    ),
-    (
-        "DejaVu Serif",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
-    ),
-    (
-        "Liberation Sans",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-    ),
-    (
-        "Ubuntu",
-        "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
-        "/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf",
-    ),
-    // Fedora / RHEL
-    (
-        "DejaVu Sans",
-        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
-        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
-    ),
-    (
-        "DejaVu Serif",
-        "/usr/share/fonts/dejavu-serif-fonts/DejaVuSerif.ttf",
-        "/usr/share/fonts/dejavu-serif-fonts/DejaVuSerif-Bold.ttf",
-    ),
-    (
-        "Liberation Sans",
-        "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Bold.ttf",
-    ),
-    // openSUSE
-    (
-        "DejaVu Sans",
-        "/usr/share/fonts/truetype/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/DejaVuSans-Bold.ttf",
-    ),
-    (
-        "DejaVu Serif",
-        "/usr/share/fonts/truetype/DejaVuSerif.ttf",
-        "/usr/share/fonts/truetype/DejaVuSerif-Bold.ttf",
-    ),
-    (
-        "Liberation Sans",
-        "/usr/share/fonts/truetype/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/truetype/LiberationSans-Bold.ttf",
-    ),
-    // Arch Linux
-    (
-        "DejaVu Sans",
-        "/usr/share/fonts/TTF/DejaVuSans.ttf",
-        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-    ),
-    (
-        "DejaVu Serif",
-        "/usr/share/fonts/TTF/DejaVuSerif.ttf",
-        "/usr/share/fonts/TTF/DejaVuSerif-Bold.ttf",
-    ),
-    (
-        "Liberation Sans",
-        "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
-        "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
-    ),
-];
+/// `~/.fonts`, `fonts/` in the user's data directory, and in each entry of
+/// `XDG_DATA_DIRS`. Earlier entries win when two files hold the same face.
+pub(crate) fn font_dirs(env: &Environment<'_>) -> Vec<PathBuf> {
+    let home = env.absolute(System::Linux, "HOME");
+    let data_home = env
+        .absolute(System::Linux, "XDG_DATA_HOME")
+        .or_else(|| home.as_ref().map(|home| home.join(".local/share")));
+    let mut directories: Vec<PathBuf> = home.map(|home| home.join(".fonts")).into_iter().collect();
+    directories.extend(data_home.map(|base| base.join("fonts")));
+    directories.extend(
+        xdg_data_dirs(env)
+            .into_iter()
+            .map(|base| base.join("fonts")),
+    );
+    directories
+}
 
 /// The physical memory in bytes, from the `MemTotal` line of `/proc/meminfo`.
 pub fn mem_total(meminfo: &str) -> Option<u64> {

@@ -43,6 +43,13 @@ pub(crate) fn system_plugin_dirs() -> Vec<PathBuf> {
     ]
 }
 
-/// The Text tool's fixed list has no macOS fonts yet; the system fonts item
-/// replaces the list with discovery.
-pub(crate) const FONT_FILES: &[(&str, &str, &str)] = &[];
+/// `~/Library/Fonts`, `/Library/Fonts`, and `/System/Library/Fonts`.
+pub(crate) fn font_dirs(env: &Environment<'_>) -> Vec<PathBuf> {
+    let mut directories: Vec<PathBuf> = env
+        .absolute(System::MacOs, "HOME")
+        .map(|home| home.join("Library").join("Fonts"))
+        .into_iter()
+        .collect();
+    directories.extend(["/Library/Fonts", "/System/Library/Fonts"].map(PathBuf::from));
+    directories
+}

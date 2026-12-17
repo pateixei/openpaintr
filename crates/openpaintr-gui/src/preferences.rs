@@ -248,7 +248,10 @@ impl App {
     pub(super) fn set_locale(&mut self, ctx: &egui::Context, locale: Locale) {
         if self.locale.prefers_simplified_chinese() != locale.prefers_simplified_chinese() {
             ctx.set_fonts(i18n::fonts(locale));
+            let installed = self.font_catalog.installed().to_vec();
             self.font_catalog = FontCatalog::preferring(locale.prefers_simplified_chinese());
+            self.font_catalog.set_installed(&installed);
+            self.font_picker.reset();
         }
         self.locale = locale;
         self.clear_notice();

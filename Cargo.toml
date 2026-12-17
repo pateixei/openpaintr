@@ -64,6 +64,8 @@ arabic_reshaper = "0.4.2"
 unicode-bidi = "0.3.18"
 # Glyph outlines from the same font library egui lays text out with.
 ab_glyph = "0.2.32"
+# Reads the family, style, and weight of installed fonts, collections included (Cargo features: no memory maps, no fontconfig).
+fontdb = { version = "0.24.0", default-features = false, features = ["std", "fs"] }
 rayon = "1"
 # Math functions that round the same on every system.
 libm = "0.2.16"

@@ -794,5 +794,9 @@
   "color-profile-unusable": "The color profile of this image cannot be used, so it is shown as sRGB. The file keeps it.",
   "color-profile-converted-paste": "The pasted colors were converted to the document's color profile.",
   "color-profile-converted-import": "The imported layers were converted to the document's color profile.",
-  "loss.hdr-not-tone-mapped": "The file's colors are for a high dynamic range display and are shown without tone mapping, so they look dull."
+  "loss.hdr-not-tone-mapped": "The file's colors are for a high dynamic range display and are shown without tone mapping, so they look dull.",
+  "font-search": "Search fonts",
+  "font-no-match": "No font matches",
+  "font-missing-mark": "{0} (not installed)",
+  "text-font-missing": "The font “{0}” is not installed. The default font is used until it is installed again."
 }

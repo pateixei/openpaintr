@@ -182,9 +182,14 @@ impl App {
                                     .hint_text(tr("placeholder-text")),
                             );
                             let changed = text_resp.changed()
-                                | Self::text_controls(ui, &self.font_catalog.families, &mut params);
+                                | Self::text_controls(
+                                    ui,
+                                    &self.font_catalog,
+                                    &mut self.font_picker,
+                                    &mut params,
+                                );
                             if changed {
-                                self.tool_settings.set_text_params(params.clone());
+                                self.set_text_params(params.clone());
                                 self.update_session(|session| {
                                     if let Some(t) = session.as_text_mut() {
                                         t.text = text;

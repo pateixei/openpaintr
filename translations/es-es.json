@@ -794,5 +794,9 @@
   "color-profile-unusable": "No se puede usar el perfil de color de esta imagen, así que se muestra como sRGB. El archivo lo conserva.",
   "color-profile-converted-paste": "Los colores pegados se convirtieron al perfil de color del documento.",
   "color-profile-converted-import": "Las capas importadas se convirtieron al perfil de color del documento.",
-  "loss.hdr-not-tone-mapped": "Los colores del archivo son para una pantalla de alto rango dinámico y se muestran sin mapeo tonal, por lo que se ven apagados."
+  "loss.hdr-not-tone-mapped": "Los colores del archivo son para una pantalla de alto rango dinámico y se muestran sin mapeo tonal, por lo que se ven apagados.",
+  "font-search": "Buscar fuentes",
+  "font-no-match": "Ninguna fuente coincide",
+  "font-missing-mark": "{0} (no instalada)",
+  "text-font-missing": "La fuente «{0}» no está instalada. Se usa la fuente predeterminada hasta que se instale de nuevo."
 }

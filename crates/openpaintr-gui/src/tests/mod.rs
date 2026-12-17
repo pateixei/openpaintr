@@ -155,6 +155,7 @@ mod persistence;
 mod preferences;
 mod save_as;
 mod selection;
+mod system_fonts;
 mod text_placement;
 mod tools;
 mod workflows;
