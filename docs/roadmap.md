@@ -1,6 +1,6 @@
 # OpenPaintR Roadmap
 
-**Status** — Approved on November 25, 2026. Last updated on December 2, 2026.
+**Status** — Approved on November 25, 2026. Last updated on December 17, 2026.
 
 The first GitHub publication uses **OpenPaintR** as the project name and `openpaintr` as the executable. Phases 1 and 2 are complete. Phase 3 tools are implemented. Color profiles, broader format support, desktop integration, and performance are next in phase 4, followed in phase 5 by the operation registry, the adjustments, the plugin infrastructure, and the effects. [GitHub repository](https://github.com/pateixei/openpaintr)
 
@@ -741,9 +741,10 @@ Expose the editing engine to AI agents as a local [Model Context Protocol](https
 
 ## Known bugs
 
-- [ ] **The save dialog works out the losses on every frame.** Found by the review of step 2 of **Color and metadata** on November 29, 2026, from the code; not measured.
+- [x] **The save dialog works out the losses on every frame.** Found by the review of step 2 of **Color and metadata** on November 29, 2026, from the code; not measured.
   - *Effect:* with metadata blocks of tens of megabytes, each frame reads the EXIF block several times and may copy such blocks, so the dialog may respond slowly. It does not hang.
-  - *Fix:* keep the losses of the dialog until the document, the format, or an option changes, in the interface (`openpaintr-gui/src/dialogs.rs`).
+  - *Fix, signed off by the project owner on December 17, 2026:* keep the losses of the dialog until the document, the format, or an option changes, in the interface (`openpaintr-gui/src/dialogs/save_dialog.rs`), refreshing them once per change. Regression tests cover cached frames and updates on format and option changes through the dialog UI.
+  - *Evidence:* `cargo test --release --locked -p openpaintr-gui perf_baseline_save_dialog_metadata -- --ignored --nocapture` on commit `7e3153d` (typical `800 × 600`, 4 layers document, PNG save dialog open and estimated, 3 alternating rounds of 10 steady frames): median of round medians `0.144 ms` without metadata and `0.142 ms` with `30 MB` of EXIF metadata (`0.984×`, `−1.6%` within measurement noise, inside the `15%` limit). Environment: `Linux ptlinux 7.0.0-48-generic x86_64`; `13th Gen Intel(R) Core(TM) i7-13700K`, `powersave` governor; `rustc 1.100.0`; desktop session with other applications running.
 
   **Acceptance criteria** — With a document holding 30 MB of metadata, frame times of the open dialog stay within 15% of those of a document without metadata, with numbers recorded. Changing the format or an option updates the listed losses. *Crates:* `gui`. *Rules:* C5, F2, F3.
 
