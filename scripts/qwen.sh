@@ -21,18 +21,25 @@ Commands:
   status                           Show switch state, live server status, and allowed tasks
   is-enabled [task-type]           Exit 0 if enabled (and task-type is allowed), 1 otherwise
   agent <task-type> [options]      Run autonomous Freehand session on Polystrata + quality-gate loop
+  session <task-type> [options]    Like agent, over ACP: shows each step and accepts steer and stop
+  steer [--prompt|--prompt-file]   Correct the session running in this worktree; it keeps its context
+  stop                             Cancel the session running in this worktree
   run|ask <task-type> [options]    Send a single text prompt to Polystrata and print the response
 
 Valid task types:
   i18n, scaffold-effect, unit-tests, docs, pr-triage
 
-Agent options:
+Agent and session options:
   --prompt <text>                  Task instruction (reads stdin when omitted)
   --prompt-file <path>             Read task instruction from file
   --effort <level>                 Freehand reasoning effort: none|low|medium|high|xhigh|max (default: medium)
   --max-retries <n>                Self-repair iterations on quality-gate failure (default: 2)
   --allow-protected                Forward --allow-protected to scripts/quality-gate.sh
   --skip-tests                     Forward --skip-tests to scripts/quality-gate.sh
+
+Session options:
+  --mcp <name=command>             Give the session a stdio MCP server (repeatable)
+  --max-minutes <n>                Stop the session's turns after this time (default: 60)
 
 Run options:
   --system <text>                  System instruction
@@ -316,6 +323,11 @@ for attempt in range(args.max_retries + 1):
         sys.exit(res.returncode)
 PY
     exec python3 -c "$PY_SCRIPT" "$CONFIG_FILE" "$SCRIPT_DIR" "$TASK_TYPE" "$@"
+    ;;
+
+  session|steer|stop)
+    SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+    exec python3 "$SCRIPT_DIR/qwen_session.py" "$CONFIG_FILE" "$SCRIPT_DIR" "$CMD" "$@"
     ;;
 
   run|ask)
