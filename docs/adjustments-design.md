@@ -48,7 +48,7 @@ Photoshop equivalents: Levels Ctrl+L, Curves Ctrl+M, Hue/Saturation Ctrl+U, Inve
 | 4 | Command line: `operations` lists the entries and their parameters, and `apply` runs one on every layer or on one, through `operations::apply_to_document` | Signed off on November 30, 2026 |
 | 5A-A | Pixel mappings: Black and White, Sepia, Posterize, Brightness / Contrast, Exposure, Hue / Saturation ([algorithms](#algorithms-of-group-a)); Temperature / Tint | Signed off on November 30, 2026: the seven, with the refined Brightness / Contrast and the truncated blend at selection edges |
 | 5A-B | Reductions and neighborhoods: [Auto-Level](#auto-level), Highlights / Shadows (its Radius needs a halo) | Auto-Level signed off on December 1, 2026; Highlights / Shadows pending |
-| 5A-C | Native dialogs: [Levels](#levels), Curves | Levels signed off (gamma applied as typed; Auto-Level in single precision); Curves pending |
+| 5A-C | Native dialogs: [Levels](#levels), Curves | Levels signed off (gamma applied as typed; Auto-Level in single precision); Curves: the pixel algorithm is in `operations/curves.rs`, matched within 1 level against eight Paint.NET 5.2 files (`tests/fixtures/adjustments/curves-*`); its parameters, registry entry, and dialog are pending |
 | 5A-D | Comparison on a real photograph with Paint.NET 5.2, for every implemented adjustment | Pending; requested by the project owner |
 
 ## Algorithms of group A

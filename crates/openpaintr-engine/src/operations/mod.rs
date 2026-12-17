@@ -4,6 +4,7 @@
 
 pub mod adjustments;
 pub mod auto_level;
+pub mod curves;
 pub mod host;
 pub mod levels;
 pub mod native;
