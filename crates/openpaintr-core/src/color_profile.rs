@@ -111,6 +111,15 @@ impl ProfileTransform {
     }
 }
 
+/// Whether the profiles `a` and `b` name the same space by their bytes: equal
+/// bytes, or no profile (which means sRGB) and the built-in sRGB. Different
+/// profiles are never taken for the same, even where a conversion between
+/// them would leave the pixels as they are.
+pub fn same_profile(a: &[u8], b: &[u8]) -> bool {
+    let srgb = |profile: &[u8]| profile.is_empty() || profile == BuiltinProfile::Srgb.bytes();
+    a == b || (srgb(a) && srgb(b))
+}
+
 /// The profile as the program uses it: one that cannot be used counts as sRGB,
 /// which is empty, as the view shows it.
 fn effective(profile: &[u8]) -> &[u8] {
@@ -130,16 +139,22 @@ pub fn convert_pixels(
     from: &[u8],
     to: &[u8],
 ) -> io::Result<bool> {
-    let (from, to) = (effective(from), effective(to));
-    if from == to {
+    let Some(transform) = paste_transform(from, to)? else {
         return Ok(false);
-    }
-    let transform = ProfileTransform::new(from, to, true)?;
-    if transform.is_identity() {
-        return Ok(false);
-    }
+    };
     transform.apply(pixels, width);
     Ok(true)
+}
+
+/// The transform that [`convert_pixels`] uses from `from` to `to`, or `None`
+/// where it would leave every pixel as it is.
+fn paste_transform(from: &[u8], to: &[u8]) -> io::Result<Option<ProfileTransform>> {
+    let (from, to) = (effective(from), effective(to));
+    if same_profile(from, to) {
+        return Ok(None);
+    }
+    let transform = ProfileTransform::new(from, to, true)?;
+    Ok((!transform.is_identity()).then_some(transform))
 }
 
 /// Whether `profile` can be used to show and convert pixels.
@@ -148,9 +163,20 @@ pub fn check_profile(profile: &[u8]) -> io::Result<()> {
 }
 
 impl Document {
-    /// The metadata with `profile`, and a `cICP` chunk that states the new space.
+    /// Whether giving the document `profile` would change nothing: it names the
+    /// space the document has (see [`same_profile`]) and the file's chunks
+    /// already say that space.
+    pub fn has_profile(&self, profile: &[u8]) -> bool {
+        same_profile(&self.metadata().color_profile, profile)
+            && crate::cicp::corrected(&self.metadata().blocks, profile) == self.metadata().blocks
+    }
+
+    /// The metadata with `profile`, and a `cICP` chunk that states the new
+    /// space.
     fn metadata_with(&self, profile: &[u8]) -> Metadata {
         let mut metadata = self.metadata().clone();
+        // A chunk left as it was would contradict the profile, so the chunks
+        // follow it; the ones that already agree stay.
         metadata.blocks = crate::cicp::corrected(&metadata.blocks, profile);
         metadata.color_profile = profile.to_vec();
         metadata
@@ -169,25 +195,19 @@ impl Document {
     /// profile: for layers that arrive from another document. Returns whether
     /// any pixel could change. On failure nothing changes.
     pub fn adopt_profile(&mut self, target: &[u8]) -> io::Result<bool> {
-        let width = self.dimensions().0 as usize;
-        let source = self.metadata().color_profile.clone();
-        let before: Vec<_> = (0..self.layer_count())
-            .filter_map(|layer| self.layer_pixels_shared(layer))
-            .collect();
-        let result = (0..self.layer_count()).try_fold(false, |changed, layer| {
-            let pixels = self.layer_pixels_mut(layer)?;
-            Ok(convert_pixels(pixels, width, &source, target)? || changed)
-        });
-        let result = result.and_then(|changed| {
-            self.set_metadata(self.metadata_with(target))
-                .map(|()| changed)
-        });
-        if result.is_err() {
-            for (layer, mut pixels) in before.into_iter().enumerate() {
-                let _ = self.swap_layer_pixels(layer, &mut pixels);
-            }
+        let source = &self.metadata().color_profile;
+        if source == target {
+            return Ok(false);
         }
-        result
+        // One transform for every layer; the layers are copied only when it
+        // writes them.
+        let transform = paste_transform(source, target)?;
+        let Some(transform) = transform else {
+            self.set_metadata(self.metadata_with(target))?;
+            return Ok(false);
+        };
+        self.convert_layers(&transform, target)?;
+        Ok(true)
     }
 
     /// Converts the pixels of every layer from the document's profile to
@@ -203,6 +223,16 @@ impl Document {
             target,
             black_point_compensation,
         )?;
+        self.convert_layers(&transform, target)
+    }
+
+    /// Applies `transform` to every layer and gives the document `target`. On
+    /// failure nothing changes.
+    fn convert_layers(&mut self, transform: &ProfileTransform, target: &[u8]) -> io::Result<()> {
+        if transform.is_identity() {
+            // The layers stay shared with whoever holds them.
+            return self.set_metadata(self.metadata_with(target));
+        }
         let width = self.dimensions().0 as usize;
         let before: Vec<_> = (0..self.layer_count())
             .filter_map(|layer| self.layer_pixels_shared(layer))
@@ -398,6 +428,100 @@ mod tests {
         let before = document.layer_pixels(0).unwrap().to_vec();
         assert!(!document.adopt_profile(p3)?);
         assert_eq!(document.layer_pixels(0), Some(&before[..]));
+        Ok(())
+    }
+
+    #[test]
+    fn no_profile_and_the_built_in_srgb_are_the_same_and_others_are_not() {
+        let srgb = BuiltinProfile::Srgb.bytes();
+        let p3 = BuiltinProfile::DisplayP3.bytes();
+        assert!(same_profile(&[], &[]));
+        assert!(same_profile(&[], srgb));
+        assert!(same_profile(srgb, &[]));
+        assert!(same_profile(p3, p3));
+        assert!(!same_profile(&[], p3));
+        assert!(!same_profile(srgb, p3));
+        // A different profile is not sRGB, even one that cannot be used.
+        assert!(!same_profile(&[], &[3; 300]));
+    }
+
+    #[test]
+    fn has_profile_needs_the_chunks_to_agree() -> io::Result<()> {
+        use crate::{Block, BlockFormat, BlockPlace};
+
+        let srgb = BuiltinProfile::Srgb.bytes();
+        let mut document = document(4096)?;
+        assert!(document.has_profile(&[]));
+        assert!(document.has_profile(srgb));
+        // An HDR chunk states another space, whatever the profile says.
+        document.set_metadata(Metadata {
+            blocks: vec![Block {
+                format: BlockFormat::Png,
+                kind: u32::from_be_bytes(*b"cICP"),
+                place: BlockPlace::Before,
+                data: vec![9, 16, 0, 1],
+            }],
+            ..Metadata::default()
+        })?;
+        assert!(!document.has_profile(srgb));
+        assert!(!document.has_profile(&[]));
+        Ok(())
+    }
+
+    fn shared(document: &Document) -> Vec<crate::Pixels> {
+        (0..document.layer_count())
+            .filter_map(|layer| document.layer_pixels_shared(layer))
+            .collect()
+    }
+
+    fn still_shared(document: &Document, held: &[crate::Pixels]) -> bool {
+        held.iter().enumerate().all(|(layer, pixels)| {
+            document
+                .layer_pixels_shared(layer)
+                .is_some_and(|now| now.shares_buffer(pixels))
+        })
+    }
+
+    #[test]
+    fn adopting_the_same_space_copies_no_layer() -> io::Result<()> {
+        let srgb = BuiltinProfile::Srgb.bytes();
+        let p3 = BuiltinProfile::DisplayP3.bytes();
+        for (source, target) in [(&[][..], &[][..]), (p3, p3), (&[], srgb), (srgb, &[])] {
+            let mut document = document(4096)?;
+            document.add_layer("Second")?;
+            document.assign_profile(source)?;
+            let held = shared(&document);
+            assert!(!document.adopt_profile(target)?);
+            assert!(still_shared(&document, &held), "{}", source.len());
+            assert_eq!(document.metadata().color_profile, target);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_conversion_between_different_spaces_still_copies_and_converts() -> io::Result<()> {
+        let p3 = BuiltinProfile::DisplayP3.bytes();
+        let mut document = document(4096)?;
+        let held = shared(&document);
+        document.convert_profile(p3, true)?;
+        // A real conversion copies the layers, so whoever holds them keeps the
+        // pixels it was given and the document moves on.
+        assert!(!still_shared(&document, &held));
+        assert_ne!(document.layer_pixels(0), Some(&pixels()[..]));
+        assert_eq!(document.metadata().color_profile, p3);
+        Ok(())
+    }
+
+    #[test]
+    fn a_conversion_that_moves_no_pixel_copies_no_layer() -> io::Result<()> {
+        let mut document = document(4096)?;
+        let held = shared(&document);
+        document.convert_profile(BuiltinProfile::Srgb.bytes(), true)?;
+        assert!(still_shared(&document, &held));
+        assert_eq!(
+            document.metadata().color_profile,
+            BuiltinProfile::Srgb.bytes()
+        );
         Ok(())
     }
 }

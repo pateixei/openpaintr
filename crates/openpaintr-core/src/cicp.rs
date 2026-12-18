@@ -62,17 +62,29 @@ fn stating(profile: &[u8]) -> Option<[u8; 4]> {
     }
 }
 
-/// `blocks` after the document has taken `profile`: a `cICP` chunk of sRGB or
-/// Display P3 states the new space, or goes if the space has no code, since the
-/// profile now says it. Other chunks, those of HDR included, stay as they are.
+/// The PNG chunks that describe the light of an HDR picture and mean nothing
+/// once its `cICP` chunk goes: mastering display and content light levels.
+const HDR_LIGHT: [u32; 2] = [u32::from_be_bytes(*b"mDCV"), u32::from_be_bytes(*b"cLLI")];
+
+/// `blocks` after the document has been given `profile` in place of another:
+/// every `cICP` chunk states the new space, or goes if the space has no code,
+/// since the profile now says it and a stale chunk would contradict it. That
+/// holds for HDR chunks too: a reader that trusts `cICP` over `iCCP` would
+/// otherwise still take the picture for HDR. When an HDR chunk goes, the
+/// `mDCV` and `cLLI` chunks that depend on it go with it. The history keeps the
+/// whole metadata, so an undo brings them back.
 pub(crate) fn corrected(blocks: &[Block], profile: &[u8]) -> Vec<Block> {
+    let is_cicp = |block: &Block| block.format == BlockFormat::Png && block.kind == KIND;
+    let hdr = blocks
+        .iter()
+        .any(|block| is_cicp(block) && describe(&block.data) == Cicp::Hdr);
     blocks
         .iter()
         .filter_map(|block| {
-            let describes = block.format == BlockFormat::Png
-                && block.kind == KIND
-                && matches!(describe(&block.data), Cicp::Srgb | Cicp::DisplayP3);
-            if !describes {
+            if hdr && block.format == BlockFormat::Png && HDR_LIGHT.contains(&block.kind) {
+                return None;
+            }
+            if !is_cicp(block) {
                 return Some(block.clone());
             }
             stating(profile).map(|data| Block {
@@ -122,8 +134,45 @@ mod tests {
         );
         // A space without a code: the profile says it, and the chunk goes.
         assert!(corrected(&srgb, BuiltinProfile::AdobeRgb.bytes()).is_empty());
-        // HDR and unknown chunks stay.
-        let hdr = [chunk(&[9, 16, 0, 1]), chunk(&[9, 14, 0, 1])];
-        assert_eq!(corrected(&hdr, p3), hdr);
+        // An unknown space is stated anew as well.
+        assert_eq!(
+            corrected(&[chunk(&[9, 14, 0, 1])], p3)[0].data,
+            [12, 13, 0, 1]
+        );
+    }
+
+    fn block(kind: &[u8; 4], data: &[u8]) -> Block {
+        Block {
+            kind: u32::from_be_bytes(*kind),
+            ..chunk(data)
+        }
+    }
+
+    #[test]
+    fn a_profile_change_takes_the_hdr_chunks_away_with_their_light_levels() {
+        let p3 = BuiltinProfile::DisplayP3.bytes();
+        for transfer in [16, 18] {
+            let blocks = [
+                chunk(&[9, transfer, 0, 1]),
+                block(b"mDCV", &[0; 24]),
+                block(b"cLLI", &[0; 8]),
+                block(b"tEXt", b"Title\0x"),
+            ];
+            // Display P3 has a code: the chunk states it, as SDR.
+            assert_eq!(
+                corrected(&blocks, p3),
+                [chunk(&[12, 13, 0, 1]), block(b"tEXt", b"Title\0x")],
+                "{transfer}"
+            );
+            // Adobe RGB has none: only the profile says the space.
+            assert_eq!(
+                corrected(&blocks, BuiltinProfile::AdobeRgb.bytes()),
+                [block(b"tEXt", b"Title\0x")],
+                "{transfer}"
+            );
+        }
+        // Without an HDR chunk, light levels are none of this rule's business.
+        let sdr = [chunk(&[1, 13, 0, 1]), block(b"cLLI", &[0; 8])];
+        assert_eq!(corrected(&sdr, p3)[1], sdr[1]);
     }
 }

@@ -214,12 +214,12 @@ impl FontCatalog {
             self.failed.push(name.to_owned());
             return;
         };
-        self.insert(name, regular);
+        self.insert(&face_key(name, false), regular);
         let bold = family
             .bold
             .as_ref()
             .and_then(read_face)
-            .inspect(|bold| self.insert(&bold_key(name), bold.clone()));
+            .inspect(|bold| self.insert(&face_key(name, true), bold.clone()));
         if bold.is_some() {
             self.bold_families.push(name.to_owned());
         }
@@ -264,7 +264,9 @@ impl FontCatalog {
         match name {
             "" | DEFAULT_FAMILY => FontFamily::Proportional,
             MONOSPACE_FAMILY => FontFamily::Monospace,
-            other if self.families.iter().any(|f| f == other) => FontFamily::Name(Arc::from(other)),
+            other if self.families.iter().any(|f| f == other) => {
+                FontFamily::Name(Arc::from(face_key(other, false)))
+            }
             _ => FontFamily::Proportional,
         }
     }
@@ -274,7 +276,7 @@ impl FontCatalog {
         self.bold_families
             .iter()
             .any(|family| family == name)
-            .then(|| FontFamily::Name(Arc::from(bold_key(name))))
+            .then(|| FontFamily::Name(Arc::from(face_key(name, true))))
     }
 
     /// The family to draw `params` with, and whether bold must be simulated.
@@ -343,9 +345,13 @@ fn read_face(source: &FaceSource) -> Option<FontData> {
     Some(data)
 }
 
-/// The font definition name of a family's bold file.
-fn bold_key(family: &str) -> String {
-    format!("{family} Bold")
+/// The font definition name of an installed family's regular or bold face. It
+/// is kept apart from the shown name, so that the bold face of `Example` and a
+/// family named `Example Bold` never share one, and from the names of the
+/// built-in fonts.
+fn face_key(family: &str, bold: bool) -> String {
+    let style = if bold { "bold" } else { "regular" };
+    format!("installed/{style}/{family}")
 }
 
 /// Smooth text applies its edge curve to coverage this much finer than a pixel.
@@ -594,6 +600,51 @@ impl TextSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_family_named_like_another_ones_bold_face_keeps_its_own_face() {
+        use crate::installed_fonts::{FaceSource, InstalledFamily};
+        let fonts = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts/");
+        let face = |file: &str| FaceSource {
+            path: format!("{fonts}{file}").into(),
+            index: 0,
+        };
+        let (jp, sc) = ("NotoSansJP-Regular.ttf", "NotoSansSC-Regular.ttf");
+        let installed = [
+            InstalledFamily {
+                name: "Example".to_owned(),
+                regular: face(sc),
+                bold: Some(face(jp)),
+            },
+            InstalledFamily {
+                name: "Example Bold".to_owned(),
+                regular: face(sc),
+                bold: None,
+            },
+        ];
+        let size = |file: &str| std::fs::metadata(format!("{fonts}{file}")).unwrap().len() as usize;
+        for order in [["Example", "Example Bold"], ["Example Bold", "Example"]] {
+            let mut catalog = FontCatalog::new();
+            catalog.set_installed(&installed);
+            for name in order {
+                catalog.ensure_loaded(name);
+            }
+            let data = |family: FontFamily| {
+                let names = &catalog.definitions.families[&family];
+                catalog.definitions.font_data[&names[0]].font.len()
+            };
+            let bold = TextParams {
+                family: "Example".to_owned(),
+                bold: true,
+                ..TextParams::default()
+            };
+            let (example_bold, simulated) = catalog.face(&bold, TextStyle::Sharp);
+            assert!(!simulated);
+            assert_eq!(data(example_bold), size(jp), "{order:?}");
+            let other = catalog.font_family("Example Bold");
+            assert_eq!(data(other), size(sc), "{order:?}");
+        }
+    }
 
     #[test]
     fn text_renders_with_ssaa_partial_alpha() {

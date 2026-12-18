@@ -11,6 +11,7 @@ use openpaintr_core::{Document, Pixel, ThumbnailGrid};
 use openpaintr_engine::files::SaveFormat;
 
 use super::{escaped, format_bytes, modal};
+use crate::color_view::DisplayTransform;
 use crate::dialog_chrome::{Button, Chrome};
 use crate::i18n::{self, text as tr};
 use crate::storage::atomic_write_user_file;
@@ -26,19 +27,30 @@ struct Estimate {
     preview: Option<(u32, u32, Vec<Pixel>)>,
 }
 
-fn estimate(format: &SaveFormat, document: &Document) -> Estimate {
+/// `keeps_profile` says whether the file keeps the document's color profile.
+fn estimate(format: &SaveFormat, document: &Document, keeps_profile: bool) -> Estimate {
     let preview =
         document
             .composite_thumbnail(PREVIEW_SIDE)
             .ok()
             .map(|(width, height, mut pixels)| {
                 format.codec.preview(&format.options, &mut pixels);
+                if keeps_profile {
+                    show_as_saved(document, &mut pixels, width as usize);
+                }
                 (width, height, pixels)
             });
     Estimate {
         bytes: format.encode(document),
         preview,
     }
+}
+
+/// Converts a preview to sRGB as a saved file that keeps the document's profile
+/// will be shown. One that leaves the profile out is read as sRGB, so its
+/// preview is shown as it is. The encoded pixels are not touched.
+fn show_as_saved(document: &Document, pixels: &mut [Pixel], width: usize) {
+    DisplayTransform::default().convert_to_srgb(&document.metadata().color_profile, pixels, width);
 }
 
 /// The controls of a format's save options; returns whether one changed.
@@ -196,6 +208,7 @@ impl SaveOptionsDialog {
         };
         let (sender, receiver) = mpsc::channel();
         let (format, repaint) = (self.format.clone(), ctx.clone());
+        let keeps_profile = !self.cached_losses.contains(&Loss::ColorProfile);
         let spawned = thread::Builder::new()
             .name("save-estimate".into())
             .spawn(move || {
@@ -204,7 +217,7 @@ impl SaveOptionsDialog {
                 let _repaint = RepaintOnDrop(repaint);
                 let sender = sender;
                 // The dialog may have closed meanwhile.
-                let _ = sender.send(estimate(&format, &document));
+                let _ = sender.send(estimate(&format, &document, keeps_profile));
                 drop(sender);
             });
         match spawned {
@@ -492,6 +505,33 @@ mod tests {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    #[test]
+    fn the_preview_shows_colors_as_the_saved_file_will() -> io::Result<()> {
+        use openpaintr_core::{BuiltinProfile, convert_pixels};
+
+        let p3 = BuiltinProfile::DisplayP3.bytes();
+        let mut doc = Document::new(8, 8)?;
+        let patch = vec![Pixel([40, 160, 90, 255]); 64];
+        doc.swap_layer_pixels(0, &mut patch.clone().into())?;
+        doc.assign_profile(p3)?;
+        let mut on_canvas = patch.clone();
+        convert_pixels(&mut on_canvas, 8, p3, &[])?;
+        assert_ne!(on_canvas, patch);
+
+        let registry = Registry::builtin();
+        for (id, keeps) in [("openpaintr.png", true), ("openpaintr.tga", false)] {
+            let format = SaveFormat::new(&registry, id)?;
+            let losses = format.codec.losses(&doc, &format.options);
+            assert_eq!(!losses.contains(&Loss::ColorProfile), keeps, "{id}");
+            let (_, _, preview) = estimate(&format, &doc, keeps).preview.unwrap();
+            // A file that keeps the profile looks as the canvas does; one that
+            // leaves it out is read as sRGB, with the pixels as they are.
+            let expected = if keeps { &on_canvas } else { &patch };
+            assert_eq!(preview[0], expected[0], "{id}");
+        }
+        Ok(())
     }
 
     #[test]

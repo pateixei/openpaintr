@@ -22,7 +22,9 @@ mod png_io;
 mod thumbnail;
 
 pub use cicp::{Cicp, describe as describe_cicp, profile_of as cicp_profile};
-pub use color_profile::{BuiltinProfile, ProfileTransform, check_profile, convert_pixels};
+pub use color_profile::{
+    BuiltinProfile, ProfileTransform, check_profile, convert_pixels, same_profile,
+};
 use diagnostic::msg;
 pub use diagnostic::{Diagnostic, Message};
 pub use document::{CompositeCache, Document, LayerData};

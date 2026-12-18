@@ -12,14 +12,15 @@ pub const CONVERT_PROFILE_LABEL: &str = "convert-color-profile";
 
 impl Editor {
     /// Gives the document `profile` (empty for none) and keeps its pixel values.
-    /// One history entry; nothing is recorded if the profile is the one the
-    /// document has. Returns whether the document changed.
+    /// One history entry; nothing is recorded if the profile names the space the
+    /// document has (no profile and sRGB are the same) and the file's chunks
+    /// already say so. Returns whether the document changed.
     pub fn assign_profile(&mut self, profile: &[u8]) -> io::Result<bool> {
         self.finish_stroke();
-        let before = self.document.metadata().clone();
-        if before.color_profile == profile {
+        if self.document.has_profile(profile) {
             return Ok(false);
         }
+        let before = self.document.metadata().clone();
         self.document.assign_profile(profile)?;
         self.mark_full_refresh();
         self.record(
@@ -34,17 +35,19 @@ impl Editor {
 
     /// Converts the pixels of every layer to `target` (empty for sRGB) so that
     /// the colors look the same. One history entry, which holds the layers as
-    /// they were. Returns whether the document changed.
+    /// they were; nothing is recorded if `target` names the space the document
+    /// has and the file's chunks already say so. Returns whether the document
+    /// changed.
     pub fn convert_profile(
         &mut self,
         target: &[u8],
         black_point_compensation: bool,
     ) -> io::Result<bool> {
         self.finish_stroke();
-        let before = self.document.metadata().clone();
-        if before.color_profile == target {
+        if self.document.has_profile(target) {
             return Ok(false);
         }
+        let before = self.document.metadata().clone();
         let layers: Vec<_> = (0..self.document.layer_count())
             .filter_map(|layer| self.document.layer_pixels_shared(layer))
             .collect();
@@ -147,6 +150,32 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn no_profile_and_srgb_are_the_same_space_either_way() -> io::Result<()> {
+        let srgb = BuiltinProfile::Srgb.bytes();
+        for (from, to) in [(&[][..], srgb), (srgb, &[][..])] {
+            let mut document = editor()?.document;
+            document.assign_profile(from)?;
+            let mut editor = Editor::new(document);
+            let held: Vec<_> = (0..editor.document.layer_count())
+                .filter_map(|layer| editor.document.layer_pixels_shared(layer))
+                .collect();
+            let bytes = editor.undo_bytes();
+
+            assert!(!editor.assign_profile(to)?);
+            assert!(!editor.convert_profile(to, true)?);
+            assert!(editor.undo.is_empty());
+            assert_eq!(editor.undo_bytes(), bytes);
+            assert!(!editor.has_unsaved_edits());
+            assert_eq!(editor.document.metadata().color_profile, from);
+            for (layer, pixels) in held.iter().enumerate() {
+                let now = editor.document.layer_pixels_shared(layer).unwrap();
+                assert!(now.shares_buffer(pixels), "{layer}");
+            }
+        }
+        Ok(())
+    }
+
     fn picture(profile: &[u8]) -> io::Result<Document> {
         let mut document = Document::new(32, 32)?;
         let pixels: Vec<Pixel> = (0..32 * 32_u32)
@@ -231,6 +260,45 @@ mod tests {
         assert!(editor.redo()?);
         assert!(editor.redo()?);
         assert!(cicp_data(&editor).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn assigning_a_space_to_an_hdr_picture_drops_its_hdr_chunks_until_undone() -> io::Result<()> {
+        use openpaintr_core::{Block, BlockFormat, BlockPlace, Metadata};
+
+        let png = |kind: &[u8; 4], data: &[u8]| Block {
+            format: BlockFormat::Png,
+            kind: u32::from_be_bytes(*kind),
+            place: BlockPlace::Before,
+            data: data.to_vec(),
+        };
+        let hdr = vec![png(b"cICP", &[9, 16, 0, 1]), png(b"cLLI", &[0; 8])];
+        let hdr_document = || -> io::Result<Document> {
+            let mut document = Document::new(8, 8)?;
+            document.set_metadata(Metadata {
+                blocks: hdr.clone(),
+                ..Metadata::default()
+            })?;
+            Ok(document)
+        };
+
+        // Naming the space it already has (sRGB) still rewrites the file: the
+        // HDR chunks go, since a reader would trust them over the profile.
+        let mut editor = Editor::new(hdr_document()?);
+        assert!(editor.assign_profile(BuiltinProfile::Srgb.bytes())?);
+        assert_eq!(
+            editor.document.metadata().blocks,
+            [png(b"cICP", &[1, 13, 0, 1])]
+        );
+        assert!(editor.undo()?);
+        assert_eq!(editor.document.metadata().blocks, hdr);
+
+        let mut editor = Editor::new(hdr_document()?);
+        assert!(editor.assign_profile(BuiltinProfile::DisplayP3.bytes())?);
+        assert_eq!(cicp_data(&editor), [vec![12, 13, 0, 1]]);
+        assert!(editor.undo()?);
+        assert_eq!(editor.document.metadata().blocks, hdr);
         Ok(())
     }
 }
