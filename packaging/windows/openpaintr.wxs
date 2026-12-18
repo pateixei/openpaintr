@@ -52,10 +52,14 @@
         <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="yes" Permanent="no" />
         <RegistryValue Root="HKLM" Key="Software\OpenPaintR" Name="Path" Type="integer" Value="1" KeyPath="yes" />
       </Component>
-      <Component Id="Documents">
+      <Component Id="License">
         <File Id="LICENSE" Source="$(Root)\LICENSE" KeyPath="yes" />
-        <File Id="THIRD_PARTY_NOTICES.md" Source="$(Root)\THIRD-PARTY-NOTICES.md" />
-        <File Id="README.md" Source="$(Root)\README.md" />
+      </Component>
+      <Component Id="Notices">
+        <File Id="THIRD_PARTY_NOTICES.md" Source="$(Root)\THIRD-PARTY-NOTICES.md" KeyPath="yes" />
+      </Component>
+      <Component Id="Readme">
+        <File Id="README.md" Source="$(Root)\README.md" KeyPath="yes" />
       </Component>
     </ComponentGroup>
 
