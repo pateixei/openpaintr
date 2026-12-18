@@ -245,6 +245,13 @@ mod tests {
         unreadable.extend(openpaintr_platform::testing::endless_file());
         for path in unreadable {
             let error = read_capped(path, 8).expect_err("not a regular file");
+            // Windows refuses to open a directory as a file, before the check.
+            if openpaintr_platform::System::CURRENT == openpaintr_platform::System::Windows
+                && path.is_dir()
+            {
+                assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{path:?}");
+                continue;
+            }
             assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{path:?}");
             assert_eq!(error.to_string(), "The path is not a regular file.");
         }

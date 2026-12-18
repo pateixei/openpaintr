@@ -252,7 +252,9 @@ fn macos_keeps_user_files_in_application_support() {
     let exe = Path::new("/Applications/OpenPaintR.app/Contents/MacOS");
     let (config, state, translations) = answers(System::MacOs, &[("HOME", "/Users/u")], Some(exe));
     let support = Path::new("/Users/u/Library/Application Support/OpenPaintR");
-    assert_eq!(config, support.display().to_string());
+    let slashes = |text: &str| text.replace('\\', "/");
+    let (config, state) = (slashes(&config), slashes(&state));
+    assert_eq!(config, slashes(&support.display().to_string()));
     assert_eq!(state, config);
     assert_eq!(
         translations,
@@ -314,7 +316,7 @@ fn every_system_names_its_font_directories() {
         let env = Environment::new(&lookup, None);
         font_dirs(system, &env)
             .iter()
-            .map(|path| path.display().to_string())
+            .map(|path| path.display().to_string().replace('\\', "/"))
             .collect::<Vec<_>>()
     };
     assert_eq!(
@@ -351,13 +353,13 @@ fn every_system_names_its_font_directories() {
             ]
         ),
         [
-            r"C:\Users\a\AppData\Local/Microsoft/Windows/Fonts",
-            r"D:\Win/Fonts"
+            "C:/Users/a/AppData/Local/Microsoft/Windows/Fonts",
+            "D:/Win/Fonts"
         ]
     );
     assert_eq!(
         paths(System::Windows, &[("WINDIR", "relative")]),
-        [r"C:\Windows/Fonts"]
+        ["C:/Windows/Fonts""]
     );
     assert_eq!(
         paths(System::MacOs, &[("HOME", "/Users/a")]),
@@ -645,7 +647,7 @@ fn earlier_builds_are_found_where_they_kept_their_files() {
         let env = Environment::new(&lookup, None);
         legacy_user_dirs(system, &env, kind)
             .iter()
-            .map(|path| path.display().to_string())
+            .map(|path| path.display().to_string().replace('\\', "/"))
             .collect::<Vec<_>>()
     };
     let windows = [
@@ -657,7 +659,7 @@ fn earlier_builds_are_found_where_they_kept_their_files() {
     // The recent files moved from the roaming to the local folder.
     assert_eq!(
         legacy(System::Windows, &windows, UserDirectory::State),
-        [r"C:\Users\a\AppData\Roaming/openpaintr"]
+        ["C:/Users/a/AppData/Roaming/openpaintr"]
     );
     // A variable that earlier builds honored comes first.
     let with_xdg = [
@@ -666,7 +668,7 @@ fn earlier_builds_are_found_where_they_kept_their_files() {
     ];
     assert_eq!(
         legacy(System::Windows, &with_xdg, UserDirectory::Config),
-        [r"D:\cfg/openpaintr"]
+        ["D:/cfg/openpaintr"]
     );
     // Linux did not change, and macOS moved from the XDG directories.
     assert!(legacy(System::Linux, &[("HOME", "/home/a")], UserDirectory::Config).is_empty());

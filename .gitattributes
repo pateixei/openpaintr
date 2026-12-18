@@ -1,3 +1,7 @@
+# Text files are checked out with LF on every system: golden files and fixtures
+# are compared byte for byte, and the Windows runners would convert them.
+* text=auto eol=lf
+
 # The built-in effect packages and the SDK are hashed byte for byte
 # (sdk/effects/SOURCES.sha256), so their text files keep LF line endings
 # on every system.
