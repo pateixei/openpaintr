@@ -58,8 +58,46 @@ fn sample() -> io::Result<Document> {
     Ok(document)
 }
 
+/// The text of an operating system's own error, which differs between systems,
+/// is replaced by a mark; on Linux the text is compared as it is.
+fn portable(text: &str) -> String {
+    if openpaintr_platform::System::CURRENT != openpaintr_platform::System::Windows {
+        return text.to_owned();
+    }
+    text.split_inclusive('\n')
+        .map(|line| match line.find(" (os error ") {
+            Some(end) => match line[..end].rfind(": ") {
+                Some(start) => format!("{}(os error)\n", &line[..start + 2]),
+                None => line.to_owned(),
+            },
+            None => line.to_owned(),
+        })
+        .collect()
+}
+
+/// What each system says of opening a directory differs in more than its text:
+/// Windows refuses with a permission error. Only that it fails is compared.
+fn portable_directory(text: &str) -> String {
+    if openpaintr_platform::System::CURRENT != openpaintr_platform::System::Windows {
+        return text.to_owned();
+    }
+    text.lines()
+        .map(|line| {
+            if line.starts_with("directory: ") {
+                "directory: fails\n".to_owned()
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect()
+}
+
 fn check(actual: &str, expected: &str) {
-    assert_eq!(actual, expected, "behavior changed; actual:\n{actual}");
+    let (a, e) = (
+        portable_directory(&portable(actual)),
+        portable_directory(&portable(expected)),
+    );
+    assert!(a == e, "behavior changed; actual:\n{actual}");
 }
 
 #[test]

@@ -101,10 +101,10 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
       - name: Test
-        run: cargo test --locked --workspace --exclude openpaintr-plugins
+        run: cargo test --locked --workspace --exclude openpaintr-plugins --no-fail-fast
 
       - name: Test the CLI-only build
-        run: cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-engine -p openpaintr-codecs -p openpaintr-core -p openpaintr-platform
+        run: cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-engine -p openpaintr-codecs -p openpaintr-core -p openpaintr-platform --no-fail-fast
 
   plugin-sdk:
     name: Plugin SDK and test packages

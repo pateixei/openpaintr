@@ -189,6 +189,23 @@ fn commands_write_the_same_files() {
     assert_eq!(results, FILES, "behavior changed; actual:\n{results}");
 }
 
+/// The text of an operating system's own error, which differs between systems,
+/// is replaced by a mark; on Linux the text is compared as it is.
+fn portable(text: &str) -> String {
+    if openpaintr_platform::System::CURRENT != openpaintr_platform::System::Windows {
+        return text.to_owned();
+    }
+    text.split_inclusive('\n')
+        .map(|line| match line.find(" (os error ") {
+            Some(end) => match line[..end].rfind(": ") {
+                Some(start) => format!("{}(os error)\n", &line[..start + 2]),
+                None => line.to_owned(),
+            },
+            None => line.to_owned(),
+        })
+        .collect()
+}
+
 #[test]
 fn failures_report_errors_and_never_overwrite() {
     let scratch = Scratch::new("errors");
@@ -225,7 +242,10 @@ fn failures_report_errors_and_never_overwrite() {
         original
     );
     assert!(!directory.join("out.png").exists());
-    assert_eq!(results, ERRORS, "behavior changed; actual:\n{results}");
+    assert!(
+        portable(&results) == portable(ERRORS),
+        "behavior changed; actual:\n{results}"
+    );
 }
 
 // The two round-trip documents are not at 96 dpi, and their PNG files state it
