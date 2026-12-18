@@ -4,7 +4,7 @@
   scripts/build_msi.ps1 and .github/workflows/windows-installer.yml. One package
   for each architecture: pass -arch x64 or -arch arm64, and these variables:
 
-    Version     numeric, as in 0.5.0.12 (a suffix such as -alpha is dropped)
+    Version     MAJOR.MINOR.BUILD, three fields; see the version policy in scripts/build_msi.ps1
     BinDir      where openpaintr.exe and openpaintr-console.exe are
     Root        the repository's root
 

@@ -49,21 +49,17 @@ jobs:
       - name: Install the WiX Toolset
         run: dotnet tool install --global wix --version 5.0.2
 
-      - name: Work out the version
-        shell: bash
-        run: |
-          base=$(grep -m1 '^version' Cargo.toml | sed -E 's/version *= *"([0-9.]+).*/\1/')
-          echo "MSI_VERSION=$base.${{ github.run_number }}" >> "$GITHUB_ENV"
-
+      # The version policy is in scripts/build_msi.ps1. Do not rename this workflow
+      # file: the run_number it passes restarts at 1.
       - name: Build the installer
         shell: pwsh
         run: |
           $env:Path += ";$env:USERPROFILE\.dotnet\tools"
-          ./scripts/build_msi.ps1 -Version $env:MSI_VERSION
+          ./scripts/build_msi.ps1 -BuildNumber ${{ github.run_number }}
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: openpaintr-windows-${{ matrix.arch }}
+          name: openpaintr-windows-${{ matrix.arch }}-build${{ github.run_number }}
           path: target/installer/*.msi
           if-no-files-found: error
