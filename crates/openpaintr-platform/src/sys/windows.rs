@@ -6,9 +6,15 @@ use crate::System;
 
 pub(crate) const SYSTEM: System = System::Windows;
 
-/// Not read yet: the Windows item settles how, without `unsafe` code.
+/// The installed physical memory, as Windows reports it.
 pub(crate) fn physical_memory() -> Option<u64> {
-    None
+    use sysinfo::{MemoryRefreshKind, RefreshKind, System};
+
+    let system = System::new_with_specifics(
+        RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()),
+    )
+    .ok()?;
+    Some(system.total_memory()).filter(|bytes| *bytes > 0)
 }
 
 /// New files inherit the folder's permissions.
