@@ -42,7 +42,7 @@
         <File Id="OpenPaintR.exe" Source="$(BinDir)\openpaintr.exe" KeyPath="yes" />
       </Component>
       <Component Id="CommandLine">
-        <File Id="openpaintr-console.exe" Source="$(BinDir)\openpaintr-console.exe" KeyPath="yes" />
+        <File Id="openpaintr_console.exe" Name="openpaintr-console.exe" Source="$(BinDir)\openpaintr-console.exe" KeyPath="yes" />
       </Component>
       <!-- The same program under the name the command prompt runs for `openpaintr`. -->
       <Component Id="CommandLineAlias">
