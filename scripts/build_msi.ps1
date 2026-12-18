@@ -3,7 +3,8 @@ Builds the Windows installer for this machine's architecture.
 
     pwsh scripts/build_msi.ps1 [-Version 0.5.0.1] [-Output target\installer]
 
-Needs the Rust toolchain and the WiX Toolset 5 (`dotnet tool install --global
+Needs the Rust toolchain with the wasm32-wasip2 target (`rustup target add
+wasm32-wasip2`, for the built-in effects) and the WiX Toolset 5 (`dotnet tool install --global
 wix --version 5.0.2`). The version defaults to the workspace's, without any
 suffix such as -alpha, followed by `.0`.
 #>

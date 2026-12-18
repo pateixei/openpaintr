@@ -38,7 +38,7 @@ jobs:
 
       - name: Install the Rust toolchain
         shell: bash
-        run: rustup toolchain install stable --profile minimal
+        run: rustup toolchain install stable --profile minimal --target wasm32-wasip2
 
       - name: Cache Cargo downloads and build output
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
