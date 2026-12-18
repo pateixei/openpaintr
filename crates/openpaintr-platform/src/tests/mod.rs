@@ -359,7 +359,7 @@ fn every_system_names_its_font_directories() {
     );
     assert_eq!(
         paths(System::Windows, &[("WINDIR", "relative")]),
-        ["C:/Windows/Fonts""]
+        ["C:/Windows/Fonts"]
     );
     assert_eq!(
         paths(System::MacOs, &[("HOME", "/Users/a")]),
