@@ -394,6 +394,12 @@ def session(args, cfg_path, script_dir):
         say(f"==> [session] {agent.session}: {model} @ {endpoint}/v1 "
             f"(task={args.task}, effort={args.effort})")
         agent.turn(f"[OpenPaintR delegated task: {args.task}]\n{RULES}\n{prompt}\n")
+        # Retrying an empty result pushes the model to invent work, so hand it back instead.
+        if (args.task != "pr-triage" and not git(root, "status", "--porcelain")
+                and git(root, "rev-parse", "HEAD") == start):
+            print("ESCALATE: no file changes; read the agent's answer and fix the task prompt.",
+                  file=sys.stderr)
+            return 1
         retries = 0
         while True:
             say("==> [session] Running the quality gate")

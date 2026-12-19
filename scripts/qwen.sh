@@ -298,17 +298,24 @@ if args.allow_protected:
 if args.skip_tests:
     gate_cmd.append("--skip-tests")
 
+def unchanged():
+    wt = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, check=True)
+    return not wt.stdout.strip() and head() == start
+
+# Retrying an empty result pushes the model to invent work, so hand it back instead.
+if task_type != "pr-triage" and unchanged():
+    sys.stderr.write("ESCALATE: no file changes; read the agent's answer and fix the task prompt.\n")
+    sys.exit(1)
+
 for attempt in range(args.max_retries + 1):
     gate_ok = True
     gate_output = ""
-    if task_type != "pr-triage":
-        wt = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True)
-        if not wt.stdout.strip() and head() == start:
-            gate_ok = False
-            gate_output = (
-                "FAIL [agent]: working tree has no file changes; "
-                "you must create/edit the required repository files before finishing."
-            )
+    if task_type != "pr-triage" and unchanged():
+        gate_ok = False
+        gate_output = (
+            "FAIL [agent]: working tree has no file changes; "
+            "you must create/edit the required repository files before finishing."
+        )
     if gate_ok:
         gate = subprocess.run(gate_cmd, capture_output=True, text=True)
         if gate.returncode == 0:
