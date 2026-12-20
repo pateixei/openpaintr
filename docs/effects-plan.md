@@ -226,3 +226,27 @@ Not written yet, because no quick model came close: Sketch Blur (directional str
 - **CPU cost of wide blurs.** Wasm on bytes, with a wide halo per tile, may be slow to preview. The pilot shows it early; GPU passes and running sums are the answers.
 - **Formulas that do not reveal themselves.** Pencil Sketch, Ink Sketch, Soften Portrait, and Sketch Blur combine several steps. They are last for that reason, and may settle for a wider tolerance.
 - **Fifty packages at startup.** Each compiles in the background. Measured at sign-off, as the engine plan already asks.
+
+## 7. Accepted differences
+
+The project owner accepted these differences from Paint.NET 5.2 on December 19, 2026, when the roadmap's fidelity item was narrowed to the six effects whose difference is visible. They are the tolerance tables of `crates/openpaintr-plugins/tests/effect_*.rs` on December 16, 2026, against the target of [section 5](#5-acceptance-criteria-of-each-effect). The tests keep these tolerances, which are not loosened.
+
+*Small differences.* Some means above 0.5, none above 4:
+
+| Effect | Cases within the target | Largest mean |
+| --- | --- | --- |
+| Gaussian Blur | 72 of 90 | 3.9 (234, Radius 300) |
+| Zoom Blur | 2 of 19 | 2.9 (633, Distance 0.25) |
+| Median Blur | 17 of 28 | 2.0 (452 and 901, Quality 1) |
+| Halftone | 7 of 29 | 1.9 (338, Diamond) |
+| Glow | 1 of 13 | 1.8 (528) |
+| Pixelate | 24 of 26 | 1.8 (786, Bicubic High Quality) |
+| Radial Blur | 3 of 12 | 1.7 (622, 360°) |
+| Oil Painting | 8 of 16 | 1.6 (519, Brush size 50) |
+| Pencil Sketch | 7 of 10 | 1.2 (559, Range 20) |
+| Surface Blur | 6 of 10 | 0.8 (458) |
+| Tile Reflection | 7 of 22 | 0.7 (701, Curvature −200 or 200) |
+
+*Isolated pixels.* Every mean is within the target, but some pixels differ by more than 2 levels: Ink Sketch (1 of 10 cases within the target), Straighten (5 of 11), Twist (10 of 16), Outline (16 of 25), Bokeh Blur (14 of 21), Fragment Blur (9 of 11), Spherize (15 of 18), Edge Detect (23 of 26), Polar Inversion (15 of 16), and Bulge (16 of 17).
+
+The direction of Fragment Blur's Rotation is not verified against a reference. The speed of Zoom Blur and Radial Blur stays in the roadmap.
