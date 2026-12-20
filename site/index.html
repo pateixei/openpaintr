@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenPaintR: a layered image editor for Linux</title>
+<meta name="description" content="A free, open source image editor with layers, written in Rust. It opens and saves Paint.NET files and runs on Linux, with previews for Windows and macOS.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:type" content="website">
+<meta property="og:title" content="OpenPaintR">
+<meta property="og:description" content="A free, open source image editor with layers that opens and saves Paint.NET files.">
+<meta property="og:url" content="https://pateixei.github.io/openpaintr/">
+<meta property="og:image" content="https://pateixei.github.io/openpaintr/img/share.jpg">
+<link rel="canonical" href="https://pateixei.github.io/openpaintr/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="./"><img src="icon.svg" alt="" width="28" height="28">OpenPaintR</a>
+  <nav aria-label="Main">
+    <a href="#features">Features</a>
+    <a href="#download">Download</a>
+    <a href="https://github.com/pateixei/openpaintr">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <h1>Layers, Paint.NET files, and&nbsp;Linux.</h1>
+    <p class="lead">OpenPaintR is a free image editor written in Rust. It opens your <code>.pdn</code> files with their layers, and saves them back for Paint.NET.</p>
+    <p class="actions">
+      <a class="button" href="#download">Download 0.6.0-alpha</a>
+      <a class="link" href="https://github.com/pateixei/openpaintr">See the source</a>
+    </p>
+    <p class="note">This is an alpha: usable, but incomplete. Keep copies of your files.</p>
+    <picture>
+      <source srcset="img/editor-dark.webp" media="(prefers-color-scheme: dark)">
+      <img class="shot" src="img/editor-light.webp" width="1600" height="968" alt="The OpenPaintR editor with a sunset landscape open and its eight layers listed in the Layers panel.">
+    </picture>
+  </section>
+
+  <section id="features">
+    <h2>What it does today</h2>
+    <div class="split">
+      <div>
+        <h3>Your Paint.NET files, layers included</h3>
+        <p>Layer names, order, visibility, opacity, and all 14 blend modes survive the trip in both directions, checked against Paint.NET 5.2.</p>
+        <p>It also opens and saves PNG, JPEG, BMP, TGA, TIFF, GIF, WebP, DDS, JPEG&nbsp;XL, and JPEG&nbsp;XR, and tells you before saving what a format will not keep. Color profiles are shown, assigned, and converted.</p>
+      </div>
+      <div>
+        <h3>The shortcuts you already know</h3>
+        <p>Start with the Paint.NET or the Adobe profile, then change any key or mouse gesture.</p>
+        <p>The interface comes in ten languages: English, French, Spanish, German, Brazilian Portuguese, Italian, Russian, Arabic, Simplified Chinese, and Japanese.</p>
+      </div>
+    </div>
+
+    <figure>
+      <img class="shot" src="img/levels.webp" width="1600" height="968" loading="lazy" alt="The Levels dialog, with its histogram, over the image it is changing.">
+      <figcaption><strong>Adjustments.</strong> Levels, Auto-Level, Hue / Saturation, Exposure, and seven more, previewed on the image and measured pixel by pixel against Paint.NET 5.2.</figcaption>
+    </figure>
+
+    <figure>
+      <ul class="effects">
+        <li><img src="img/oil-painting.webp" width="640" height="480" loading="lazy" alt="The sun over the hills, in flat patches of paint.">Oil Painting</li>
+        <li><img src="img/pixelate.webp" width="640" height="480" loading="lazy" alt="The same view in large square blocks.">Pixelate</li>
+        <li><img src="img/edge-detect.webp" width="640" height="480" loading="lazy" alt="The outlines of the sun, hills, and trees on black.">Edge Detect</li>
+        <li><img src="img/halftone.webp" width="640" height="480" loading="lazy" alt="The same view in printed dots of ink.">Halftone</li>
+      </ul>
+      <figcaption><strong>Effects.</strong> 38 are built in, from Gaussian Blur and Drop Shadow to Oil Painting and Halftone. Each is a sandboxed WebAssembly package made with the same public kit that anyone can use to write more.</figcaption>
+    </figure>
+
+    <h3>And the tools to draw with</h3>
+    <dl class="tools">
+      <div><dt>Paint</dt><dd>Brush, Pencil, Eraser, Clone Stamp, Recolor, Paint Bucket, Gradient</dd></div>
+      <div><dt>Select</dt><dd>Rectangle, Ellipse, Lasso, Magic Wand, with feather and tolerance</dd></div>
+      <div><dt>Draw</dt><dd>Lines and curves, 39 shapes, and text in your system's fonts</dd></div>
+      <div><dt>Automate</dt><dd>Convert, resize, and adjust images from the command line</dd></div>
+    </dl>
+  </section>
+
+  <section id="download">
+    <h2>Download</h2>
+    <p>Version 0.6.0-alpha, December 20, 2026. Free under the MIT license.</p>
+    <div class="get">
+      <article>
+        <h3>Debian, Ubuntu</h3>
+        <p><a class="button" href="https://github.com/pateixei/openpaintr/releases/download/v0.6.0-alpha/openpaintr_0.6.0-alpha-1_amd64.deb">Download .deb <span>20 MB</span></a></p>
+        <pre><code>sudo apt install ./openpaintr_0.6.0-alpha-1_amd64.deb</code></pre>
+      </article>
+      <article>
+        <h3>Fedora, openSUSE</h3>
+        <p><a class="button" href="https://github.com/pateixei/openpaintr/releases/download/v0.6.0-alpha/openpaintr-0.6.0-0.alpha.x86_64.rpm">Download .rpm <span>23 MB</span></a></p>
+        <pre><code>sudo dnf install ./openpaintr-0.6.0-0.alpha.x86_64.rpm</code></pre>
+      </article>
+    </div>
+    <p>The Linux packages are for 64-bit Intel and AMD computers, on Wayland or X11. They need Ubuntu 22.04, Debian 12, or a distribution as recent.</p>
+    <h3>Previews for other systems</h3>
+    <p>These work, but support is still being completed and the files are not signed, so the system warns you the first time you open them.</p>
+    <ul>
+      <li><a href="https://github.com/pateixei/openpaintr/releases/download/v0.6.0-alpha/OpenPaintR-0.6.0-alpha-windows-x64.zip">Windows, 64-bit (.zip, 55 MB)</a></li>
+      <li><a href="https://github.com/pateixei/openpaintr/releases/download/v0.6.0-alpha/OpenPaintR-0.6.0-alpha-macos-universal.dmg">macOS, Intel and Apple silicon (.dmg, 56 MB)</a>. The first time, try to open it, then allow it under System Settings → Privacy &amp; Security. Before macOS 15, Control-click it and choose Open.</li>
+    </ul>
+    <p><a href="https://github.com/pateixei/openpaintr/releases">All versions and checksums</a></p>
+  </section>
+
+  <section id="more">
+    <h2>Take part</h2>
+    <ul class="links">
+      <li><a href="https://github.com/pateixei/openpaintr/issues">Report a problem</a> or ask for something</li>
+      <li><a href="https://github.com/pateixei/openpaintr/blob/main/docs/readme-detailed.md">Read the feature reference</a></li>
+      <li><a href="https://github.com/pateixei/openpaintr/blob/main/docs/extensibility.md">Write an effect</a></li>
+      <li><a href="https://github.com/pateixei/openpaintr/blob/main/docs/roadmap.md">See what comes next</a></li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <p>OpenPaintR is an independent project, not affiliated with Paint.NET or Adobe. Their names belong to their owners.</p>
+  <p>This page sets no cookies and has no trackers.</p>
+</footer>
+</body>
+</html>
