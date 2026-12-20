@@ -21,7 +21,7 @@ Options:
   --skip-linux              Skip Linux .deb/.rpm build
   --skip-windows            Skip Windows x64 cross-compile build
   --skip-macos              Skip macOS universal .dmg build
-  --publish                 Create pre-release on GitHub (requires existing tag v<version>)
+  --publish                 Create pre-release on GitHub (requires the tag v<version> and docs/releases/<version>.md)
   -h, --help                Show this help text
 EOF
 }
@@ -239,9 +239,11 @@ if $PUBLISH; then
     upload_paths+=("$OUT_DIR/$name")
   done
   upload_paths+=("$OUT_DIR/SHA256SUMS")
+  notes="docs/releases/${VERSION}.md"
+  [[ -f "$notes" ]] || { echo "Release notes $notes not found." >&2; exit 1; }
   gh release create "$tag" \
     --prerelease \
     --title "OpenPaintR ${VERSION}" \
-    --generate-notes \
+    --notes-file "$notes" \
     "${upload_paths[@]}"
 fi
