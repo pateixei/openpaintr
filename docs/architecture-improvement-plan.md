@@ -444,7 +444,7 @@ crates/openpaintr          # thin binary: main() dispatches to the CLI or, with 
 
 ### 6.4 `wgpu` renderer with `glow` fallback
 
-This maps to the roadmap's phase 4 **Performance** item ("portable GPU backend"). Decision 7 makes `wgpu` the target renderer.
+The roadmap's phase 4 no longer has an item for a portable GPU backend: the project owner removed it on December 19, 2026, because effects get theirs in **Plugin engine: GPU passes**. Decision 7 makes `wgpu` the target renderer.
 
 *Status, December 2, 2026:* implemented through the roadmap's **Renderer: wgpu** item, which holds its acceptance criteria and evidence. It differs from the change below in one point: instead of probing the adapter before opening the window, a renderer that fails before the editor starts is retried with the other on eframe's reusable event loop, which also catches a surface that cannot be created.
 
