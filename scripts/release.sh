@@ -227,6 +227,14 @@ ${icon_plist}
 </plist>
 PLIST
 
+# Seal the whole bundle with an ad hoc signature, which needs no Apple account.
+# The linker signs only the arm64 program, and a bundle without its own seal
+# fails verification, which macOS can report as a damaged app.
+codesign --force --sign - "$app"
+for arch in x86_64 arm64; do
+  codesign --verify --strict --arch "$arch" "$app"
+done
+
 ln -s /Applications "$HOME/build/dmg-stage/Applications"
 hdiutil create \
   -volname "OpenPaintR ${VERSION}" \
