@@ -57,7 +57,7 @@ summary = "Layered raster image editor with Paint.NET file support"
 group = "Applications/Multimedia"
 requires = { libxkbcommon = "*" }
 assets = [
-    { source = "../../target/release/openpaintr", dest = "/usr/bin/openpaintr", mode = "755" },
+    { source = "target/release/openpaintr", dest = "/usr/bin/openpaintr", mode = "755" },
     { source = "../../packaging/openpaintr.desktop", dest = "/usr/share/applications/openpaintr.desktop", mode = "644" },
     { source = "../../packaging/openpaintr.svg", dest = "/usr/share/icons/hicolor/scalable/apps/openpaintr.svg", mode = "644" },
     { source = "../../packaging/openpaintr.xml", dest = "/usr/share/mime/packages/openpaintr.xml", mode = "644" },

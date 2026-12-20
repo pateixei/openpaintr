@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Automates multi-platform release builds for OpenPaintR:
-#   - Linux: .deb (cargo-deb) and .rpm (cargo-generate-rpm)
+#   - Linux: .deb (cargo-deb) and .rpm (cargo-generate-rpm), built in a Debian 12 container
 #   - Windows: x64 MinGW cross-compile .zip (openpaintr.exe + openpaintr-console.exe)
 #   - macOS: universal x86_64 + aarch64 .dmg built remotely on a macOS host via SSH
 #   - Checksums: SHA256SUMS across all generated artifacts
@@ -35,6 +35,8 @@ VERSION="$1"
 shift
 
 MACOS_HOST="paulo@192.168.122.250"
+# Any Debian 12 image with a C compiler.
+LINUX_IMAGE="${LINUX_IMAGE:-golang:1.26-bookworm}"
 OUT_DIR=""
 SKIP_LINUX=false
 SKIP_WINDOWS=false
@@ -90,15 +92,37 @@ ARTIFACTS=()
 
 if ! $SKIP_LINUX; then
   echo "==> Building Linux release binary, .deb, and .rpm"
-  cargo build --release --locked --bin openpaintr
-  cargo deb --no-build -p openpaintr
-  cargo generate-rpm -p crates/openpaintr
+  # A program runs only on systems whose C library is at least as new as the one
+  # it was linked with, so it is built in Debian 12 (glibc 2.36), with this
+  # machine's Rust toolchain and crates and without network access.
+  linux_target="$ROOT/target/linux-release"
+  toolchain="$(rustc --print sysroot)"
+  cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+  mkdir -p "$linux_target/home"
+  cargo fetch --locked
+  docker run --rm --network none --user "$(id -u):$(id -g)" \
+    -v "$ROOT:$ROOT" -w "$ROOT" \
+    -v "$toolchain:$toolchain:ro" \
+    -v "$cargo_home/registry:/cargo/registry:ro" \
+    -e CARGO_HOME=/cargo -e HOME="$linux_target/home" \
+    -e CARGO_TARGET_DIR="$linux_target" -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-}" \
+    "$LINUX_IMAGE" \
+    sh -c '[ -n "$CARGO_BUILD_JOBS" ] || unset CARGO_BUILD_JOBS
+      PATH="$0/bin:$PATH" exec cargo build --release --locked --offline --bin openpaintr' "$toolchain"
 
-  deb_file="$(find target/debian -maxdepth 1 -name "openpaintr_${VERSION}*.deb" | head -n 1)"
+  glibc="$(objdump -T "$linux_target/release/openpaintr" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)"
+  echo "The Linux program needs $glibc"
+  [[ "$(printf '%s\n' "$glibc" GLIBC_2.36 | sort -V | tail -n 1)" == GLIBC_2.36 ]] \
+    || { echo "The Linux program needs a C library newer than 2.36." >&2; exit 1; }
+
+  CARGO_TARGET_DIR="$linux_target" cargo deb --no-build -p openpaintr
+  cargo generate-rpm -p crates/openpaintr --target-dir "$linux_target"
+
+  deb_file="$(find "$linux_target/debian" -maxdepth 1 -name "openpaintr_${VERSION}*.deb" | head -n 1)"
   rpm_ver="${VERSION%%-*}"
-  rpm_file="$(find target/generate-rpm -maxdepth 1 -name "openpaintr-${rpm_ver}*.rpm" | head -n 1)"
-  [[ -n "$deb_file" ]] || { echo "Expected .deb for version $VERSION not found in target/debian" >&2; exit 1; }
-  [[ -n "$rpm_file" ]] || { echo "Expected .rpm for version $VERSION not found in target/generate-rpm" >&2; exit 1; }
+  rpm_file="$(find "$linux_target/generate-rpm" -maxdepth 1 -name "openpaintr-${rpm_ver}*.rpm" | head -n 1)"
+  [[ -n "$deb_file" ]] || { echo "Expected .deb for version $VERSION not found in $linux_target/debian" >&2; exit 1; }
+  [[ -n "$rpm_file" ]] || { echo "Expected .rpm for version $VERSION not found in $linux_target/generate-rpm" >&2; exit 1; }
 
   cp "$deb_file" "$OUT_DIR/"
   cp "$rpm_file" "$OUT_DIR/"
