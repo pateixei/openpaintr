@@ -185,7 +185,7 @@ On paper only; no code or library was tried.
 | AVIF, HEIC, JPEG XL | Slow, high bit depth, color information | Cancel and progress, depth loss, metadata |
 | DDS | Block compression, mipmaps | Options, notes |
 
-Two needs are **not** solved here. Choosing a page or frame while opening needs decode options, which would reuse `OptionSpec` when the first such format arrives. Bit depths above 8 are reduced on import until the document model supports them (roadmap, phases 4 and 5E).
+Two needs are **not** solved here. Choosing a page or frame while opening needs decode options, which would reuse `OptionSpec` when the first such format arrives. Bit depths above 8 are reduced on import until the document model supports them (roadmap, **High bit depth (RGBA64)**).
 
 Metadata beyond what PDN and PNG handle today (color profiles, EXIF, XMP in a format-neutral form) belongs to the roadmap's **Color and metadata** item. The first format outside the core will need a public way to set a document's resolution.
 
