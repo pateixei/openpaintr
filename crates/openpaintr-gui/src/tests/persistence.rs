@@ -32,10 +32,10 @@ fn save_size_is_estimated_after_a_pause_and_off_the_ui_thread() -> io::Result<()
     let stored = size(openpaintr_core::PngCompression::None)?;
     assert_ne!(balanced, stored);
 
-    let mut dialog = SaveOptionsDialog::new(
+    let mut dialog = save_dialog(
         "unused.png".into(),
         png_format(),
-        false,
+        WritePolicy::CreateNew,
         &document,
         &driver.ctx,
     );
@@ -66,10 +66,10 @@ fn an_outdated_save_estimate_is_discarded() -> io::Result<()> {
     let mut driver = TestDriver::new(Document::new(320, 200)?);
     driver.step();
     let document = driver.app.tab().editor.document.snapshot()?;
-    let mut dialog = SaveOptionsDialog::new(
+    let mut dialog = save_dialog(
         "unused.png".into(),
         png_format(),
-        false,
+        WritePolicy::CreateNew,
         &document,
         &driver.ctx,
     );
@@ -120,7 +120,13 @@ fn save_options_dialog_allows_overwrite_and_encodes_png_depths() -> io::Result<(
     let ctx = egui::Context::default();
     let mut doc = Document::new(2, 2)?;
     doc.set_pixel(0, 0, 0, Pixel([200, 100, 50, 128]))?;
-    let mut dialog = SaveOptionsDialog::new(path.clone(), png_format(), false, &doc, &ctx);
+    let mut dialog = save_dialog(
+        path.clone(),
+        png_format(),
+        crate::dialogs::initial_write_policy(&path, true),
+        &doc,
+        &ctx,
+    );
     dialog.format = png_with(
         openpaintr_core::PngDepth::Rgb24White,
         openpaintr_core::PngCompression::High,
@@ -175,7 +181,7 @@ fn editable_persistence_atomic_save_as_preserves_original_and_handles_failure_or
     app.tab_mut().editor.draw_to(Some((1, 1)));
     app.tab_mut().editor.finish_stroke();
     assert!(app.tab().editor.has_unsaved_edits());
-    assert!(app.save_project(&ctx, false));
+    assert_eq!(app.save_project(&ctx, false), SaveOutcome::SavedKept);
     assert!(!app.tab().editor.has_unsaved_edits());
 
     // Saved revision tracks across undo/redo
@@ -195,10 +201,10 @@ fn editable_persistence_atomic_save_as_preserves_original_and_handles_failure_or
     assert!(app.tab().editor.has_unsaved_edits());
 
     // Simulate Save As dialog opened & canceled: state and disk must remain unchanged
-    let _canceled_dialog = SaveOptionsDialog::new(
+    let _canceled_dialog = save_dialog(
         copy_path.clone(),
         pdn_format(),
-        false,
+        WritePolicy::CreateNew,
         &app.tab().editor.document,
         &ctx,
     );
@@ -207,10 +213,10 @@ fn editable_persistence_atomic_save_as_preserves_original_and_handles_failure_or
     assert!(app.tab().editor.has_unsaved_edits());
 
     // Complete Save As to copy_path: original orig.pdn stays byte-identical
-    let save_as_dialog = SaveOptionsDialog::new(
+    let mut save_as_dialog = save_dialog(
         copy_path.clone(),
         pdn_format(),
-        false,
+        WritePolicy::CreateNew,
         &app.tab().editor.document,
         &ctx,
     );
@@ -235,7 +241,7 @@ fn editable_persistence_atomic_save_as_preserves_original_and_handles_failure_or
     assert_ne!(after_fail_px, before_fail_px);
     let failed_target = dir.path().join("missing_dir").join("fail.pdn");
     app.tab_mut().project_path = Some(failed_target);
-    assert!(!app.save_project(&ctx, false));
+    assert_eq!(app.save_project(&ctx, false), SaveOutcome::Failed);
     assert!(app.notice.as_ref().is_some_and(|(_, is_err)| *is_err));
     assert!(app.tab().editor.has_unsaved_edits());
     assert_eq!(app.tab().editor.document.pixel(1, 2, 2), after_fail_px);

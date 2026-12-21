@@ -319,20 +319,23 @@ fn phase1_five_workflows_end_to_end() -> io::Result<()> {
 
     // 4. Export PNG and verify compositing + transparency + hidden-layer exclusion
     let expected_composite = drv.app.tab().editor.document.composite()?;
-    SaveOptionsDialog::new(
+    let mut export = save_dialog(
         export_png.clone(),
         png_format(),
-        false,
+        WritePolicy::CreateNew,
         &drv.app.tab().editor.document,
         &drv.ctx,
-    )
-    .write_to_disk()?;
+    );
+    export.write_to_disk()?;
     let exported = Document::read_png(BufReader::new(File::open(&export_png)?))?;
     assert_eq!(exported.composite()?, expected_composite);
 
     // 5. Save, close, reopen, verify all properties, and continue editing
     drv.app.tab_mut().project_path = Some(saved_pdn.clone());
-    assert!(drv.app.save_project(&drv.ctx, false));
+    assert_eq!(
+        drv.app.save_project(&drv.ctx, false),
+        SaveOutcome::SavedKept
+    );
     drv.app.close_tab_at(0);
     drv.app.open_path(&drv.ctx, saved_pdn);
     assert_eq!(drv.app.tab().editor.document.dimensions(), (96, 64));

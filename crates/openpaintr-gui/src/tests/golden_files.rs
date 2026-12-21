@@ -105,8 +105,13 @@ fn saving_and_exporting_behave_as_before() -> io::Result<()> {
         ),
     ] {
         let document = driver.app.tab().editor.document.snapshot()?;
-        let dialog =
-            SaveOptionsDialog::new(at(name), format.clone(), false, &document, &driver.ctx);
+        let mut dialog = save_dialog(
+            at(name),
+            format.clone(),
+            WritePolicy::CreateNew,
+            &document,
+            &driver.ctx,
+        );
         dialog.write_to_disk()?;
         assert_eq!(
             std::fs::read(at(name))?,
@@ -193,10 +198,17 @@ fn save_dialogs_show_the_same_controls() -> io::Result<()> {
         for confirm in [false, true] {
             let mut driver = TestDriver::new(scene()?);
             driver.step();
+            let policy = if confirm {
+                WritePolicy::ReplacementPending
+            } else {
+                WritePolicy::CreateNew
+            };
+            // Every writable format is offered, so the dialog shows its selector.
             driver.app.save_dialog = Some(SaveOptionsDialog::new(
                 name.into(),
                 format.clone(),
-                confirm,
+                all_writable(),
+                policy,
                 &driver.app.tab().editor.document,
                 &driver.ctx,
             ));
@@ -278,9 +290,10 @@ with.dot as pdn: None\n\
 ";
 
 // Since the shared dialog footer, Cancel comes before the main button, Save.
+// Since the format is chosen in the dialog, the selector follows the size.
 const DIALOGS: &str = "\
-a.pdn confirm=false: Save options (.pdn) | a.pdn | Dimensions: 24 × 16 px | Layers: 2 | Estimated size: 3.3 KiB | Layer compression (DEFLATE) | 1 | Level | Cancel | Save\n\
-a.pdn confirm=true: Save options (.pdn) | a.pdn | Dimensions: 24 × 16 px | Layers: 2 | Estimated size: 3.3 KiB | Layer compression (DEFLATE) | 1 | Level | The destination file already exists. Confirm replacement. | Cancel | Save\n\
-a.png confirm=false: Export options (.png) | a.png | Dimensions: 24 × 16 px | Estimated size: 128 B | 32-bit RGBA (with transparency) | Color depth | Balanced | PNG compression | The visible layers will be merged into one. | Cancel | Save\n\
-a.png confirm=true: Export options (.png) | a.png | Dimensions: 24 × 16 px | Estimated size: 128 B | 32-bit RGBA (with transparency) | Color depth | Balanced | PNG compression | The visible layers will be merged into one. | The destination file already exists. Confirm replacement. | Cancel | Save\n\
+a.pdn confirm=false: Save options (.pdn) | a.pdn | Dimensions: 24 × 16 px | Layers: 2 | Estimated size: 3.3 KiB | Paint.NET document | Format | Layer compression (DEFLATE) | 1 | Level | Cancel | Save\n\
+a.pdn confirm=true: Save options (.pdn) | a.pdn | Dimensions: 24 × 16 px | Layers: 2 | Estimated size: 3.3 KiB | Paint.NET document | Format | Layer compression (DEFLATE) | 1 | Level | The destination file already exists. Confirm replacement. | Cancel | Save\n\
+a.png confirm=false: Export options (.png) | a.png | Dimensions: 24 × 16 px | Estimated size: 128 B | PNG image | Format | 32-bit RGBA (with transparency) | Color depth | Balanced | PNG compression | The visible layers will be merged into one. | Cancel | Save\n\
+a.png confirm=true: Export options (.png) | a.png | Dimensions: 24 × 16 px | Estimated size: 128 B | PNG image | Format | 32-bit RGBA (with transparency) | Color depth | Balanced | PNG compression | The visible layers will be merged into one. | The destination file already exists. Confirm replacement. | Cancel | Save\n\
 ";

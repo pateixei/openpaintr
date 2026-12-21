@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -6,7 +7,7 @@ use std::{io, thread};
 
 use eframe::egui;
 use eframe::egui::{TextureHandle, TextureOptions};
-use openpaintr_codecs::{Loss, OptionKind, Value};
+use openpaintr_codecs::{Codec, Loss, OptionKind, Options, Value};
 use openpaintr_core::{Document, Pixel, ThumbnailGrid};
 use openpaintr_engine::files::SaveFormat;
 
@@ -104,12 +105,53 @@ fn save_options(ui: &mut egui::Ui, format: &mut SaveFormat) -> bool {
     changed
 }
 
+/// Whether writing to `path` may replace an existing file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WritePolicy {
+    /// Target did not exist when checked; write with `replace = false`.
+    CreateNew,
+    /// Target existed and replacement was explicitly confirmed (OS dialog for
+    /// the original path, or the confirmation checkbox).
+    ReplacementAuthorized,
+    /// Target exists (or could not be stat'd) and replacement is NOT confirmed;
+    /// Save is disabled and `write_to_disk` refuses to overwrite.
+    ReplacementPending,
+}
+
+/// Outcome of [`SaveOptionsDialog::write_to_disk`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteOutcome {
+    Written,
+    NeedsConfirmation,
+}
+
+/// Computes the initial write policy using `symlink_metadata` (never `exists()`).
+pub fn initial_write_policy(path: &Path, confirmed_by_os_dialog: bool) -> WritePolicy {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) if confirmed_by_os_dialog => WritePolicy::ReplacementAuthorized,
+        Ok(_) => WritePolicy::ReplacementPending,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => WritePolicy::CreateNew,
+        Err(_) => WritePolicy::ReplacementPending,
+    }
+}
+
 pub struct SaveOptionsDialog {
     pub tab: usize,
     pub path: PathBuf,
     pub format: SaveFormat,
-    pub needs_overwrite_confirm: bool,
-    pub overwrite_confirmed: bool,
+    /// Every format the dialog may switch to; never empty.
+    offered: Vec<Arc<dyn Codec>>,
+    /// The options each format was last given, kept across format switches.
+    saved_options: HashMap<&'static str, Options>,
+    /// The path the dialog opened with, and its format.
+    original_path: PathBuf,
+    original_codec_id: &'static str,
+    /// The policy the target had when the dialog opened.
+    original_write_policy: WritePolicy,
+    /// Whether the write may replace the target right now.
+    pub write_policy: WritePolicy,
+    /// Whether the confirmation checkbox is drawn.
+    show_overwrite_checkbox: bool,
     /// Whether the file becomes the document's, rather than a copy of it.
     pub for_document: bool,
     /// The document as it was when the dialog opened; nothing edits it while
@@ -134,7 +176,8 @@ impl SaveOptionsDialog {
     pub fn new(
         path: PathBuf,
         format: SaveFormat,
-        needs_overwrite_confirm: bool,
+        offered: Vec<Arc<dyn Codec>>,
+        initial_policy: WritePolicy,
         document: &Document,
         ctx: &egui::Context,
     ) -> Self {
@@ -146,12 +189,22 @@ impl SaveOptionsDialog {
             .as_deref()
             .map(|doc| format.codec.losses(doc, &format.options))
             .unwrap_or_default();
+        let mut offered = offered;
+        if offered.is_empty() {
+            offered.push(Arc::clone(&format.codec));
+        }
+        let original_codec_id = format.codec.format().id;
         let mut dialog = Self {
             tab: 0,
-            path,
+            path: path.clone(),
             format,
-            needs_overwrite_confirm,
-            overwrite_confirmed: !needs_overwrite_confirm,
+            offered,
+            saved_options: HashMap::new(),
+            original_path: path,
+            original_codec_id,
+            original_write_policy: initial_policy,
+            write_policy: initial_policy,
+            show_overwrite_checkbox: initial_policy == WritePolicy::ReplacementPending,
             for_document: false,
             snapshot,
             generation: 0,
@@ -165,6 +218,57 @@ impl SaveOptionsDialog {
         dialog.for_document = dialog.is_project();
         dialog.start_estimate(ctx);
         dialog
+    }
+
+    /// The formats the dialog offers, the current one among them.
+    pub fn offered(&self) -> &[Arc<dyn Codec>] {
+        &self.offered
+    }
+
+    /// Switches to the offered format `codec_id`, keeping the options each
+    /// format was last given, and retargets the path at the original name.
+    /// An id that is not offered changes nothing.
+    pub fn select_format(&mut self, codec_id: &'static str, now: f64) {
+        if self.format.codec.format().id == codec_id {
+            return;
+        }
+        let Some(found) = self
+            .offered
+            .iter()
+            .find(|codec| codec.format().id == codec_id)
+        else {
+            return;
+        };
+        let target = Arc::clone(found);
+        self.saved_options
+            .insert(self.format.codec.format().id, self.format.options.clone());
+        let options = self
+            .saved_options
+            .get(codec_id)
+            .cloned()
+            .unwrap_or_else(|| Options::defaults(target.options()));
+        self.format = SaveFormat {
+            codec: Arc::clone(&target),
+            options,
+        };
+        // The path follows the original name, never the format chosen before.
+        self.path = if codec_id == self.original_codec_id {
+            self.original_path.clone()
+        } else {
+            match target.format().extensions.first() {
+                Some(extension) => self.original_path.with_extension(extension),
+                None => self.original_path.clone(),
+            }
+        };
+        let confirmed = self.original_write_policy == WritePolicy::ReplacementAuthorized;
+        self.write_policy = if self.path == self.original_path {
+            initial_write_policy(&self.path, confirmed)
+        } else {
+            initial_write_policy(&self.path, false)
+        };
+        self.show_overwrite_checkbox = self.write_policy == WritePolicy::ReplacementPending;
+        self.format_changed(now);
+        self.preview = None;
     }
 
     /// Size of the current format's encoding, once estimated.
@@ -319,6 +423,27 @@ impl SaveOptionsDialog {
             });
 
             ui.separator();
+            let offered = self.offered();
+            if offered.len() > 1 {
+                let current = self.format.codec.format().id;
+                let mut selected_index = offered
+                    .iter()
+                    .position(|codec| codec.format().id == current)
+                    .unwrap_or(0);
+                let indices: Vec<usize> = (0..offered.len()).collect();
+                if enum_combo_box(
+                    ui,
+                    egui::ComboBox::new("save_format", tr("format")),
+                    &mut selected_index,
+                    &indices,
+                    |index| tr(self.offered()[index].format().name_key),
+                ) {
+                    let codec_id = offered[selected_index].format().id;
+                    let now = ui.input(|input| input.time);
+                    self.select_format(codec_id, now);
+                    changed = true;
+                }
+            }
             if save_options(ui, &mut self.format) {
                 let now = ui.input(|input| input.time);
                 self.format_changed(now);
@@ -328,8 +453,18 @@ impl SaveOptionsDialog {
                 ui.colored_label(ui.visuals().warn_fg_color, tr(loss.message().key));
             }
 
-            if self.needs_overwrite_confirm {
-                ui.checkbox(&mut self.overwrite_confirmed, tr("confirm-overwrite"));
+            if self.show_overwrite_checkbox {
+                let mut confirmed = self.write_policy == WritePolicy::ReplacementAuthorized;
+                if ui
+                    .checkbox(&mut confirmed, tr("confirm-overwrite"))
+                    .changed()
+                {
+                    self.write_policy = if confirmed {
+                        WritePolicy::ReplacementAuthorized
+                    } else {
+                        WritePolicy::ReplacementPending
+                    };
+                }
             }
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -339,8 +474,10 @@ impl SaveOptionsDialog {
                 |_| {},
                 &[
                     Button::new(tr("cancel")),
-                    Button::primary(tr("save"))
-                        .enabled(self.error.is_none() && self.overwrite_confirmed),
+                    Button::primary(tr("save")).enabled(
+                        self.error.is_none()
+                            && self.write_policy != WritePolicy::ReplacementPending,
+                    ),
                 ],
             );
             chrome.end(ui);
@@ -360,16 +497,32 @@ impl SaveOptionsDialog {
         }
     }
 
-    pub fn write_to_disk(&self) -> io::Result<()> {
-        if let Some(encoded) = &self.encoded {
-            return atomic_write_user_file(&self.path, encoded, true);
+    /// Writes the file, or reports that replacing it still needs confirming.
+    pub fn write_to_disk(&mut self) -> io::Result<WriteOutcome> {
+        if self.write_policy == WritePolicy::ReplacementPending {
+            return Ok(WriteOutcome::NeedsConfirmation);
         }
-        // Saved before the estimate finished: encode now.
-        let document = self
-            .snapshot
-            .as_ref()
-            .ok_or_else(openpaintr_core::out_of_memory)?;
-        atomic_write_user_file(&self.path, &self.format.encode(document)?, true)
+        let replace = self.write_policy == WritePolicy::ReplacementAuthorized;
+        let result = if let Some(encoded) = self.encoded.clone() {
+            atomic_write_user_file(&self.path, &encoded, replace)
+        } else {
+            // Saved before the estimate finished: encode now.
+            let document = self
+                .snapshot
+                .as_ref()
+                .ok_or_else(openpaintr_core::out_of_memory)?;
+            atomic_write_user_file(&self.path, &self.format.encode(document)?, replace)
+        };
+        match result {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && !replace => {
+                // The file appeared since the dialog opened.
+                self.write_policy = WritePolicy::ReplacementPending;
+                self.show_overwrite_checkbox = true;
+                self.error = None;
+                Ok(WriteOutcome::NeedsConfirmation)
+            }
+            result => result.map(|()| WriteOutcome::Written),
+        }
     }
 }
 
@@ -540,7 +693,15 @@ mod tests {
         let mut doc = Document::new(4, 4)?;
         doc.set_pixel(0, 0, 0, Pixel([100, 120, 140, 128]))?;
         let jxl = SaveFormat::new(&Registry::builtin(), "openpaintr.jxl")?;
-        let mut dialog = SaveOptionsDialog::new(PathBuf::from("out.jxl"), jxl, false, &doc, &ctx);
+        let jxl_codec = Arc::clone(&jxl.codec);
+        let mut dialog = SaveOptionsDialog::new(
+            PathBuf::from("out.jxl"),
+            jxl,
+            vec![jxl_codec],
+            WritePolicy::CreateNew,
+            &doc,
+            &ctx,
+        );
 
         assert!(dialog.cached_losses.contains(&Loss::Lossy));
 
@@ -589,8 +750,15 @@ mod tests {
             calls: Arc::clone(&calls),
             loss: Loss::Lossy,
         }));
-        let mut dialog =
-            SaveOptionsDialog::new(PathBuf::from("out.spy"), format, false, &doc, &ctx);
+        let spy_codec = Arc::clone(&format.codec);
+        let mut dialog = SaveOptionsDialog::new(
+            PathBuf::from("out.spy"),
+            format,
+            vec![spy_codec],
+            WritePolicy::CreateNew,
+            &doc,
+            &ctx,
+        );
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(dialog.cached_losses, vec![Loss::Lossy]);
 
@@ -618,13 +786,16 @@ mod tests {
         let mut doc = Document::new(4, 4)?;
         doc.set_pixel(0, 0, 0, Pixel([100, 120, 140, 128]))?;
         let calls = Arc::new(AtomicUsize::new(0));
+        let spy = SaveFormat::of(Arc::new(Spy {
+            calls: Arc::clone(&calls),
+            loss: Loss::Lossy,
+        }));
+        let spy_codec = Arc::clone(&spy.codec);
         let mut dialog = SaveOptionsDialog::new(
             PathBuf::from("out.spy"),
-            SaveFormat::of(Arc::new(Spy {
-                calls: Arc::clone(&calls),
-                loss: Loss::Lossy,
-            })),
-            false,
+            spy,
+            vec![spy_codec],
+            WritePolicy::CreateNew,
             &doc,
             &ctx,
         );
@@ -683,6 +854,270 @@ mod tests {
             "one format change refreshes the losses once"
         );
         assert_eq!(dialog.cached_losses, vec![Loss::Metadata]);
+        Ok(())
+    }
+
+    /// The formats the dialog offers, from the built-in registry.
+    fn shared(ids: &[&str]) -> Vec<Arc<dyn Codec>> {
+        let registry = Registry::builtin();
+        ids.iter().filter_map(|id| registry.shared(id)).collect()
+    }
+
+    fn document_of_size(width: u32, height: u32) -> io::Result<Document> {
+        let mut document = Document::new(width, height)?;
+        document.fill_layer(0, Pixel([10, 20, 30, 255]))?;
+        Ok(document)
+    }
+
+    #[test]
+    fn switching_format_retargets_the_path_and_writes_the_chosen_format() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let ctx = egui::Context::default();
+        let document = document_of_size(8, 8)?;
+        let offered = shared(&["openpaintr.pdn", "openpaintr.png", "openpaintr.jpeg"]);
+        let first = Arc::clone(&offered[0]);
+        let mut dialog = SaveOptionsDialog::new(
+            directory.path().join("picture.pdn"),
+            SaveFormat::of(first),
+            offered.clone(),
+            WritePolicy::CreateNew,
+            &document,
+            &ctx,
+        );
+        assert_eq!(dialog.path, directory.path().join("picture.pdn"));
+        assert_eq!(dialog.cached_losses, Vec::new());
+
+        dialog.select_format("openpaintr.jpeg", 1.0);
+        // The path takes the first extension the format offers.
+        assert_eq!(dialog.path, directory.path().join("picture.jpg"));
+        assert_eq!(dialog.format.codec.format().id, "openpaintr.jpeg");
+        assert!(
+            dialog.cached_losses.contains(&Loss::Lossy),
+            "the other format's options are shown: {:?}",
+            dialog.cached_losses
+        );
+        // The options of the format the dialog switched to are its own.
+        let specs = dialog.format.codec.options();
+        assert!(specs.iter().any(|spec| spec.key == "quality"));
+        assert!(
+            dialog
+                .offered()
+                .iter()
+                .any(|codec| codec.format().id == "openpaintr.jpeg")
+        );
+        assert_eq!(dialog.write_to_disk()?, WriteOutcome::Written);
+
+        // What it wrote is the file the chosen codec reads back.
+        let opened = openpaintr_engine::files::read_document(
+            &Registry::builtin(),
+            &directory.path().join("picture.jpg"),
+        )?;
+        assert!(!opened.project);
+        assert_eq!(opened.document.dimensions(), (8, 8));
+        // The format it started from wrote nothing of its own.
+        assert!(!directory.path().join("picture.pdn").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn returning_to_a_format_restores_its_options_and_ignores_a_stale_estimate() -> io::Result<()> {
+        let ctx = egui::Context::default();
+        let document = document_of_size(4, 4)?;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let spy = SaveFormat::of(Arc::new(Spy {
+            calls: Arc::clone(&calls),
+            loss: Loss::Lossy,
+        }));
+        let spy_codec = Arc::clone(&spy.codec);
+        let png = SaveFormat::new(&Registry::builtin(), "openpaintr.png")?;
+        let mut dialog = SaveOptionsDialog::new(
+            PathBuf::from("out.spy"),
+            spy,
+            vec![Arc::clone(&spy_codec), Arc::clone(&png.codec)],
+            WritePolicy::CreateNew,
+            &document,
+            &ctx,
+        );
+        dialog.format.options.set(
+            dialog.format.codec.options(),
+            "lossless",
+            Value::Toggle(true),
+        )?;
+        assert!(dialog.format.options.toggle("lossless")?);
+        let stale = dialog.generation;
+
+        dialog.select_format("openpaintr.png", 2.0);
+        assert_eq!(dialog.path, PathBuf::from("out.png"));
+        assert!(
+            dialog.format.options.get("lossless").is_none(),
+            "the other format shows its own options"
+        );
+        assert!(!dialog.cached_losses.contains(&Loss::Lossy));
+
+        dialog.select_format("test.spy", 3.0);
+        assert_eq!(dialog.path, PathBuf::from("out.spy"));
+        assert!(
+            dialog.format.options.toggle("lossless")?,
+            "the options edited for the first format come back"
+        );
+
+        // An estimate from a format the dialog has left is not applied.
+        let (sender, receiver) = mpsc::channel();
+        sender
+            .send(Estimate {
+                bytes: Ok(vec![1, 2, 3]),
+                preview: None,
+            })
+            .ok();
+        dialog.running = Some((stale, receiver));
+        dialog.poll(&ctx);
+        assert_eq!(dialog.encoded, None, "a stale estimate is dropped");
+        assert!(dialog.error.is_none());
+        assert!(dialog.running.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn an_existing_file_is_replaced_only_once_replacement_is_confirmed() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let ctx = egui::Context::default();
+        let document = document_of_size(4, 4)?;
+        let path = directory.path().join("out.spy");
+        std::fs::write(&path, b"keep me")?;
+        let spy = SaveFormat::of(Arc::new(Spy {
+            calls: Arc::new(AtomicUsize::new(0)),
+            loss: Loss::Lossy,
+        }));
+        let spy_codec = Arc::clone(&spy.codec);
+        let mut dialog = SaveOptionsDialog::new(
+            path.clone(),
+            spy,
+            vec![Arc::clone(&spy_codec)],
+            initial_write_policy(&path, false),
+            &document,
+            &ctx,
+        );
+        assert_eq!(dialog.write_policy, WritePolicy::ReplacementPending);
+        assert!(dialog.show_overwrite_checkbox);
+        assert_eq!(dialog.write_to_disk()?, WriteOutcome::NeedsConfirmation);
+        assert_eq!(std::fs::read(&path)?, b"keep me");
+
+        dialog.write_policy = WritePolicy::ReplacementAuthorized;
+        assert_eq!(dialog.write_to_disk()?, WriteOutcome::Written);
+        assert_eq!(std::fs::read(&path)?, b"spy");
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_created_after_the_dialog_opened_needs_confirmation() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let ctx = egui::Context::default();
+        let document = document_of_size(4, 4)?;
+        let path = directory.path().join("out.spy");
+        let spy = SaveFormat::of(Arc::new(Spy {
+            calls: Arc::new(AtomicUsize::new(0)),
+            loss: Loss::Lossy,
+        }));
+        let spy_codec = Arc::clone(&spy.codec);
+        let mut dialog = SaveOptionsDialog::new(
+            path.clone(),
+            spy,
+            vec![Arc::clone(&spy_codec)],
+            initial_write_policy(&path, true),
+            &document,
+            &ctx,
+        );
+        assert_eq!(dialog.write_policy, WritePolicy::CreateNew);
+        assert!(!dialog.show_overwrite_checkbox);
+
+        // Someone else's file took its place while the dialog was up.
+        std::fs::write(&path, b"someone else")?;
+        assert_eq!(dialog.write_to_disk()?, WriteOutcome::NeedsConfirmation);
+        assert_eq!(dialog.write_policy, WritePolicy::ReplacementPending);
+        assert!(dialog.show_overwrite_checkbox);
+        assert_eq!(std::fs::read(&path)?, b"someone else");
+
+        dialog.write_policy = WritePolicy::ReplacementAuthorized;
+        assert_eq!(dialog.write_to_disk()?, WriteOutcome::Written);
+        assert_eq!(std::fs::read(&path)?, b"spy");
+        Ok(())
+    }
+
+    #[test]
+    fn a_format_that_is_not_offered_changes_nothing_and_paths_keep_their_name() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let ctx = egui::Context::default();
+        let document = document_of_size(4, 4)?;
+        let offered = shared(&["openpaintr.png", "openpaintr.jpeg"]);
+        let path = directory.path().join("photo.JPEG");
+        let mut dialog = SaveOptionsDialog::new(
+            path.clone(),
+            SaveFormat::new(&Registry::builtin(), "openpaintr.jpeg")?,
+            offered.clone(),
+            WritePolicy::CreateNew,
+            &document,
+            &ctx,
+        );
+        let before = dialog.generation;
+        dialog.select_format("openpaintr.tiff", 1.0);
+        assert_eq!(dialog.generation, before, "an unoffered format is refused");
+        assert_eq!(dialog.path, path);
+        assert_eq!(dialog.format.codec.format().id, "openpaintr.jpeg");
+
+        dialog.select_format("openpaintr.png", 2.0);
+        assert_eq!(dialog.path, directory.path().join("photo.png"));
+        dialog.select_format("openpaintr.jpeg", 3.0);
+        assert_eq!(dialog.path, path, "the original name and alias come back");
+
+        // A name without an extension takes the first one the format offers,
+        // and a name of another format's is not one of the offered ones.
+        assert_eq!(
+            crate::file_actions::chosen_save_path(PathBuf::from("drawing"), &["png", "jpg"]),
+            Some((PathBuf::from("drawing.png"), false))
+        );
+        assert_eq!(
+            crate::file_actions::chosen_save_path(PathBuf::from("a.tiff"), &["png"]),
+            None
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_created_between_formats_asks_again_when_returning() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let ctx = egui::Context::default();
+        let document = document_of_size(4, 4)?;
+        let path = directory.path().join("out.spy");
+        let spy = SaveFormat::of(Arc::new(Spy {
+            calls: Arc::new(AtomicUsize::new(0)),
+            loss: Loss::Lossy,
+        }));
+        let spy_codec = Arc::clone(&spy.codec);
+        let png = SaveFormat::new(&Registry::builtin(), "openpaintr.png")?;
+        let mut dialog = SaveOptionsDialog::new(
+            path.clone(),
+            spy,
+            vec![Arc::clone(&spy_codec), Arc::clone(&png.codec)],
+            WritePolicy::CreateNew,
+            &document,
+            &ctx,
+        );
+        assert_eq!(dialog.original_write_policy, WritePolicy::CreateNew);
+        dialog.select_format("openpaintr.png", 1.0);
+        assert_eq!(dialog.path, directory.path().join("out.png"));
+
+        // The name the dialog started from is taken by another file.
+        std::fs::write(&path, b"someone else")?;
+        dialog.select_format("test.spy", 2.0);
+        assert_eq!(dialog.path, path);
+        assert_eq!(dialog.write_policy, WritePolicy::ReplacementPending);
+        assert_ne!(
+            dialog.write_policy,
+            WritePolicy::ReplacementAuthorized,
+            "an authorized replacement of a file that is gone does not carry over"
+        );
+        assert_eq!(dialog.write_to_disk()?, WriteOutcome::NeedsConfirmation);
+        assert_eq!(std::fs::read(&path)?, b"someone else");
         Ok(())
     }
 }

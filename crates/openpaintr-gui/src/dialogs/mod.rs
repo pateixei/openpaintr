@@ -1,11 +1,15 @@
+mod layer_alert;
 mod recent_files;
 mod save_dialog;
 
+pub use layer_alert::{LayerAlertAction, LayerAlertDialog};
 pub use recent_files::RecentFiles;
-pub use save_dialog::{SaveDialogAction, SaveOptionsDialog};
+pub use save_dialog::{
+    SaveDialogAction, SaveOptionsDialog, WriteOutcome, WritePolicy, initial_write_policy,
+};
 
 use super::dialog_chrome::{Button, Chrome};
-use super::file_actions::{SaveAim, new_document};
+use super::file_actions::{SaveAim, SaveOutcome, new_document};
 use super::glass;
 use super::i18n::text as tr;
 use super::widgets::{blend_mode_combo, dimension_inputs, max_canvas_side, opacity_slider};
@@ -178,6 +182,46 @@ pub(super) fn format_bytes(bytes: usize) -> String {
 }
 
 impl App {
+    /// Goes on with the close that waited for a save, as `outcome` says. A save
+    /// that is canceled or fails stops the close and keeps the document open.
+    fn finish_close_save(&mut self, ctx: &egui::Context, outcome: SaveOutcome) {
+        match outcome {
+            SaveOutcome::Pending => {
+                if let Some(pending) = &mut self.pending_close {
+                    pending.waiting_save_dialog = true;
+                }
+            }
+            SaveOutcome::SavedKept => {
+                if let Some(pending) = self.pending_close.take()
+                    && pending.waiting_save_dialog
+                {
+                    self.advance_close_flow(ctx, pending.scope, pending.tab_index);
+                }
+            }
+            SaveOutcome::SavedNotKept => {
+                if let Some(pending) = self.pending_close.take()
+                    && pending.waiting_save_dialog
+                {
+                    // A save that left something out is asked about again.
+                    if self.tabs[pending.tab_index].editor.has_unsaved_edits() {
+                        self.begin_close_flow(ctx, pending.scope);
+                    } else {
+                        self.advance_close_flow(ctx, pending.scope, pending.tab_index);
+                    }
+                }
+            }
+            SaveOutcome::Cancelled | SaveOutcome::Failed => {
+                if self
+                    .pending_close
+                    .as_ref()
+                    .is_some_and(|p| p.waiting_save_dialog)
+                {
+                    self.pending_close = None;
+                }
+            }
+        }
+    }
+
     pub(super) fn dialogs(&mut self, ctx: &egui::Context) {
         if self.tool_size_popup {
             let mut open = true;
@@ -236,20 +280,33 @@ impl App {
                 self.advance_close_flow(ctx, scope, tab_index);
             } else if save {
                 self.switch_tab(tab_index);
-                let saved = if needs_document {
+                let outcome = if needs_document {
                     self.flush_edits();
                     self.prompt_save_options(ctx, SaveAim::Document);
-                    false
+                    SaveOutcome::Pending
                 } else {
                     self.save_project(ctx, false)
                 };
-                if saved {
-                    self.pending_close = None;
-                    self.advance_close_flow(ctx, scope, tab_index);
-                } else if (self.save_dialog.is_some() || self.file_dialog.is_some())
-                    && let Some(p) = &mut self.pending_close
-                {
-                    p.waiting_save_dialog = true;
+                match outcome {
+                    SaveOutcome::SavedKept => {
+                        self.pending_close = None;
+                        self.advance_close_flow(ctx, scope, tab_index);
+                    }
+                    // A save that left the document's layers out is asked about again.
+                    SaveOutcome::SavedNotKept => self.begin_close_flow(ctx, scope),
+                    SaveOutcome::Pending
+                        if self.save_dialog.is_some()
+                            || self.file_dialog.is_some()
+                            || self.layer_alert.is_some() =>
+                    {
+                        if let Some(pending) = &mut self.pending_close {
+                            pending.waiting_save_dialog = true;
+                        }
+                    }
+                    // No save comes of it, so the close stops.
+                    SaveOutcome::Pending | SaveOutcome::Cancelled | SaveOutcome::Failed => {
+                        self.pending_close = None
+                    }
                 }
             } else if cancel || escaped(&response) {
                 self.pending_close = None;
@@ -263,25 +320,32 @@ impl App {
                     self.save_dialog = Some(dialog);
                 }
                 SaveDialogAction::Cancel => {
-                    if let Some(pending) = &self.pending_close
-                        && pending.waiting_save_dialog
-                    {
-                        self.pending_close = None;
-                    }
+                    self.finish_close_save(ctx, SaveOutcome::Cancelled);
                 }
                 SaveDialogAction::Save => {
-                    let ok = self.confirm_save(dialog);
-                    if let Some(pending) = self.pending_close.take()
-                        && ok
-                        && pending.waiting_save_dialog
-                    {
-                        // A save that left something out is asked about again.
-                        if self.tabs[pending.tab_index].editor.has_unsaved_edits() {
-                            self.begin_close_flow(ctx, pending.scope);
-                        } else {
-                            self.advance_close_flow(ctx, pending.scope, pending.tab_index);
-                        }
-                    }
+                    // A save that waits for a confirmation keeps the dialog, and
+                    // the close that waits for it.
+                    let outcome = self.confirm_or_alert_save(dialog);
+                    self.finish_close_save(ctx, outcome);
+                }
+            }
+        }
+
+        if let Some(mut alert) = self.layer_alert.take() {
+            match alert.show(ctx) {
+                LayerAlertAction::Open => {
+                    self.layer_alert = Some(alert);
+                }
+                LayerAlertAction::SaveAsPdn => {
+                    let outcome = self.open_pdn_save_from_alert(ctx, alert);
+                    self.finish_close_save(ctx, outcome);
+                }
+                LayerAlertAction::Continue => {
+                    let outcome = self.confirm_save(alert.dialog);
+                    self.finish_close_save(ctx, outcome);
+                }
+                LayerAlertAction::Cancel => {
+                    self.finish_close_save(ctx, SaveOutcome::Cancelled);
                 }
             }
         }

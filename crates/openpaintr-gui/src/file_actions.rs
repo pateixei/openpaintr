@@ -1,6 +1,8 @@
 //! Opening, importing, saving, and exporting files.
 
-use super::dialogs::SaveOptionsDialog;
+use super::dialogs::{
+    LayerAlertDialog, SaveOptionsDialog, WriteOutcome, WritePolicy, initial_write_policy,
+};
 use super::file_dialog::{Purpose, Request};
 use super::i18n::text as tr;
 use super::widgets::max_texture_side;
@@ -100,6 +102,38 @@ pub(super) fn offered_formats(formats: &Registry, aim: SaveAim) -> Vec<&dyn Code
         SaveAim::Document => keeping.collect(),
         SaveAim::Export => save_formats(formats, false).collect(),
     }
+}
+
+/// Result of a save attempt, used by the close flow without boolean ambiguity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SaveOutcome {
+    Pending,
+    SavedKept,
+    SavedNotKept,
+    Cancelled,
+    Failed,
+}
+
+/// Whether a save wrote its file, whatever the file kept of the document.
+pub(super) fn written(outcome: SaveOutcome) -> bool {
+    matches!(outcome, SaveOutcome::SavedKept | SaveOutcome::SavedNotKept)
+}
+
+impl std::fmt::Display for SaveOutcome {
+    /// Says whether the file was written, as the boolean it replaced did.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", written(*self))
+    }
+}
+
+/// Whether saving a document in `codec` should show the multi-layer alert.
+/// Never triggered for Export (`for_document == false`).
+pub(super) fn needs_layer_alert(
+    for_document: bool,
+    document: &Document,
+    codec: &dyn Codec,
+) -> bool {
+    for_document && document.layer_count() > 1 && !codec.format().capabilities.layers
 }
 
 /// The writable format that the name of `path` asks for.
@@ -257,14 +291,15 @@ impl App {
             self.report(Err(unsupported_format()), "");
             return;
         };
-        let filters = offered
+        // One filter for every offered format, as the formats are chosen after.
+        let all_extensions: Vec<&str> = offered
             .iter()
-            .map(|codec| {
-                let format = codec.format();
-                let label = tr(format.name_key).to_owned();
-                (label, filter_patterns(format.extensions))
-            })
+            .flat_map(|codec| codec.format().extensions.iter().copied())
             .collect();
+        let filters = vec![(
+            tr("supported-files").to_owned(),
+            filter_patterns(&all_extensions),
+        )];
         let request = Request {
             title: title.to_owned(),
             filters,
@@ -282,21 +317,35 @@ impl App {
             .iter()
             .flat_map(|codec| codec.format().extensions.iter().copied())
             .collect();
-        let chosen = chosen_save_path(path, &extensions).and_then(|(path, needs_confirm)| {
+        // Whether the dialog added the extension tells whether it confirmed the name.
+        let extension_added = path.extension().is_none();
+        let chosen = chosen_save_path(path, &extensions).and_then(|(path, _)| {
             let codec = offered.iter().find(|codec| {
                 let own = codec.format().extensions;
                 own.iter().any(|extension| has_extension(&path, extension))
             })?;
-            Some((formats.shared(codec.format().id)?, path, needs_confirm))
+            Some((formats.shared(codec.format().id)?, path))
         });
-        let Some((codec, path, needs_confirm)) = chosen else {
+        let Some((codec, path)) = chosen else {
             let endings: Vec<_> = extensions.iter().map(|ext| format!(".{ext}")).collect();
             let message = i18n::format("use-extension", &[&endings.join(", ")]);
             let error = io::Error::new(io::ErrorKind::InvalidInput, message);
             self.report(Err(error), "");
             return;
         };
-        self.open_save_options(ctx, path, SaveFormat::of(codec), needs_confirm, aim);
+        let offered_shared: Vec<Arc<dyn Codec>> = offered
+            .iter()
+            .filter_map(|codec| formats.shared(codec.format().id))
+            .collect();
+        let policy = initial_write_policy(&path, !extension_added);
+        self.open_save_options(
+            ctx,
+            path,
+            SaveFormat::of(codec),
+            offered_shared,
+            policy,
+            aim,
+        );
     }
 
     fn open_save_options(
@@ -304,13 +353,15 @@ impl App {
         ctx: &egui::Context,
         path: PathBuf,
         format: SaveFormat,
-        needs_confirm: bool,
+        offered: Vec<Arc<dyn Codec>>,
+        initial_policy: WritePolicy,
         aim: SaveAim,
     ) {
         let mut dialog = SaveOptionsDialog::new(
             path,
             format,
-            needs_confirm,
+            offered,
+            initial_policy,
             &self.tab().editor.document,
             ctx,
         );
@@ -319,25 +370,101 @@ impl App {
         self.save_dialog = Some(dialog);
     }
 
-    /// Writes the file of a confirmed save dialog; returns whether it was.
-    pub(super) fn confirm_save(&mut self, dialog: SaveOptionsDialog) -> bool {
-        let result = dialog.write_to_disk();
-        let ok = result.is_ok();
-        if !ok {
-            self.report(result, "");
-        } else if dialog.for_document {
-            if dialog.tab < self.tabs.len() {
-                if dialog.tab != self.active_tab {
-                    self.active_tab = dialog.tab;
-                }
-                let keeps_document = dialog.is_project();
-                let kept = self.document_saved(dialog.path, dialog.format);
-                self.report_save(kept, keeps_document);
+    /// Writes the file of a confirmed save dialog. A file that appeared since
+    /// the dialog opened is asked about again, so the dialog stays open.
+    pub(super) fn confirm_save(&mut self, mut dialog: SaveOptionsDialog) -> SaveOutcome {
+        match dialog.write_to_disk() {
+            Ok(WriteOutcome::NeedsConfirmation) => {
+                self.save_dialog = Some(dialog);
+                SaveOutcome::Pending
             }
-        } else {
-            self.report(result, tr("file-exported"));
+            Ok(WriteOutcome::Written) => {
+                if dialog.for_document {
+                    if dialog.tab < self.tabs.len() {
+                        if dialog.tab != self.active_tab {
+                            self.active_tab = dialog.tab;
+                        }
+                        let keeps_document = dialog.is_project();
+                        let kept = self.document_saved(dialog.path, dialog.format);
+                        self.report_save(kept, keeps_document);
+                        return if kept {
+                            SaveOutcome::SavedKept
+                        } else {
+                            SaveOutcome::SavedNotKept
+                        };
+                    }
+                    return SaveOutcome::SavedKept;
+                }
+                self.report(Ok(()), tr("file-exported"));
+                SaveOutcome::SavedKept
+            }
+            Err(error) => {
+                self.report(Err(error), "");
+                SaveOutcome::Failed
+            }
         }
-        ok
+    }
+
+    /// Confirms a save, showing the layer alert first when the format cannot
+    /// keep the document's layers. Nothing is written before that answer.
+    pub(super) fn confirm_or_alert_save(&mut self, dialog: SaveOptionsDialog) -> SaveOutcome {
+        if dialog.tab < self.tabs.len()
+            && needs_layer_alert(
+                dialog.for_document,
+                &self.tabs[dialog.tab].editor.document,
+                &*dialog.format.codec,
+            )
+        {
+            self.layer_alert = Some(LayerAlertDialog::new(dialog));
+            return SaveOutcome::Pending;
+        }
+        self.confirm_save(dialog)
+    }
+
+    /// Opens the options of the Paint.NET file that keeps what the alert's
+    /// format cannot, for the same document under the same name.
+    pub(super) fn open_pdn_save_from_alert(
+        &mut self,
+        ctx: &egui::Context,
+        alert: LayerAlertDialog,
+    ) -> SaveOutcome {
+        let pdn_codec = self.formats.shared("openpaintr.pdn").or_else(|| {
+            save_formats(&self.formats, true)
+                .next()
+                .and_then(|codec| self.formats.shared(codec.format().id))
+        });
+        let Some(pdn_codec) = pdn_codec else {
+            self.report(Err(unsupported_format()), "");
+            return SaveOutcome::Failed;
+        };
+        let pdn_path = alert.dialog.path.with_extension(
+            pdn_codec
+                .format()
+                .extensions
+                .first()
+                .copied()
+                .unwrap_or("pdn"),
+        );
+        // The new file answers for itself: the flat file's confirmation says
+        // nothing about it.
+        let pdn_policy = initial_write_policy(&pdn_path, false);
+        let offered_document: Vec<Arc<dyn Codec>> =
+            offered_formats(&self.formats, SaveAim::Document)
+                .iter()
+                .filter_map(|codec| self.formats.shared(codec.format().id))
+                .collect();
+        if alert.dialog.tab < self.tabs.len() && alert.dialog.tab != self.active_tab {
+            self.active_tab = alert.dialog.tab;
+        }
+        self.open_save_options(
+            ctx,
+            pdn_path,
+            SaveFormat::of(pdn_codec),
+            offered_document,
+            pdn_policy,
+            SaveAim::Document,
+        );
+        SaveOutcome::Pending
     }
 
     pub(super) fn open_paths(
@@ -442,17 +569,17 @@ impl App {
         }
     }
 
-    /// **Save** and **Save As**. Returns whether the document was saved at
-    /// once; otherwise a dialog may be open.
+    /// **Save** and **Save As**. Returns what came of it; otherwise a dialog
+    /// may be open.
     ///
     /// **Save** writes at once to a file that keeps documents, or to one saved
     /// from here whose options still keep all of the document. Otherwise it
     /// shows the options and what would be lost before replacing the file.
-    pub(super) fn save_project(&mut self, ctx: &egui::Context, save_as: bool) -> bool {
+    pub(super) fn save_project(&mut self, ctx: &egui::Context, save_as: bool) -> SaveOutcome {
         self.flush_edits();
         let Some(path) = self.tab().project_path.clone().filter(|_| !save_as) else {
             self.prompt_save_options(ctx, SaveAim::SaveAs);
-            return false;
+            return SaveOutcome::Pending;
         };
         let tab = self.tab();
         let chosen = tab.save_options.clone();
@@ -468,8 +595,15 @@ impl App {
                 match format {
                     Some(format) if silent => Ok(format),
                     Some(format) => {
-                        self.open_save_options(ctx, path, format, true, SaveAim::SaveAs);
-                        return false;
+                        let offered: Vec<Arc<dyn Codec>> =
+                            offered_formats(&self.formats, SaveAim::SaveAs)
+                                .iter()
+                                .filter_map(|codec| self.formats.shared(codec.format().id))
+                                .collect();
+                        // The file is there: replacing it is confirmed in the dialog.
+                        let policy = initial_write_policy(&path, false);
+                        self.open_save_options(ctx, path, format, offered, policy, SaveAim::SaveAs);
+                        return SaveOutcome::Pending;
                     }
                     None => Err(unsupported_format()),
                 }
@@ -502,11 +636,15 @@ impl App {
                 if !said.is_empty() {
                     self.report(Ok(()), &said);
                 }
-                true
+                if kept {
+                    SaveOutcome::SavedKept
+                } else {
+                    SaveOutcome::SavedNotKept
+                }
             }
             Err(error) => {
                 self.report(Err(error), "");
-                false
+                SaveOutcome::Failed
             }
         }
     }

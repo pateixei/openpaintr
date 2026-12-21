@@ -464,10 +464,10 @@ fn run_once(
             let mut driver = open(bytes, recorder)?;
             let format = save_format(variant);
             let dialog = recorder.time("open", || {
-                SaveOptionsDialog::new(
+                save_dialog(
                     "perf".into(),
                     format,
-                    false,
+                    WritePolicy::CreateNew,
                     &driver.app.tab().editor.document,
                     &driver.ctx,
                 )
@@ -803,10 +803,10 @@ fn perf_baseline_save_dialog_metadata() -> io::Result<()> {
                 driver.step();
             }
             let format = png_with(PngDepth::Rgba32, PngCompression::High);
-            let dialog = SaveOptionsDialog::new(
+            let dialog = save_dialog(
                 PathBuf::from("perf.png"),
                 format,
-                false,
+                WritePolicy::CreateNew,
                 &driver.app.tab().editor.document,
                 &driver.ctx,
             );

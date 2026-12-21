@@ -157,6 +157,7 @@ impl App {
         // else asks again.
         if matches!(purpose, Purpose::Save(_))
             && self.save_dialog.is_none()
+            && self.layer_alert.is_none()
             && let Some(close) = &mut self.pending_close
         {
             close.waiting_save_dialog = false;

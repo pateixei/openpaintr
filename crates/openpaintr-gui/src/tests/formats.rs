@@ -17,10 +17,10 @@ fn every_format_shows_its_dialog_saves_and_reopens() -> io::Result<()> {
         let path = directory
             .path()
             .join(format!("image.{}", format.extensions[0]));
-        let dialog = SaveOptionsDialog::new(
+        let dialog = save_dialog(
             path.clone(),
             built_in(format.id),
-            false,
+            WritePolicy::CreateNew,
             &driver.app.tab().editor.document,
             &driver.ctx,
         );
@@ -57,7 +57,7 @@ fn every_format_shows_its_dialog_saves_and_reopens() -> io::Result<()> {
                 );
             }
         }
-        let dialog = driver.app.save_dialog.take().expect("dialog");
+        let mut dialog = driver.app.save_dialog.take().expect("dialog");
         dialog.write_to_disk()?;
         driver.app.open_path(&driver.ctx, path);
         assert!(

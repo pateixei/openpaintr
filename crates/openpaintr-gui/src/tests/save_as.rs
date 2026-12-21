@@ -1,7 +1,7 @@
 //! Save and Save As in any format, and the protection of what a file does not
 //! keep.
 
-use crate::file_actions::{SaveAim, offered_formats};
+use crate::file_actions::{SaveAim, SaveOutcome, offered_formats, written};
 use crate::workspace::CloseScope;
 
 use super::*;
@@ -15,15 +15,15 @@ fn photo() -> io::Result<Document> {
 
 /// Chooses `path` in Save As and confirms its options, as a click would.
 fn save_as(driver: &mut TestDriver, path: &Path, id: &str) -> bool {
-    let mut dialog = SaveOptionsDialog::new(
+    let mut dialog = save_dialog(
         path.into(),
         built_in(id),
-        false,
+        crate::dialogs::initial_write_policy(path, false),
         &driver.app.tab().editor.document,
         &driver.ctx,
     );
     dialog.for_document = true;
-    driver.app.confirm_save(dialog)
+    written(driver.app.confirm_save(dialog))
 }
 
 fn paint(driver: &mut TestDriver, at: (u32, u32)) {
@@ -78,7 +78,11 @@ fn a_file_that_keeps_the_picture_counts_as_saved_and_save_writes_it_again() -> i
     let first = std::fs::read(&path)?;
 
     paint(&mut driver, (9, 7));
-    assert!(driver.app.save_project(&driver.ctx, false), "saved at once");
+    assert_eq!(
+        driver.app.save_project(&driver.ctx, false),
+        SaveOutcome::SavedKept,
+        "saved at once"
+    );
     assert!(driver.app.save_dialog.is_none());
     assert!(!unsaved(&driver));
     assert_ne!(std::fs::read(&path)?, first);
@@ -101,9 +105,12 @@ fn a_file_that_drops_layers_leaves_the_document_unsaved() -> io::Result<()> {
     // Save shows the options, with what is lost, before writing again.
     let written = std::fs::read(&path)?;
     paint(&mut driver, (3, 3));
-    assert!(!driver.app.save_project(&driver.ctx, false));
+    assert_eq!(
+        driver.app.save_project(&driver.ctx, false),
+        SaveOutcome::Pending
+    );
     let dialog = driver.app.save_dialog.take().expect("options");
-    assert!(dialog.needs_overwrite_confirm && !dialog.overwrite_confirmed);
+    assert_eq!(dialog.write_policy, WritePolicy::ReplacementPending);
     assert!(dialog.for_document);
     assert_eq!(std::fs::read(&path)?, written);
 
@@ -132,7 +139,10 @@ fn a_file_that_drops_layers_leaves_the_document_unsaved() -> io::Result<()> {
     assert!(save_as(&mut driver, &project, "openpaintr.pdn"));
     assert!(!unsaved(&driver));
     assert_eq!(message(&driver), tr("project-saved"));
-    assert!(driver.app.save_project(&driver.ctx, false));
+    assert_eq!(
+        driver.app.save_project(&driver.ctx, false),
+        SaveOutcome::SavedKept
+    );
     Ok(())
 }
 
@@ -179,19 +189,27 @@ fn an_opened_image_is_replaced_only_after_its_options_are_confirmed() -> io::Res
     assert!(!unsaved(&driver));
     paint(&mut driver, (2, 2));
 
-    assert!(!driver.app.save_project(&driver.ctx, false));
+    assert_eq!(
+        driver.app.save_project(&driver.ctx, false),
+        SaveOutcome::Pending
+    );
     let mut dialog = driver.app.save_dialog.take().expect("options");
     assert_eq!(dialog.format.codec.format().id, "openpaintr.jpeg");
-    assert!(dialog.needs_overwrite_confirm && !dialog.overwrite_confirmed);
+    assert_eq!(dialog.write_policy, WritePolicy::ReplacementPending);
     assert_eq!(std::fs::read(&path)?, original);
     dialog.format.set_text("quality", "35")?;
-    assert!(driver.app.confirm_save(dialog));
+    // Confirming the replacement in the dialog authorizes it.
+    dialog.write_policy = WritePolicy::ReplacementAuthorized;
+    assert_eq!(driver.app.confirm_save(dialog), SaveOutcome::SavedKept);
     assert!(!unsaved(&driver));
     assert_ne!(std::fs::read(&path)?, original);
 
     // From then on, Save keeps the options chosen.
     paint(&mut driver, (8, 8));
-    assert!(driver.app.save_project(&driver.ctx, false));
+    assert_eq!(
+        driver.app.save_project(&driver.ctx, false),
+        SaveOutcome::SavedKept
+    );
     let mut expected = built_in("openpaintr.jpeg");
     expected.set_text("quality", "35")?;
     assert_eq!(
@@ -224,15 +242,15 @@ fn export_writes_a_copy_and_changes_nothing_else() -> io::Result<()> {
     driver.step();
     paint(&mut driver, (2, 2));
     let path = directory.path().join("copy.png");
-    let dialog = SaveOptionsDialog::new(
+    let dialog = save_dialog(
         path.clone(),
         built_in("openpaintr.png"),
-        false,
+        WritePolicy::CreateNew,
         &driver.app.tab().editor.document,
         &driver.ctx,
     );
     assert!(!dialog.for_document);
-    assert!(driver.app.confirm_save(dialog));
+    assert_eq!(driver.app.confirm_save(dialog), SaveOutcome::SavedKept);
     assert!(path.exists());
     assert!(unsaved(&driver));
     assert_eq!(driver.app.tab().project_path, None);
@@ -256,13 +274,14 @@ fn a_photograph_keeps_its_metadata_through_opening_and_saving() -> io::Result<()
     let opened = driver.app.tab().editor.document.metadata().clone();
     paint(&mut driver, (2, 2));
 
-    assert!(
-        !driver.app.save_project(&driver.ctx, false),
+    assert_eq!(
+        driver.app.save_project(&driver.ctx, false),
+        SaveOutcome::Pending,
         "options first"
     );
     let mut dialog = driver.app.save_dialog.take().expect("options");
-    dialog.overwrite_confirmed = true;
-    assert!(driver.app.confirm_save(dialog));
+    dialog.write_policy = WritePolicy::ReplacementAuthorized;
+    assert_eq!(driver.app.confirm_save(dialog), SaveOutcome::SavedKept);
     assert!(!unsaved(&driver));
     let found = openpaintr_engine::files::read_document(&Registry::builtin(), &path)?;
     let saved = found.document.metadata();

@@ -9,8 +9,10 @@ use crate::app_settings::TextStyle;
 use crate::canvas::overlays::paint_selection_overlay;
 use crate::clipboard;
 use crate::dialogs::SaveOptionsDialog;
+use crate::dialogs::WritePolicy;
 use crate::editor::Editor;
 use crate::editor::StrokeSpec;
+use crate::file_actions::SaveOutcome;
 use crate::file_actions::display_name;
 use crate::file_actions::new_document;
 use crate::file_actions::open_document;
@@ -70,7 +72,7 @@ use eframe::egui::TextureHandle;
 use eframe::egui::Vec2;
 use eframe::egui::pos2;
 use eframe::egui::vec2;
-use openpaintr_codecs::{Registry, Value};
+use openpaintr_codecs::{Codec, Registry, Value};
 use openpaintr_core::BlendMode;
 use openpaintr_core::Document;
 use openpaintr_core::LayerProps;
@@ -82,6 +84,29 @@ use std::io;
 use std::io::BufReader;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
+
+/// The save dialog of `format` alone, which replaces its target as `policy`
+/// says.
+fn save_dialog(
+    path: PathBuf,
+    format: SaveFormat,
+    policy: WritePolicy,
+    document: &Document,
+    ctx: &egui::Context,
+) -> SaveOptionsDialog {
+    let codec = Arc::clone(&format.codec);
+    SaveOptionsDialog::new(path, format, vec![codec], policy, document, ctx)
+}
+
+/// Every built-in format the interface can write, offered by the save dialog.
+fn all_writable() -> Vec<Arc<dyn Codec>> {
+    let registry = Registry::builtin();
+    registry
+        .writable()
+        .filter_map(|codec| registry.shared(codec.format().id))
+        .collect()
+}
 
 /// A built-in format at its defaults.
 fn built_in(id: &str) -> SaveFormat {
@@ -145,6 +170,7 @@ mod golden_preview;
 mod golden_resample;
 mod golden_tools;
 mod golden_vector;
+mod layer_alert;
 mod layers_card;
 mod layout;
 mod menus;

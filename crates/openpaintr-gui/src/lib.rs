@@ -60,7 +60,7 @@ use app_settings::GlobalSettings;
 use clipboard_actions::PasteResizeDialog;
 use color_profile_dialog::ColorProfileDialog;
 use colors::ColorPalette;
-use dialogs::{LayerPropertiesDialog, RecentFiles, SaveOptionsDialog};
+use dialogs::{LayerAlertDialog, LayerPropertiesDialog, RecentFiles, SaveOptionsDialog};
 use eframe::egui;
 use eframe::egui::{Color32, ColorImage, Rect, TextureHandle, TextureOptions, TextureWrapMode};
 use file_actions::new_document;
@@ -246,6 +246,8 @@ struct App {
     notice_action: Option<frame::NoticeAction>,
     error_flash: Option<flash::Flash>,
     pending_close: Option<PendingClose>,
+    /// The alert a save in a format that cannot keep layers shows.
+    layer_alert: Option<LayerAlertDialog>,
     pending_initial_files: Vec<std::path::PathBuf>,
     new_size: Option<(u32, u32)>,
     allow_close: bool,
@@ -322,6 +324,7 @@ impl App {
             notice_action: None,
             error_flash: None,
             pending_close: None,
+            layer_alert: None,
             pending_initial_files: Vec::new(),
             new_size: None,
             allow_close: false,
@@ -552,6 +555,7 @@ impl App {
             || self.size_dialog.is_some()
             || self.color_profile_dialog.is_some()
             || self.save_dialog.is_some()
+            || self.layer_alert.is_some()
             || self.paste_resize_dialog.is_some()
             || self.layer_dialog.is_some()
             || self.shortcut_dialog.is_some()

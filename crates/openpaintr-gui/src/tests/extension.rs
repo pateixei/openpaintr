@@ -156,10 +156,10 @@ fn a_registered_format_appears_in_the_interface() -> io::Result<()> {
     driver.app.tab_mut().editor.add_layer()?;
     let output = directory.path().join("out.flat");
     let format = SaveFormat::new(&registry, "test.flat")?;
-    let dialog = SaveOptionsDialog::new(
+    let dialog = save_dialog(
         output.clone(),
         format,
-        false,
+        WritePolicy::CreateNew,
         &driver.app.tab().editor.document,
         &driver.ctx,
     );
@@ -194,7 +194,7 @@ fn a_registered_format_appears_in_the_interface() -> io::Result<()> {
         );
     }
     assert!(shown.iter().any(|line| line.contains(".flat")), "{shown:?}");
-    let dialog = driver.app.save_dialog.take().expect("dialog");
+    let mut dialog = driver.app.save_dialog.take().expect("dialog");
     dialog.write_to_disk()?;
     assert_eq!(std::fs::read(output)?, b"FLAT");
     Ok(())
