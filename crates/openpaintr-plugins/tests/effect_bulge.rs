@@ -153,12 +153,8 @@ fn bulge_respects_antialiased_selection() -> io::Result<()> {
 #[test]
 fn distortion_packages_share_one_warp_module() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../sdk/effects");
-    let read = |package: &str| {
-        std::fs::read(format!("{root}/{package}/src/warp.rs"))
-            .unwrap_or_else(|err| panic!("{package}/src/warp.rs: {err}"))
-    };
-    let bulge = read("bulge");
     for package in [
+        "bulge",
         "polar-inversion",
         "spherize",
         "tile-reflection",
@@ -166,8 +162,8 @@ fn distortion_packages_share_one_warp_module() {
         "waves",
     ] {
         assert!(
-            read(package) == bulge,
-            "{package}/src/warp.rs differs from bulge's"
+            !std::path::Path::new(&format!("{root}/{package}/src/warp.rs")).exists(),
+            "{package}/src/warp.rs should be replaced by openpdnr_plugin_sdk::warp"
         );
     }
 }

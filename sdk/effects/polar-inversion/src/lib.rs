@@ -8,7 +8,7 @@
 //! center reads transparency. Sampling, Quality, and Edge Behavior (Reflect by
 //! default) follow `warp`.
 
-mod warp;
+use openpdnr_plugin_sdk::warp;
 
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, SourceRect,

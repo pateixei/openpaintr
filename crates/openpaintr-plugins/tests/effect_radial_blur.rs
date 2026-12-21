@@ -123,12 +123,10 @@ fn radial_blur_respects_antialiased_selection() -> io::Result<()> {
 #[test]
 fn path_blurs_share_one_sweep_module() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../sdk/effects");
-    let read = |package: &str| {
-        std::fs::read(format!("{root}/{package}/src/sweep.rs"))
-            .unwrap_or_else(|err| panic!("{package}/src/sweep.rs: {err}"))
-    };
-    assert!(
-        read("zoom-blur") == read("radial-blur"),
-        "zoom-blur/src/sweep.rs differs from radial-blur's"
-    );
+    for package in ["radial-blur", "zoom-blur"] {
+        assert!(
+            !std::path::Path::new(&format!("{root}/{package}/src/sweep.rs")).exists(),
+            "{package}/src/sweep.rs should be replaced by openpdnr_plugin_sdk::sweep"
+        );
+    }
 }

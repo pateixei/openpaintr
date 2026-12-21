@@ -9,7 +9,7 @@
 //! texels outside the image. The center is at `(1 + Center) / 2` of the width
 //! and height. Quality only sets the sample count.
 
-mod sweep;
+use openpdnr_plugin_sdk::sweep;
 
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, SourceRect,

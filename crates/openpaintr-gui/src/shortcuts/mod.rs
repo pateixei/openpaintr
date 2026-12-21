@@ -435,7 +435,7 @@ pub struct OperationAction {
 }
 
 impl OperationAction {
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn new(
         id: impl Into<String>,
         operation: OperationId,

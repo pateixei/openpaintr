@@ -9,6 +9,7 @@
 
 extern crate alloc;
 
+pub mod blend;
 pub mod effect;
 pub mod math;
 pub mod meta;
@@ -16,8 +17,10 @@ pub mod params;
 pub mod plan;
 pub mod simd;
 pub mod source;
+pub mod sweep;
 pub mod tile;
 pub mod ui;
+pub mod warp;
 
 #[doc(hidden)]
 pub mod __bindings {

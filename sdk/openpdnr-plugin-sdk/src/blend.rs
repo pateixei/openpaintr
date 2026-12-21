@@ -7,7 +7,7 @@
 //! checked against Paint.NET 5.2 references 587–592 and 611–616. The other
 //! modes follow the W3C and Direct2D definitions, unverified.
 
-use openpdnr_plugin_sdk::math;
+use crate::math;
 
 /// The mode indices, in the order of the `blend_mode` choice in `ui.json`.
 const MODE_OVER: u32 = 0;

@@ -14,7 +14,7 @@
 //! 611–616. The other modes follow the W3C and Direct2D definitions,
 //! unverified.
 
-mod blend;
+use openpdnr_plugin_sdk::blend;
 
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, TileMut, TileView,

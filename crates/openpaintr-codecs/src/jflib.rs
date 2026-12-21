@@ -103,7 +103,7 @@ fn failure(code: i32, job: &Job, dims_too_large: bool) -> io::Error {
         ERR_DIMS if dims_too_large => openpaintr_core::image_too_large(),
         ERR_NOMEM => out_of_memory(),
         ERR_UNSUPPORTED => unsupported_variant(),
-        ERR_CANCEL => io::Error::from(io::ErrorKind::Interrupted),
+        ERR_CANCEL => openpaintr_core::CancelToken::cancelled_error(),
         _ => invalid_image(),
     }
 }
@@ -257,18 +257,8 @@ fn decode_flags(
     if surface.fmt == FMT_PARGB {
         img_core::meta::unpremultiply(&mut surface);
     }
-    let mut pixels = try_vec_with_capacity(width as usize * height as usize)?;
     let opaque = surface.fmt == FMT_XRGB;
-    for line in surface.px.chunks_exact(stride).take(height as usize) {
-        for &bgra in line[..row].as_chunks::<4>().0 {
-            let mut pixel = Pixel::from_bgra(bgra);
-            if opaque {
-                pixel.0[3] = 255;
-            }
-            pixels.push(pixel);
-        }
-    }
-    drop(surface);
+    let mut pixels = Pixel::from_bgra_surface_bytes(surface.px, width, height, stride, opaque)?;
 
     let mut size = (width, height);
     let dots = |value: u32| (value > 0).then(|| f64::from(value) / 65536.0);
@@ -325,17 +315,16 @@ fn oriented(
 /// keeps no transparency.
 pub(crate) fn composite(document: &Document, background: Option<[u8; 3]>) -> io::Result<Surface> {
     let (width, height) = document.dimensions();
-    let pixels = document.composite()?;
-    let backdrop = background.map(|[red, green, blue]| Pixel([red, green, blue, 255]));
-    let mut bytes = try_vec_with_capacity(pixels.len() * 4)?;
-    for mut pixel in pixels {
-        if let Some(backdrop) = backdrop
-            && pixel.0[3] < 255
-        {
-            pixel = pixel.over(backdrop, 255);
+    let mut pixels = document.composite()?;
+    if let Some([red, green, blue]) = background {
+        let backdrop = Pixel([red, green, blue, 255]);
+        for pixel in &mut pixels {
+            if pixel.0[3] < 255 {
+                *pixel = pixel.over(backdrop, 255);
+            }
         }
-        bytes.extend_from_slice(&pixel.to_bgra());
     }
+    let bytes = Pixel::into_bgra_bytes(pixels)?;
     let side = |value: u32| i32::try_from(value).map_err(|_| invalid_option());
     Ok(Surface {
         px: bytes,

@@ -467,7 +467,8 @@ fn operation_dialog_in_package(
     ctx: &egui::Context,
     session: &mut OperationSession,
 ) -> DialogResponse {
-    let schema = session.inner.operation.schema().clone();
+    let operation = Arc::clone(&session.inner.operation);
+    let schema = operation.schema();
     let label_key = session.label_key().to_owned();
     let error = session.error_message();
     let response = modal_over_preview(ctx, "operation_dialog").show(ctx, |ui| {
@@ -480,7 +481,7 @@ fn operation_dialog_in_package(
             .auto_shrink([false, true])
             .show(ui, |ui| match &mut session.levels {
                 Some(levels) => levels.ui(ui, &mut session.inner.params),
-                None => schema_ui(ui, &schema, &mut session.inner.params),
+                None => schema_ui(ui, schema, &mut session.inner.params),
             })
             .inner;
         if let Some(error) = &error {

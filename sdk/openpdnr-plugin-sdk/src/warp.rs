@@ -1,7 +1,5 @@
-//! Paint.NET 5.2's distortion pipeline, shared by Bulge, Twist, Polar
-//! Inversion, Spherize, Tile Reflection, and Waves. Each package keeps an
-//! identical copy of this file (a test in `openpaintr-plugins` checks it), because a
-//! package may depend on the SDK only.
+//! Paint.NET 5.2's distortion pipeline, provided by the SDK and shared by
+//! Bulge, Twist, Polar Inversion, Spherize, Tile Reflection, and Waves.
 //!
 //! Fitted to the Paint.NET 5.2 references 644–763: each output pixel averages
 //! `Quality²` samples of the source at the positions an effect's map gives.
@@ -15,7 +13,9 @@
 //! position is not a number (the exact center of Twist and Polar Inversion)
 //! counts as transparent.
 
-use openpdnr_plugin_sdk::{OperationContext, SourceRect, TileMut, TileRegion, TileView, math};
+use alloc::{format, string::String, vec, vec::Vec};
+
+use crate::{OperationContext, SourceRect, TileMut, TileRegion, TileView, math};
 
 /// Edge Behavior, in the order of Paint.NET's choice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,8 +27,6 @@ pub enum Edge {
 }
 
 impl Edge {
-    // Twist has no Edge Behavior choice.
-    #[allow(dead_code)]
     pub fn from_choice(index: u32) -> Self {
         match index {
             1 => Self::Wrap,

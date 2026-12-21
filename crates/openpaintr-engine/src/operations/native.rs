@@ -134,8 +134,8 @@ impl OperationProvider for Adjustments {
                 Info::dialog("posterize", "posterize", 90, ["Ctrl+Shift+P"], []),
                 posterize_schema(),
                 |params, src, out| {
-                    let tables = POSTERIZE_CHANNELS.map(|channel| {
-                        let on = params.bool(&format!("{channel}_on")).unwrap_or(true);
+                    let tables = POSTERIZE_CHANNELS.map(|(channel, on_key)| {
+                        let on = params.bool(on_key).unwrap_or(true);
                         let levels = params.int(channel).unwrap_or(16);
                         on.then(|| adjustments::posterize_table(levels as u32))
                     });
@@ -184,14 +184,19 @@ fn map(src: &TileView<'_>, out: &mut [Pixel], map: impl Fn(Pixel) -> Pixel) {
     }
 }
 
-const POSTERIZE_CHANNELS: [&str; 4] = ["red", "green", "blue", "alpha"];
+const POSTERIZE_CHANNELS: [(&str, &str); 4] = [
+    ("red", "red_on"),
+    ("green", "green_on"),
+    ("blue", "blue_on"),
+    ("alpha", "alpha_on"),
+];
 
 /// Each channel's checkbox and number of levels, linked by default.
 fn posterize_schema() -> UiSchema {
     let children = POSTERIZE_CHANNELS
         .iter()
-        .flat_map(|&channel| {
-            let on: Text = format!("{channel}_on").into();
+        .flat_map(|&(channel, on_key)| {
+            let on: Text = on_key.into();
             [
                 UiNode::Control(ControlSpec {
                     key: on.clone(),

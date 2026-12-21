@@ -1,5 +1,5 @@
-//! Blurs that average samples along a path through each pixel, shared by
-//! Radial Blur and Zoom Blur (identical copies; a host test compares them).
+//! Blurs that average samples along a path through each pixel, provided by
+//! the SDK and shared by Radial Blur and Zoom Blur.
 //!
 //! Each output pixel averages bilinear samples of the image at the positions
 //! a [`Path`] gives, weighted, in premultiplied linear light (IEC 61966-2-1).
@@ -7,7 +7,9 @@
 //! left out of the average, or repeats the nearest edge texel, as the path
 //! chooses.
 
-use openpdnr_plugin_sdk::{OperationContext, SourceRect, TileMut, TileRegion, TileView, math};
+use alloc::{format, string::String, vec, vec::Vec};
+
+use crate::{OperationContext, SourceRect, TileMut, TileRegion, TileView, math};
 
 /// The samples of one output pixel.
 pub trait Path {

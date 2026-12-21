@@ -247,12 +247,10 @@ fn julia_respects_antialiased_selection() -> io::Result<()> {
 #[test]
 fn blend_source_is_the_same_in_both_fractals() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../sdk/effects");
-    let read = |package: &str| {
-        std::fs::read(format!("{root}/{package}/src/blend.rs"))
-            .unwrap_or_else(|err| panic!("{package}/src/blend.rs: {err}"))
-    };
-    assert!(
-        read("julia-fractal") == read("mandelbrot-fractal"),
-        "mandelbrot-fractal/src/blend.rs differs from julia-fractal's"
-    );
+    for package in ["julia-fractal", "mandelbrot-fractal"] {
+        assert!(
+            !std::path::Path::new(&format!("{root}/{package}/src/blend.rs")).exists(),
+            "{package}/src/blend.rs should be replaced by openpdnr_plugin_sdk::blend"
+        );
+    }
 }

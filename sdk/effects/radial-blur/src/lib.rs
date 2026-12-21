@@ -9,7 +9,7 @@
 //! 0.08 levels over the references, except 1.71 at 360° (622), 0.80 (620),
 //! and 0.73 (623). Quality is not fitted yet.
 
-mod sweep;
+use openpdnr_plugin_sdk::sweep;
 
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, SourceRect,

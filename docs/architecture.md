@@ -16,8 +16,9 @@ Each rule has a number for reviews to cite, and says what checks it:
 | `openpaintr-core` | Documents, pixels, blending, the PDN and PNG codecs, limits, diagnostics, and math that rounds the same on every system | Nothing |
 | `openpaintr-codecs` | Every file format behind one codec interface and registry ([design note](codec-design.md)) | `core` |
 | `openpaintr-engine` | The editor and its history, selections, rasterizers, tool sessions, geometry, and files | `core`, `codecs`, `platform` |
-| `openpaintr-cli` | The command line | `core`, `codecs`, `engine` |
-| `openpaintr-gui` | The editor window, tools' interaction, shortcuts, translations, clipboard, dialogs, and settings | `core`, `codecs`, `engine`, `platform` |
+| `openpaintr-plugins` | Sandboxed Wasm plugin runtime, package validation/packing, and built-in effects provider | `core`, `engine`, `platform` |
+| `openpaintr-cli` | The command line | `core`, `codecs`, `engine`, `plugins` |
+| `openpaintr-gui` | The editor window, tools' interaction, shortcuts, translations, clipboard, dialogs, and settings | `core`, `codecs`, `engine`, `platform`, `plugins` |
 | `openpaintr` | The program, which starts the interface or the command line | `cli`, `gui` |
 
 ## Rules
@@ -27,7 +28,7 @@ Each rule has a number for reviews to cite, and says what checks it:
 | # | Rule | Checked by |
 | --- | --- | --- |
 | A1 | Dependencies between crates follow the table above. A new crate gets a row there and a rule in the test. | Test |
-| A2 | The platform layer, core, codecs, engine, and command line reach no windowing, widget, rendering, or desktop crate, even indirectly. The engine uses `emath` and `epaint` for math and text layout only. | Test |
+| A2 | The platform layer, core, codecs, engine, plugins, and command line reach no windowing, widget, rendering, or desktop crate, even indirectly. The engine uses `emath` and `epaint` for math and text layout only. | Test |
 | A3 | The platform layer, core, codecs, engine, command line, and program have closed lists of external dependencies. Adding one needs the project owner's approval and an entry in the test. | Test |
 | A4 | Dependencies pass the license, advisory, and source checks of [`deny.toml`](../deny.toml). The Credits list matches them, and notices that a license requires are in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md). | CI (`cargo deny`), Test (list), Review (notices) |
 | A5 | `unsafe` code is forbidden. The one exception is in the interface's Wayland clipboard, with its reason and safety comment. | Compiler, Test |

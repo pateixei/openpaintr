@@ -602,7 +602,15 @@ impl Editor {
         self.selection
             .as_ref()
             .map(|selection| {
+                let Some(area_bounds) = selection.coverage_area(size) else {
+                    return Selection::empty_with_aa(size, selection.aa_mode);
+                };
                 let inverse = transform.prepared();
+                let content = Area::new(area_bounds.0, bounds_size(area_bounds));
+                let reach = inverse.destination(content, size);
+                if reach.x.is_empty() || reach.y.is_empty() {
+                    return Selection::empty_with_aa(size, selection.aa_mode);
+                }
                 let cov_at = |ix: i64, iy: i64| -> u8 {
                     if ix < 0 || iy < 0 || ix >= i64::from(size.0) || iy >= i64::from(size.1) {
                         0
@@ -610,39 +618,50 @@ impl Editor {
                         selection.coverage_u8((ix as u32, iy as u32))
                     }
                 };
-                Selection::from_coverage_with_aa(size, selection.aa_mode, |(x, y)| {
-                    if supersample {
-                        let mut sum = 0_u32;
-                        for oy in stroke_raster::SSAA_OFFSETS_UNIT {
-                            for ox in stroke_raster::SSAA_OFFSETS_UNIT {
-                                let (sx, sy) =
-                                    inverse.inverse((f64::from(x) + ox, f64::from(y) + oy));
-                                if sx.is_finite() && sy.is_finite() {
-                                    sum += u32::from(cov_at(sx.floor() as i64, sy.floor() as i64));
+                let dest_bounds = (
+                    (reach.x.start, reach.y.start),
+                    (reach.x.end - 1, reach.y.end - 1),
+                );
+                Selection::from_coverage_in_bounds_with_aa(
+                    size,
+                    dest_bounds,
+                    selection.aa_mode,
+                    |(x, y)| {
+                        if supersample {
+                            let mut sum = 0_u32;
+                            for oy in stroke_raster::SSAA_OFFSETS_UNIT {
+                                for ox in stroke_raster::SSAA_OFFSETS_UNIT {
+                                    let (sx, sy) =
+                                        inverse.inverse((f64::from(x) + ox, f64::from(y) + oy));
+                                    if sx.is_finite() && sy.is_finite() {
+                                        sum +=
+                                            u32::from(cov_at(sx.floor() as i64, sy.floor() as i64));
+                                    }
                                 }
                             }
+                            stroke_raster::avg16_u8(sum)
+                        } else {
+                            let (sx, sy) =
+                                inverse.inverse((f64::from(x) + 0.5, f64::from(y) + 0.5));
+                            if !sx.is_finite() || !sy.is_finite() {
+                                return 0;
+                            }
+                            let (sx, sy) = (sx - 0.5, sy - 0.5);
+                            let (left, top) = (sx.floor() as i64, sy.floor() as i64);
+                            let (dx, dy) = (sx - left as f64, sy - top as f64);
+                            let w00 = (1.0 - dx) * (1.0 - dy);
+                            let w10 = dx * (1.0 - dy);
+                            let w01 = (1.0 - dx) * dy;
+                            let w11 = dx * dy;
+                            let blended = f64::from(cov_at(left, top)) * w00
+                                + f64::from(cov_at(left.saturating_add(1), top)) * w10
+                                + f64::from(cov_at(left, top.saturating_add(1))) * w01
+                                + f64::from(cov_at(left.saturating_add(1), top.saturating_add(1)))
+                                    * w11;
+                            stroke_raster::coverage_to_u8(blended / 255.0)
                         }
-                        stroke_raster::avg16_u8(sum)
-                    } else {
-                        let (sx, sy) = inverse.inverse((f64::from(x) + 0.5, f64::from(y) + 0.5));
-                        if !sx.is_finite() || !sy.is_finite() {
-                            return 0;
-                        }
-                        let (sx, sy) = (sx - 0.5, sy - 0.5);
-                        let (left, top) = (sx.floor() as i64, sy.floor() as i64);
-                        let (dx, dy) = (sx - left as f64, sy - top as f64);
-                        let w00 = (1.0 - dx) * (1.0 - dy);
-                        let w10 = dx * (1.0 - dy);
-                        let w01 = (1.0 - dx) * dy;
-                        let w11 = dx * dy;
-                        let blended = f64::from(cov_at(left, top)) * w00
-                            + f64::from(cov_at(left.saturating_add(1), top)) * w10
-                            + f64::from(cov_at(left, top.saturating_add(1))) * w01
-                            + f64::from(cov_at(left.saturating_add(1), top.saturating_add(1)))
-                                * w11;
-                        stroke_raster::coverage_to_u8(blended / 255.0)
-                    }
-                })
+                    },
+                )
             })
             .transpose()
     }

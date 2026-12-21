@@ -115,6 +115,22 @@ fn linear_to_srgb_u8(linear: f64) -> u8 {
     math::round((c * 255.0).clamp(0.0, 255.0)) as u8
 }
 
+/// Converts a premultiplied linear-light pixel to straight RGBA8.
+fn linear_premul_to_rgba8(acc: [f64; 4]) -> [u8; 4] {
+    let raw_a = acc[3];
+    let out_a = math::round(raw_a.clamp(0.0, 1.0) * 255.0) as u8;
+    let rgb = if raw_a > 1e-12 {
+        [
+            linear_to_srgb_u8((acc[0] / raw_a).clamp(0.0, 1.0)),
+            linear_to_srgb_u8((acc[1] / raw_a).clamp(0.0, 1.0)),
+            linear_to_srgb_u8((acc[2] / raw_a).clamp(0.0, 1.0)),
+        ]
+    } else {
+        [0, 0, 0]
+    };
+    [rgb[0], rgb[1], rgb[2], out_a]
+}
+
 /// Catmull-Rom (`a = -0.5`) cubic kernel weight.
 fn catmull_rom(t: f64) -> f64 {
     let x = math::fabs(t);
@@ -692,6 +708,26 @@ impl EffectPlugin for Pixelate {
             cells
         };
 
+        if up == ScaleUp::Nearest {
+            let cells_rgba: Vec<[u8; 4]> = cells
+                .iter()
+                .map(|&acc| linear_premul_to_rgba8(acc))
+                .collect();
+            for y in 0..dst.height() {
+                let doc_y = dst.origin_y() + y;
+                let y_mid = cy_center + (f64::from(doc_y) + 0.5 - cy_center) / cs;
+                let iy = (math::floor(y_mid) as i32 - ky_min) as usize;
+                let row = iy * cell_w;
+                for x in 0..dst.width() {
+                    let doc_x = dst.origin_x() + x;
+                    let x_mid = cx_center + (f64::from(doc_x) + 0.5 - cx_center) / cs;
+                    let ix = (math::floor(x_mid) as i32 - kx_min) as usize;
+                    dst.set_rgba8(x, y, cells_rgba[row + ix]);
+                }
+            }
+            return Ok(());
+        }
+
         let cell_at = |kx: i32, ky: i32| -> [f64; 4] {
             let ix = (kx - kx_min) as usize;
             let iy = (ky - ky_min) as usize;
@@ -766,18 +802,7 @@ impl EffectPlugin for Pixelate {
                     }
                 };
 
-                let raw_a = acc[3];
-                let out_a = math::round(raw_a.clamp(0.0, 1.0) * 255.0) as u8;
-                let rgb = if raw_a > 1e-12 {
-                    [
-                        linear_to_srgb_u8((acc[0] / raw_a).clamp(0.0, 1.0)),
-                        linear_to_srgb_u8((acc[1] / raw_a).clamp(0.0, 1.0)),
-                        linear_to_srgb_u8((acc[2] / raw_a).clamp(0.0, 1.0)),
-                    ]
-                } else {
-                    [0, 0, 0]
-                };
-                dst.set_rgba8(x, y, [rgb[0], rgb[1], rgb[2], out_a]);
+                dst.set_rgba8(x, y, linear_premul_to_rgba8(acc));
             }
         }
         Ok(())

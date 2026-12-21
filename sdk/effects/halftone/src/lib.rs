@@ -13,7 +13,7 @@
 //! Quality setting, optionally blurred by Softness, and re-composited under the
 //! original pixel's alpha.
 
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, SourceRect,
@@ -294,29 +294,19 @@ fn inv_ellipse_area(ink: f64) -> f64 {
 
 /// The screen patterns' inverse tables, [`TABLE_STEPS`] entries each over the
 /// ink levels `0.0..=1.0`, so a render never inverts an area per pixel.
-#[derive(Clone)]
 struct Screen {
     circle: Vec<f64>,
     cos_avg: Vec<f64>,
     ellipse: Vec<f64>,
 }
 
-/// The tables of the render in progress. Hosts keep one worker per tile, so a
-/// render builds each table once per worker instead of once per tile; they are
-/// a pure function of their own constants, so caching cannot change the output.
-static SCREEN: Mutex<Option<Screen>> = Mutex::new(None);
+/// The tables of the render in progress. Built once per worker; they are a
+/// pure function of their own constants, so caching cannot change the output.
+static SCREEN: OnceLock<Screen> = OnceLock::new();
 
 /// The inverse-area tables of every screen pattern, built once per worker.
-fn screen() -> Screen {
-    let mut cache = SCREEN
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(cached) = cache.as_ref() {
-        return cached.clone();
-    }
-    let built = Screen::new();
-    *cache = Some(built.clone());
-    built
+fn screen() -> &'static Screen {
+    SCREEN.get_or_init(Screen::new)
 }
 
 impl Screen {

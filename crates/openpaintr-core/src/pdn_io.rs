@@ -75,19 +75,12 @@ impl Document {
             pdn_items: Arc::new(items),
             source_picture: None,
         };
-        if document.width == 0 || document.height == 0 || source.layers.is_empty() {
+        if source.layers.is_empty() {
             return Err(crate::Diagnostic::io(
                 io::ErrorKind::InvalidData,
                 msg::PDN_EMPTY,
             ));
         }
-        let pixel_count = check_layer_pixel_limit(
-            document.width,
-            document.height,
-            source.layers.len(),
-            io::ErrorKind::InvalidData,
-            msg::PDN_LAYER_LIMIT,
-        )?;
         let row_bytes = document.width as usize * 4;
         for (layer_index, layer) in source.layers.into_iter().enumerate() {
             let surface = layer.sf;
@@ -109,16 +102,13 @@ impl Document {
             } else {
                 format!("Layer {}", layer_index + 1)
             };
-            let mut pixels = try_vec_with_capacity(pixel_count as usize)?;
-            for row in surface
-                .px
-                .chunks_exact(stride)
-                .take(document.height as usize)
-            {
-                for &bgra in row[..row_bytes].as_chunks::<4>().0 {
-                    pixels.push(Pixel::from_bgra(bgra));
-                }
-            }
+            let pixels = Pixel::from_bgra_surface_bytes(
+                surface.px,
+                document.width,
+                document.height,
+                stride,
+                false,
+            )?;
             let (layer_items, merge) = pdn_metadata::take_blend(layer.meta);
             let (layer_items, cut_edge) = pdn_metadata::take_cut_edge(layer_items);
             let stored = BlendMode::from_pdn_id(layer.blend).unwrap_or_default();

@@ -280,10 +280,7 @@ impl Document {
         cancel: &CancelToken,
     ) -> io::Result<()> {
         cancel.check()?;
-        let mut bytes = try_vec_with_capacity(self.width as usize * self.height as usize * 4)?;
-        for pixel in self.composite()? {
-            bytes.extend_from_slice(&pixel.to_bgra());
-        }
+        let bytes = Pixel::into_bgra_bytes(self.composite()?)?;
         let side = |value: u32| i32::try_from(value).map_err(|_| crate::image_too_large());
         let surface = Surface {
             px: bytes,

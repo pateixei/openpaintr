@@ -9,7 +9,7 @@
 //! center by that fraction of half the width and height. Sampling, Quality, and
 //! Edge Behavior follow `warp`.
 
-mod warp;
+use openpdnr_plugin_sdk::warp;
 
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, SourceRect,

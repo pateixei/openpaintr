@@ -625,6 +625,17 @@ impl Editor {
         selection: SelectionSwap,
         label: impl Into<HistoryLabel>,
     ) -> io::Result<()> {
+        self.commit_buffer_inner(after, selection, label, false)
+            .map(|_| ())
+    }
+
+    fn commit_buffer_inner(
+        &mut self,
+        after: Vec<Pixel>,
+        selection: SelectionSwap,
+        label: impl Into<HistoryLabel>,
+        require_change: bool,
+    ) -> io::Result<bool> {
         self.finish_stroke();
         let size = self.document.dimensions();
         let layer = self.selected;
@@ -636,6 +647,9 @@ impl Editor {
             return Err(invalid_input(INVALID_PREVIEW_SIZE));
         }
         let (changed, rect) = difference(source, &after, size.0);
+        if require_change && changed == 0 {
+            return Ok(false);
+        }
         let storage = rect.map_or(Storage::Sparse, |rect| {
             Storage::for_change(changed, rect, size)
         });
@@ -671,7 +685,8 @@ impl Editor {
                 }
             }
         };
-        self.apply_and_record(label, edit)
+        self.apply_and_record(label, edit)?;
+        Ok(true)
     }
 
     pub(super) fn apply_and_record(
@@ -689,13 +704,7 @@ impl Editor {
         after_pixels: Vec<Pixel>,
         label: impl Into<HistoryLabel>,
     ) -> io::Result<bool> {
-        self.finish_stroke();
-        let source = self.active_pixels()?;
-        if *after_pixels == *source {
-            return Ok(false);
-        }
-        self.commit_buffer(after_pixels, None, label)?;
-        Ok(true)
+        self.commit_buffer_inner(after_pixels, None, label, true)
     }
 
     pub fn replace_geometry(
@@ -867,5 +876,24 @@ impl Editor {
             mask_bytes: new_mask,
         });
         self.redo.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commit_layer_preview_skips_history_when_pixels_are_unchanged() -> io::Result<()> {
+        let mut editor = Editor::new(Document::new(4, 4)?);
+        let same = editor.active_pixels()?.to_vec();
+        assert!(!editor.commit_layer_preview(same, HistoryLabel::new("noop"))?);
+        assert_eq!(editor.undo_len(), 0);
+
+        let mut changed = editor.active_pixels()?.to_vec();
+        changed[0] = Pixel([10, 20, 30, 255]);
+        assert!(editor.commit_layer_preview(changed, HistoryLabel::new("paint"))?);
+        assert_eq!(editor.undo_len(), 1);
+        Ok(())
     }
 }

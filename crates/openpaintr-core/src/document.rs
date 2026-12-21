@@ -296,11 +296,11 @@ impl Document {
     /// Replaces the metadata, if it is within the limits.
     pub fn set_metadata(&mut self, metadata: Metadata) -> io::Result<()> {
         metadata.check()?;
-        if !self.pdn_items.is_empty() {
-            let updated = pdn_metadata::sync_removed(&self.pdn_items, &self.metadata, &metadata);
-            if updated.len() != self.pdn_items.len() {
-                self.pdn_items = Arc::new(updated);
-            }
+        if !self.pdn_items.is_empty()
+            && let Some(updated) =
+                pdn_metadata::sync_removed(&self.pdn_items, &self.metadata, &metadata)
+        {
+            self.pdn_items = Arc::new(updated);
         }
         self.metadata = Arc::new(metadata);
         Ok(())
@@ -807,22 +807,38 @@ impl Document {
         }
         let replaced = self.layer(layer)?;
         let below = &self.layers[..layer];
-        let key = (
-            self.width,
-            self.height,
-            below.iter().map(|layer| layer.revision).collect(),
-        );
-        if cache.key.as_ref() != Some(&key) {
+        let cache_hit = cache.key.as_ref().is_some_and(|(w, h, revs)| {
+            *w == self.width
+                && *h == self.height
+                && revs.len() == below.len()
+                && revs
+                    .iter()
+                    .zip(below.iter())
+                    .all(|(rev, layer)| *rev == layer.revision)
+        });
+        if !cache_hit {
             cache.key = None;
-            cache.below = Vec::new();
             if below.iter().any(|layer| layer.shows()) {
                 let (full_min, full_max) = ((0, 0), (self.width - 1, self.height - 1));
-                cache.below = self.blank_region(full_min, full_max)?;
+                let full_len = (self.width as usize)
+                    .checked_mul(self.height as usize)
+                    .ok_or_else(|| invalid_input(msg::INVALID_COMPOSITE_REGION))?;
+                if cache.below.len() == full_len {
+                    cache.below.fill(Pixel::default());
+                } else {
+                    cache.below = self.blank_region(full_min, full_max)?;
+                }
                 self.for_each_region_row(&mut cache.below, full_min, full_max, |_, row, start| {
                     Self::blend_rows(row, start, below);
                 });
+            } else {
+                cache.below.clear();
             }
-            cache.key = Some(key);
+            cache.key = Some((
+                self.width,
+                self.height,
+                below.iter().map(|layer| layer.revision).collect(),
+            ));
         }
         let width = (max.0 - min.0 + 1) as usize;
         let base = &cache.below;
@@ -1223,6 +1239,62 @@ mod tests {
         assert_eq!(doc.pixel(0, 0, 0), Some(color));
         // Previously cloned shared handle remains isolated via copy-on-write.
         assert_eq!(shared[0], Pixel::default());
+        Ok(())
+    }
+
+    #[test]
+    fn composite_with_override_reuses_cache_across_hit_miss_and_hide() -> io::Result<()> {
+        let mut doc = Document::new(2, 2)?;
+        doc.insert_blank_layer(1, "Top")?;
+        let bottom_a = Pixel([10, 20, 30, 255]);
+        let bottom_b = Pixel([40, 50, 60, 255]);
+        let top = Pixel([200, 100, 50, 128]);
+        doc.edit_layer_pixels(0, |px| {
+            px.fill(bottom_a);
+            true
+        })?;
+        doc.edit_layer_pixels(1, |px| {
+            px.fill(top);
+            true
+        })?;
+        let top_pixels = doc.layer_pixels(1).expect("top").to_vec();
+        let mut cache = CompositeCache::default();
+
+        // First call populates cache; second hits cache.
+        let expected = doc.composite()?;
+        let first =
+            doc.composite_with_override_as((0, 0), (1, 1), 1, &top_pixels, None, &mut cache)?;
+        let ptr_before = cache.below.as_ptr();
+        let second =
+            doc.composite_with_override_as((0, 0), (1, 1), 1, &top_pixels, None, &mut cache)?;
+        assert_eq!(first, expected);
+        assert_eq!(second, expected);
+        assert_eq!(cache.below.as_ptr(), ptr_before);
+
+        // Modifying layer below triggers cache miss and reuses buffer allocation.
+        doc.edit_layer_pixels(0, |px| {
+            px.fill(bottom_b);
+            true
+        })?;
+        let expected_b = doc.composite()?;
+        let third =
+            doc.composite_with_override_as((0, 0), (1, 1), 1, &top_pixels, None, &mut cache)?;
+        assert_eq!(third, expected_b);
+        assert_eq!(cache.below.as_ptr(), ptr_before);
+
+        // Hiding all layers below clears cache.below and still matches composite().
+        doc.set_layer_properties(
+            0,
+            LayerProps {
+                visible: false,
+                opacity: 255,
+            },
+        )?;
+        let expected_hidden = doc.composite()?;
+        let fourth =
+            doc.composite_with_override_as((0, 0), (1, 1), 1, &top_pixels, None, &mut cache)?;
+        assert_eq!(fourth, expected_hidden);
+        assert!(cache.below.is_empty());
         Ok(())
     }
 }

@@ -230,25 +230,70 @@ impl Selection {
         Self::from_coverage_with_aa(size, AaMode::default(), coverage)
     }
 
+    pub(crate) fn empty_with_aa(size: Point, aa_mode: AaMode) -> io::Result<Self> {
+        Ok(Self {
+            region: Mask::empty(size)?.into_region(),
+            inverted: false,
+            aa_mode,
+        })
+    }
+
     pub fn from_coverage_with_aa(
         size: Point,
         aa_mode: AaMode,
+        coverage: impl FnMut(Point) -> u8,
+    ) -> io::Result<Self> {
+        if size.0 == 0 || size.1 == 0 {
+            return Self::empty_with_aa(size, aa_mode);
+        }
+        Self::from_coverage_in_bounds_with_aa(
+            size,
+            ((0, 0), (size.0 - 1, size.1 - 1)),
+            aa_mode,
+            coverage,
+        )
+    }
+
+    pub fn from_coverage_in_bounds_with_aa(
+        size: Point,
+        bounds: Bounds,
+        aa_mode: AaMode,
         mut coverage: impl FnMut(Point) -> u8,
     ) -> io::Result<Self> {
+        if size.0 == 0 || size.1 == 0 {
+            return Self::empty_with_aa(size, aa_mode);
+        }
+        let max_x = size.0 - 1;
+        let max_y = size.1 - 1;
+        let min = (bounds.0.0.min(max_x), bounds.0.1.min(max_y));
+        let max = (bounds.1.0.min(max_x), bounds.1.1.min(max_y));
+        if min.0 > max.0 || min.1 > max.1 {
+            return Self::empty_with_aa(size, aa_mode);
+        }
         let mut mask = Mask::empty(size)?;
-        for ty in 0..mask.inner.tiles_y() {
-            for tx in 0..mask.inner.tiles_x() {
+        let mut scratch = [0_u8; 64 * 64];
+        for ty in (min.1 / 64)..=(max.1 / 64) {
+            let y0 = ty * 64;
+            let y_start = min.1.max(y0);
+            let y_end = max.1.min(y0 + 63);
+            for tx in (min.0 / 64)..=(max.0 / 64) {
                 let x0 = tx * 64;
-                let y0 = ty * 64;
-                let vw = (size.0 - x0).min(64);
-                let vh = (size.1 - y0).min(64);
-                let Some(tile) = mask.inner.tile_w(tx, ty) else {
-                    continue;
-                };
-                for ry in 0..vh {
-                    for rx in 0..vw {
-                        tile[(ry as usize) * 64 + rx as usize] = coverage((x0 + rx, y0 + ry));
+                let x_start = min.0.max(x0);
+                let x_end = max.0.min(x0 + 63);
+                let mut any_nonzero = false;
+                for y in y_start..=y_end {
+                    let ry = (y - y0) as usize;
+                    for x in x_start..=x_end {
+                        let value = coverage((x, y));
+                        if value != 0 {
+                            any_nonzero = true;
+                        }
+                        scratch[ry * 64 + (x - x0) as usize] = value;
                     }
+                }
+                if any_nonzero && let Some(tile) = mask.inner.tile_w(tx, ty) {
+                    tile.copy_from_slice(&scratch);
+                    scratch.fill(0);
                 }
             }
         }
@@ -321,6 +366,26 @@ impl Selection {
         contiguous: bool,
         sample: impl Fn(Point) -> Pixel + Sync,
     ) -> io::Result<Self> {
+        Self::wand_with_aa(
+            size,
+            seed,
+            tolerance_pct,
+            alpha_mode,
+            contiguous,
+            AaMode::default(),
+            sample,
+        )
+    }
+
+    pub fn wand_with_aa(
+        size: Point,
+        seed: Point,
+        tolerance_pct: u8,
+        alpha_mode: super::tolerance::AlphaMatchMode,
+        contiguous: bool,
+        aa_mode: AaMode,
+        sample: impl Fn(Point) -> Pixel + Sync,
+    ) -> io::Result<Self> {
         let reference = sample(seed);
         let mut matches = |point| {
             super::tolerance::color_matches(reference, sample(point), tolerance_pct, alpha_mode)
@@ -338,13 +403,15 @@ impl Selection {
                     }
                 }
             });
-            return Self::from_coverage(size, |(x, y)| found[y as usize * width + x as usize]);
+            return Self::from_coverage_with_aa(size, aa_mode, |(x, y)| {
+                found[y as usize * width + x as usize]
+            });
         }
         let mask = Self::visit_connected(size, seed, &mut matches, |_| {})?;
         Ok(Self {
             region: mask.into_region(),
             inverted: false,
-            aa_mode: AaMode::default(),
+            aa_mode,
         })
     }
 
@@ -428,8 +495,6 @@ impl Selection {
         };
         let src = self.to_tmask(size)?;
         dst.combine(&src, mode.tmask_op());
-        dst.optimize();
-        let dst = dst.clone();
         Ok(Self {
             region: Mask { inner: dst }.into_region(),
             inverted: false,
@@ -484,12 +549,18 @@ impl Selection {
         if source == destination {
             return Ok(self.clone());
         }
-        Self::from_coverage(destination, |(x, y)| {
-            if x < source.0 && y < source.1 {
-                self.coverage_u8((x, y))
-            } else {
-                0
-            }
+        if source.0 == 0 || source.1 == 0 || destination.0 == 0 || destination.1 == 0 {
+            return Self::empty_with_aa(destination, self.aa_mode);
+        }
+        let overlap = (
+            (0, 0),
+            (
+                source.0.min(destination.0) - 1,
+                source.1.min(destination.1) - 1,
+            ),
+        );
+        Self::from_coverage_in_bounds_with_aa(destination, overlap, self.aa_mode, |(x, y)| {
+            self.coverage_u8((x, y))
         })
     }
 
@@ -581,6 +652,9 @@ impl Selection {
     /// A rectangle holding every pixel with any coverage, possibly larger than
     /// needed, or `None` when there is none.
     pub fn coverage_area(&self, size: Point) -> Option<Bounds> {
+        if size.0 == 0 || size.1 == 0 {
+            return None;
+        }
         let everything = ((0, 0), (size.0 - 1, size.1 - 1));
         if self.inverted {
             return Some(everything);
@@ -896,6 +970,40 @@ mod tests {
                 assert_eq!(mask.inverted_bbox(), reference.bbox(), "size={size:?}");
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn fit_to_and_wand_with_aa_preserve_aa_mode_and_coverage_area_handles_zero() -> io::Result<()> {
+        let ellipse = Selection::new_with_aa(Shape::Ellipse, (1, 1), (6, 6), AaMode::Ssaa4x4);
+        let fitted = ellipse.fit_to((8, 8), (12, 12))?;
+        assert_eq!(fitted.aa_mode, AaMode::Ssaa4x4);
+        assert_eq!(fitted.coverage_u8((3, 3)), ellipse.coverage_u8((3, 3)));
+        assert_eq!(fitted.coverage_u8((10, 10)), 0);
+
+        let red = Pixel([255, 0, 0, 255]);
+        let green = Pixel([0, 255, 0, 255]);
+        let pixels = [red, red, green, red];
+        let sample = |(x, _y): Point| pixels[x as usize];
+
+        for contiguous in [true, false] {
+            let wand = Selection::wand_with_aa(
+                (4, 1),
+                (0, 0),
+                0,
+                super::super::tolerance::AlphaMatchMode::Premultiplied,
+                contiguous,
+                AaMode::Ssaa4x4,
+                sample,
+            )?;
+            assert_eq!(wand.aa_mode, AaMode::Ssaa4x4);
+            let kept = wand.feather_with_aa((4, 1), 0, AaMode::Analytical)?;
+            assert_eq!(kept.aa_mode, AaMode::Ssaa4x4);
+        }
+
+        let rect = Selection::new(Shape::Rectangle, (0, 0), (3, 3));
+        assert_eq!(rect.coverage_area((0, 4)), None);
+        assert_eq!(rect.coverage_area((4, 0)), None);
         Ok(())
     }
 }

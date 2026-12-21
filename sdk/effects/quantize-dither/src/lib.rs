@@ -768,22 +768,24 @@ impl EffectPlugin for QuantizeDither {
                 ];
                 let chosen = palette[nearest(&palette, value)];
                 dst.set_rgba8(x, y, [chosen[0], chosen[1], chosen[2], 255]);
-                // The error comes from the clamped value, so it stays bounded.
-                let error: [f64; 3] = core::array::from_fn(|c| {
-                    (value[c].clamp(0.0, 255.0) - f64::from(chosen[c])) * level
-                });
-                // Floyd–Steinberg: 7/16 to the right, and 3/16, 5/16, 1/16 to the row below.
-                if x + 1 < width && accepts(x + 1, y) {
-                    add_error(&mut cur, column + 1, error, 7.0 / 16.0);
-                }
-                if x > 0 && accepts(x - 1, y + 1) {
-                    add_error(&mut next, column - 1, error, 3.0 / 16.0);
-                }
-                if accepts(x, y + 1) {
-                    add_error(&mut next, column, error, 5.0 / 16.0);
-                }
-                if x + 1 < width && accepts(x + 1, y + 1) {
-                    add_error(&mut next, column + 1, error, 1.0 / 16.0);
+                if settings.dithering_level > 0 {
+                    // The error comes from the clamped value, so it stays bounded.
+                    let error: [f64; 3] = core::array::from_fn(|c| {
+                        (value[c].clamp(0.0, 255.0) - f64::from(chosen[c])) * level
+                    });
+                    // Floyd–Steinberg: 7/16 to the right, and 3/16, 5/16, 1/16 to the row below.
+                    if x + 1 < width && accepts(x + 1, y) {
+                        add_error(&mut cur, column + 1, error, 7.0 / 16.0);
+                    }
+                    if x > 0 && accepts(x - 1, y + 1) {
+                        add_error(&mut next, column - 1, error, 3.0 / 16.0);
+                    }
+                    if accepts(x, y + 1) {
+                        add_error(&mut next, column, error, 5.0 / 16.0);
+                    }
+                    if x + 1 < width && accepts(x + 1, y + 1) {
+                        add_error(&mut next, column + 1, error, 1.0 / 16.0);
+                    }
                 }
             }
             // The row below becomes the current row, and the finished row is cleared.

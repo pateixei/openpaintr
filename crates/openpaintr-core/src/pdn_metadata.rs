@@ -242,10 +242,9 @@ fn adopt(metadata: &mut Metadata, value: Vec<u8>, field: Field) {
     if value.is_empty() || !field(metadata).is_empty() {
         return;
     }
-    let mut with_value = metadata.clone();
-    *field(&mut with_value) = value;
-    if with_value.check().is_ok() {
-        *metadata = with_value;
+    *field(metadata) = value;
+    if metadata.check().is_err() {
+        *field(metadata) = Vec::new();
     }
 }
 
@@ -330,7 +329,8 @@ pub(crate) fn with(
 
 /// Drops stored Paint.NET EXIF and packet items that were replaced or cleared
 /// when moving from `previous` to `next`, so saving does not resurrect them.
-pub(crate) fn sync_removed(stored: &[u8], previous: &Metadata, next: &Metadata) -> Vec<u8> {
+/// Returns `None` when nothing changed.
+pub(crate) fn sync_removed(stored: &[u8], previous: &Metadata, next: &Metadata) -> Option<Vec<u8>> {
     let drop_exif = previous.exif != next.exif;
     let mut drop_packets = [0u16; 3];
     let mut drop_count = 0usize;
@@ -348,11 +348,12 @@ pub(crate) fn sync_removed(stored: &[u8], previous: &Metadata, next: &Metadata) 
     }
     let drop_packets = &drop_packets[..drop_count];
     if !drop_exif && drop_packets.is_empty() {
-        return stored.to_vec();
+        return None;
     }
-    filter_items(stored, |item| {
+    let filtered = filter_items(stored, |item| {
         !pdn_exif::matches_removed(item.name, item.value, drop_exif, drop_packets)
-    })
+    });
+    (filtered.len() != stored.len()).then_some(filtered)
 }
 
 /// Whether the items hold information that other formats would not receive:
@@ -379,5 +380,25 @@ mod tests {
             assert_eq!(from_base64(text), None);
         }
         Ok(())
+    }
+
+    #[test]
+    fn adopt_stays_transactional_and_sync_removed_returns_none_when_unchanged() {
+        let mut metadata = Metadata {
+            exif: b"keep".to_vec(),
+            ..Metadata::default()
+        };
+        let oversized = vec![1u8; crate::MAX_METADATA_BLOCK + 1];
+        adopt(&mut metadata, oversized, |m| &mut m.xmp);
+        assert!(metadata.xmp.is_empty());
+        assert_eq!(metadata.exif, b"keep");
+
+        let valid = b"xmp".to_vec();
+        adopt(&mut metadata, valid.clone(), |m| &mut m.xmp);
+        assert_eq!(metadata.xmp, valid);
+
+        // Unchanged metadata returns None.
+        let stored = b"other=value\n";
+        assert_eq!(sync_removed(stored, &metadata, &metadata), None);
     }
 }

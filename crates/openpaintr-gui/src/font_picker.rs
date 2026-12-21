@@ -44,6 +44,10 @@ fn label(family: &str) -> &str {
     family_label_key(family).map_or(family, tr)
 }
 
+fn logical_label(family: &str) -> &str {
+    family_label_key(family).map_or(family, i18n::logical_text)
+}
+
 /// The words of a search, in lower case.
 fn search_words(search: &str) -> Vec<String> {
     search.split_whitespace().map(str::to_lowercase).collect()
@@ -70,10 +74,11 @@ impl FontPicker {
         let before = family.clone();
         // A family that is not installed stays chosen and is marked.
         let missing = !catalog.offers(family);
-        let mut text = label(family).to_owned();
-        if missing {
-            text = tr("font-missing-mark").replace("{0}", &text);
-        }
+        let text = if missing {
+            i18n::format("font-missing-mark", &[&logical_label(family)])
+        } else {
+            label(family).to_owned()
+        };
         egui::ComboBox::from_id_salt("text_family")
             .width(115.0)
             .selected_text(text)

@@ -415,12 +415,13 @@ impl App {
         let source = tab
             .editor
             .sample_buffer(self.tool_settings.wand_composite)?;
-        Selection::wand(
+        Selection::wand_with_aa(
             size,
             seed,
             self.tool_settings.color_tolerance,
             self.tool_settings.alpha_match,
             contiguous,
+            self.settings.antialiasing,
             |(x, y)| source[y as usize * size.0 as usize + x as usize],
         )
     }

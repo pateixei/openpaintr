@@ -197,9 +197,15 @@ impl FontCatalog {
     /// unknown names need nothing. A family whose file cannot be read is
     /// removed from the list, so that it falls back to the default.
     pub fn ensure_loaded(&mut self, name: &str) {
+        if self.load_family_without_rebuild(name) {
+            self.rebuild();
+        }
+    }
+
+    fn load_family_without_rebuild(&mut self, name: &str) -> bool {
         if is_built_in(name) || self.loaded.iter().any(|loaded| loaded == name) || self.failed(name)
         {
-            return;
+            return false;
         }
         let Some(family) = self
             .installed
@@ -207,24 +213,20 @@ impl FontCatalog {
             .find(|family| family.name == name)
             .cloned()
         else {
-            return;
+            return false;
         };
         let Some(regular) = read_face(&family.regular) else {
             self.families.retain(|existing| existing != name);
             self.failed.push(name.to_owned());
-            return;
+            return false;
         };
         self.insert(&face_key(name, false), regular);
-        let bold = family
-            .bold
-            .as_ref()
-            .and_then(read_face)
-            .inspect(|bold| self.insert(&face_key(name, true), bold.clone()));
-        if bold.is_some() {
+        if let Some(bold) = family.bold.as_ref().and_then(read_face) {
+            self.insert(&face_key(name, true), bold);
             self.bold_families.push(name.to_owned());
         }
         self.loaded.push(name.to_owned());
-        self.rebuild();
+        true
     }
 
     /// Loads exactly the families in `names` again, from the files found.
@@ -232,10 +234,10 @@ impl FontCatalog {
         self.definitions = scripts::fonts(self.simplified_chinese);
         self.loaded.clear();
         self.bold_families.clear();
-        self.rebuild();
         for name in names {
-            self.ensure_loaded(&name);
+            self.load_family_without_rebuild(&name);
         }
+        self.rebuild();
     }
 
     fn insert(&mut self, key: &str, data: FontData) {

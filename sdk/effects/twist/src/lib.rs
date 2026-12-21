@@ -9,7 +9,7 @@
 //! transparency, as in Paint.NET. Edges clamp. Sampling and Quality follow
 //! `warp`.
 
-mod warp;
+use openpdnr_plugin_sdk::warp;
 
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, SourceRect,

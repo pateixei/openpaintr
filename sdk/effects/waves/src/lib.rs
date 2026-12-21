@@ -32,7 +32,7 @@
 //!
 //! Sampling, Quality, and Edge Behavior (Reflect by default) follow `warp`.
 
-mod warp;
+use openpdnr_plugin_sdk::warp;
 
 use core::f64::consts::{PI, TAU};
 

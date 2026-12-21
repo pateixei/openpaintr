@@ -11,7 +11,7 @@ use std::{
 };
 
 use openpaintr_core::{
-    CancelToken, Document, Pixel, for_each_item_with, for_each_row_with, try_vec_filled,
+    CancelToken, Document, Pixel, for_each_item_with, for_each_row_with, try_vec_with_capacity,
 };
 
 use super::{
@@ -635,8 +635,8 @@ fn apply_with_params(
     cancel: &CancelToken,
 ) -> io::Result<(Vec<Pixel>, ParamBag)> {
     let prepared = prepare(operation, ctx, params, source, selection, cancel)?;
-    let mut out = try_vec_filled(source.len(), Pixel::default())?;
-    out.copy_from_slice(source);
+    let mut out = try_vec_with_capacity(source.len())?;
+    out.extend_from_slice(source);
     if let Some(area) = prepared.ctx.area() {
         prepared.render(source, selection, area, &mut out, cancel)?;
     }
@@ -655,7 +655,7 @@ pub fn apply_to_editor(
     let ctx = OperationContext::for_editor(editor, primary, secondary, seed);
     let descriptor = operation.descriptor();
     let source = editor.active_pixels()?;
-    let (after, validated) = apply_with_params(
+    let prepared = prepare(
         operation,
         ctx,
         params,
@@ -663,6 +663,13 @@ pub fn apply_to_editor(
         editor.selection.as_ref(),
         cancel,
     )?;
+    let Some(area) = prepared.ctx.area() else {
+        return Ok(None);
+    };
+    let mut after = try_vec_with_capacity(source.len())?;
+    after.extend_from_slice(source);
+    prepared.render(source, editor.selection.as_ref(), area, &mut after, cancel)?;
+    let validated = prepared.params;
     let label = crate::editor::HistoryLabel::for_operation(
         descriptor.id.as_str(),
         descriptor.label_key.as_ref(),

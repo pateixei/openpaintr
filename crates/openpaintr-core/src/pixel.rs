@@ -87,6 +87,50 @@ impl Pixel {
             .or_else(|(_, bytes)| Self::from_rgba_bytes(&bytes))
     }
 
+    /// Converts RGBA pixels into packed BGRA bytes, reusing the allocation in
+    /// place when possible.
+    pub fn into_bgra_bytes(mut pixels: Vec<Self>) -> io::Result<Vec<u8>> {
+        for pixel in &mut pixels {
+            pixel.0.swap(0, 2);
+        }
+        bytemuck::allocation::try_cast_vec(pixels)
+            .or_else(|(_, pixels)| Self::to_rgba_bytes(&pixels))
+    }
+
+    /// Converts a BGRA byte surface into RGBA pixels, swizzling in place when
+    /// rows are contiguous (`stride == width * 4`).
+    pub fn from_bgra_surface_bytes(
+        mut bytes: Vec<u8>,
+        width: u32,
+        height: u32,
+        stride: usize,
+        force_opaque: bool,
+    ) -> io::Result<Vec<Self>> {
+        let row_bytes = width as usize * 4;
+        let pixel_count = width as usize * height as usize;
+        if stride == row_bytes && bytes.len() >= pixel_count * 4 {
+            bytes.truncate(pixel_count * 4);
+            for px in bytes.as_chunks_mut::<4>().0 {
+                px.swap(0, 2);
+                if force_opaque {
+                    px[3] = 255;
+                }
+            }
+            return Self::from_rgba_vec(bytes);
+        }
+        let mut pixels = try_vec_with_capacity(pixel_count)?;
+        for line in bytes.chunks_exact(stride).take(height as usize) {
+            for &bgra in line[..row_bytes].as_chunks::<4>().0 {
+                let mut pixel = Self::from_bgra(bgra);
+                if force_opaque {
+                    pixel.0[3] = 255;
+                }
+                pixels.push(pixel);
+            }
+        }
+        Ok(pixels)
+    }
+
     /// This pixel merged over `background` as parts of one picture that do not
     /// overlap: their opacities add, and past full opacity the background gives
     /// only what this pixel leaves free. Over an opaque background that is
@@ -138,5 +182,48 @@ mod tests {
         assert_eq!(Pixel::as_rgba_bytes(&pixels), &[1, 2, 3, 4, 5, 6, 7, 8]);
         Pixel::as_rgba_bytes_mut(&mut pixels)[4..8].copy_from_slice(&[9, 10, 11, 12]);
         assert_eq!(pixels, [Pixel([1, 2, 3, 4]), Pixel([9, 10, 11, 12])]);
+    }
+
+    #[test]
+    fn into_bgra_bytes_and_from_bgra_surface_bytes_handle_contiguous_stride_padding_and_opaque()
+    -> io::Result<()> {
+        let pixels = vec![Pixel([10, 20, 30, 40]), Pixel([200, 150, 100, 255])];
+        assert_eq!(
+            Pixel::into_bgra_bytes(pixels)?,
+            vec![30, 20, 10, 40, 100, 150, 200, 255]
+        );
+
+        // Contiguous buffer with trailing garbage padding bytes, force_opaque = false.
+        let contiguous = vec![30, 20, 10, 40, 100, 150, 200, 255, 0xDE, 0xAD, 0xBE, 0xEF];
+        let decoded = Pixel::from_bgra_surface_bytes(contiguous, 2, 1, 8, false)?;
+        assert_eq!(
+            decoded,
+            vec![Pixel([10, 20, 30, 40]), Pixel([200, 150, 100, 255])]
+        );
+
+        // Contiguous buffer with force_opaque = true.
+        let opaque = vec![30, 20, 10, 40, 100, 150, 200, 0];
+        let decoded_opaque = Pixel::from_bgra_surface_bytes(opaque, 2, 1, 8, true)?;
+        assert_eq!(
+            decoded_opaque,
+            vec![Pixel([10, 20, 30, 255]), Pixel([200, 150, 100, 255])]
+        );
+
+        // Non-contiguous 2x2 surface (stride = 12, row_bytes = 8) with 0xDE,0xAD,0xBE,0xEF row padding.
+        let strided = vec![
+            1, 2, 3, 4, 5, 6, 7, 8, 0xDE, 0xAD, 0xBE, 0xEF, 9, 10, 11, 12, 13, 14, 15, 16, 0xDE,
+            0xAD, 0xBE, 0xEF,
+        ];
+        let decoded_strided = Pixel::from_bgra_surface_bytes(strided, 2, 2, 12, false)?;
+        assert_eq!(
+            decoded_strided,
+            vec![
+                Pixel([3, 2, 1, 4]),
+                Pixel([7, 6, 5, 8]),
+                Pixel([11, 10, 9, 12]),
+                Pixel([15, 14, 13, 16]),
+            ]
+        );
+        Ok(())
     }
 }

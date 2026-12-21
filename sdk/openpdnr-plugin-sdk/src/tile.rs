@@ -155,6 +155,22 @@ impl<'a> TileView<'a> {
         ]
     }
 
+    /// The input bytes of row `y` (including left and right halos), relative to
+    /// the output area's top-left corner. Panics outside the tile and its halo.
+    pub fn row_bytes(&self, y: i32) -> &'a [u8] {
+        let halo = i64::from(self.halo);
+        let y = i64::from(y);
+        assert!(
+            y >= -halo && y < i64::from(self.height) + halo,
+            "row_bytes({y}) lies outside the tile and its halo of {} pixels",
+            self.halo
+        );
+        let stride = (u64::from(self.width) + 2 * u64::from(self.halo)) as usize;
+        let row = (y + halo) as usize;
+        let start = row * stride * 4;
+        &self.pixels[start..start + stride * 4]
+    }
+
     /// Returns the pixel at **document** coordinates `(x, y)` from the first
     /// declared source block that contains it, or `None` when no block does.
     pub fn source(&self, x: i32, y: i32) -> Option<[u8; 4]> {
@@ -214,6 +230,19 @@ impl TileMut {
         );
         let index = ((u64::from(y) * u64::from(self.width) + u64::from(x)) * 4) as usize;
         self.pixels[index..index + 4].copy_from_slice(&rgba);
+    }
+
+    /// The output bytes of row `y` (`width * 4` bytes). Panics outside the tile.
+    pub fn row_bytes_mut(&mut self, y: u32) -> &mut [u8] {
+        assert!(
+            y < self.height,
+            "row_bytes_mut({y}) lies outside the {}×{} output",
+            self.width,
+            self.height
+        );
+        let row_bytes = self.width as usize * 4;
+        let start = y as usize * row_bytes;
+        &mut self.pixels[start..start + row_bytes]
     }
 
     pub fn origin_x(&self) -> u32 {

@@ -179,7 +179,8 @@ impl Metadata {
         .collect()
     }
 
-    pub(crate) fn check(&self) -> io::Result<()> {
+    /// Checks that the metadata stays within the configured block and byte limits.
+    pub fn check(&self) -> io::Result<()> {
         if self.blocks.len() > MAX_BLOCKS
             || self.blocks().any(|bytes| bytes > MAX_METADATA_BLOCK)
             || self.bytes() > MAX_METADATA_BYTES

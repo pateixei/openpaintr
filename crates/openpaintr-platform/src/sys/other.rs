@@ -33,6 +33,10 @@ pub(crate) mod testing {
         Ok(false)
     }
 
+    pub(crate) fn make_symlink(_original: &Path, _link: &Path) -> io::Result<bool> {
+        Ok(false)
+    }
+
     pub(crate) fn set_mode(_path: &Path, _mode: u32) -> io::Result<bool> {
         Ok(false)
     }

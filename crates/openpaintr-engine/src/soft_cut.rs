@@ -13,6 +13,15 @@ use super::{floating::Image, selection::Point, selection::Selection};
 
 /// Whether `selection` covers some pixels in part.
 pub(crate) fn is_soft(selection: &Selection, size: Point) -> bool {
+    if size.0 == 0 || size.1 == 0 {
+        return false;
+    }
+    if matches!(
+        selection.region,
+        super::selection::Region::Shape(super::selection::Shape::Rectangle, _)
+    ) {
+        return false;
+    }
     let bounds = if selection.inverted {
         Some(((0, 0), (size.0 - 1, size.1 - 1)))
     } else {
@@ -155,4 +164,30 @@ pub(crate) fn edge_layer(
         .and_then(|()| document.mark_cut_edge(index));
     let data = document.remove_layer(index)?;
     made.map(|()| data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{render_settings::AaMode, selection::Shape};
+
+    #[test]
+    fn is_soft_short_circuits_rectangles_and_detects_antialiased_selections() -> io::Result<()> {
+        let rect = Selection::new(Shape::Rectangle, (1, 1), (8, 8));
+        assert!(!is_soft(&rect, (10, 10)));
+
+        let mut inverted_rect = rect.clone();
+        inverted_rect.inverted = true;
+        assert!(!is_soft(&inverted_rect, (10, 10)));
+
+        assert!(!is_soft(&rect, (0, 10)));
+        assert!(!is_soft(&rect, (10, 0)));
+
+        let ellipse = Selection::new(Shape::Ellipse, (1, 1), (8, 8));
+        assert!(is_soft(&ellipse, (10, 10)));
+
+        let feathered = rect.feather_with_aa((10, 10), 50, AaMode::Analytical)?;
+        assert!(is_soft(&feathered, (10, 10)));
+        Ok(())
+    }
 }

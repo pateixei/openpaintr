@@ -1,3 +1,4 @@
+#[cfg(test)]
 use std::sync::Arc;
 
 use eframe::egui::{self, Align, Color32, RichText, vec2};
@@ -100,14 +101,14 @@ impl App {
 
     /// Stages a new operation registry to take effect at the start of the next
     /// frame; the current frame keeps its live `Arc<Registry>` unchanged.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn queue_operations(&mut self, registry: Arc<super::operations::Registry>) {
         self.pending_operations = Some(registry);
     }
 
     /// Rebuilds the operation registry from `providers` via
     /// `Registry::from_providers` and stages it for the start of the next frame.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn rebuild_operations(
         &mut self,
         providers: &[(
@@ -162,7 +163,11 @@ impl App {
         let family = self.tool_settings.text_params().family;
         if !self.font_catalog.offers(&family) && !self.font_missing_reported {
             self.font_missing_reported = true;
-            self.show_notice(tr("text-font-missing").replace("{0}", &family), false, None);
+            self.show_notice(
+                super::i18n::format("text-font-missing", &[&family]),
+                false,
+                None,
+            );
         }
     }
 

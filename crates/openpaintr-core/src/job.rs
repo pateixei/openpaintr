@@ -85,11 +85,16 @@ impl CancelToken {
         self.0.flag.load(Ordering::Acquire) != 0
     }
 
+    /// The error returned when work is cancelled.
+    pub fn cancelled_error() -> io::Error {
+        // Not `Interrupted`, which readers and writers retry.
+        Diagnostic::io(io::ErrorKind::Other, msg::CANCELLED)
+    }
+
     /// The error that stops cancelled work.
     pub fn check(&self) -> io::Result<()> {
         if self.is_cancelled() {
-            // Not `Interrupted`, which readers and writers retry.
-            return Err(Diagnostic::io(io::ErrorKind::Other, msg::CANCELLED));
+            return Err(Self::cancelled_error());
         }
         Ok(())
     }
@@ -260,5 +265,27 @@ mod tests {
             "child created from cancelled parent starts cancelled"
         );
         assert_eq!(parent.child().flag().load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn cancelled_error_is_other_diagnostic_not_interrupted() {
+        let err = CancelToken::cancelled_error();
+        assert_eq!(err.kind(), io::ErrorKind::Other);
+        assert_ne!(err.kind(), io::ErrorKind::Interrupted);
+        let diag = err
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<Diagnostic>())
+            .expect("diagnostic");
+        assert_eq!(diag.key(), "error.cancelled");
+
+        let token = CancelToken::new();
+        token.cancel();
+        let checked = token.check().expect_err("cancelled");
+        assert_eq!(checked.kind(), io::ErrorKind::Other);
+        let diag = checked
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<Diagnostic>())
+            .expect("diagnostic");
+        assert_eq!(diag.key(), "error.cancelled");
     }
 }
