@@ -69,8 +69,11 @@ impl App {
         match command {
             NoticeCommand::Command(command) => self.execute_command(ctx, command),
             NoticeCommand::Preferences(section) => {
-                let mut preferences =
-                    super::preferences::Preferences::new(self.settings, self.locale);
+                let mut preferences = super::preferences::Preferences::new(
+                    self.settings,
+                    self.locale,
+                    self.tool_defaults.clone(),
+                );
                 preferences.section = section;
                 self.preferences = Some(preferences);
             }

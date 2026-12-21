@@ -15,6 +15,14 @@ use eframe::egui;
 use eframe::egui::vec2;
 use std::io;
 
+/// The project documentation, opened in a browser tab by the Help menu.
+pub(super) const DOCUMENTATION_URL: &str =
+    "https://github.com/pateixei/openpaintr/blob/main/docs/readme-detailed.md";
+/// The issue tracker form, opened in a browser tab by the Help menu.
+pub(super) const REPORT_PROBLEM_URL: &str = "https://github.com/pateixei/openpaintr/issues/new";
+/// The project page, opened in a browser tab by the Help menu.
+pub(super) const PROJECT_PAGE_URL: &str = "https://github.com/pateixei/openpaintr";
+
 impl App {
     pub fn step_zoom(&mut self, factor: f32) {
         let next = (self.tab().display_zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
@@ -273,9 +281,13 @@ impl App {
                 self.preferences = Some(super::preferences::Preferences::new(
                     self.settings,
                     self.locale,
+                    self.tool_defaults.clone(),
                 ));
             }
             Settings => self.shortcut_dialog = Some(self.shortcuts.dialog()),
+            Documentation => ctx.open_url(egui::OpenUrl::new_tab(DOCUMENTATION_URL)),
+            ReportProblem => ctx.open_url(egui::OpenUrl::new_tab(REPORT_PROBLEM_URL)),
+            ProjectPage => ctx.open_url(egui::OpenUrl::new_tab(PROJECT_PAGE_URL)),
             About => self.credits_open = true,
         }
     }

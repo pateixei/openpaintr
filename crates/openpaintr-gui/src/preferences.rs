@@ -11,6 +11,8 @@ use super::i18n::{self, Locale, text as tr};
 use super::renderer::RendererChoice;
 use super::shortcuts::Command;
 use super::theme::Theme;
+use super::tool::Tool;
+use super::tool_defaults::ToolDefaults;
 use super::{App, dialogs::format_bytes, text_tool::FontCatalog};
 
 /// The sections, in the order of the list at the left.
@@ -21,15 +23,17 @@ pub(super) enum Section {
     Appearance,
     Canvas,
     Performance,
+    Tools,
     Shortcuts,
 }
 
 impl Section {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::General,
         Self::Appearance,
         Self::Canvas,
         Self::Performance,
+        Self::Tools,
         Self::Shortcuts,
     ];
 
@@ -39,9 +43,20 @@ impl Section {
             Self::Appearance => "preferences-appearance",
             Self::Canvas => "preferences-canvas",
             Self::Performance => "preferences-performance",
+            Self::Tools => "preferences-tools",
             Self::Shortcuts => "preferences-shortcuts",
         }
     }
+}
+
+/// What the Tools section asks the application to do while the dialog stays
+/// open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ToolsAction {
+    /// Keeps the tool options the editor holds now as the defaults.
+    CaptureCurrent,
+    /// Restores the built-in defaults.
+    ResetDefaults,
 }
 
 /// The dialog while it is open: the section shown and the settings as edited.
@@ -49,6 +64,11 @@ pub(super) struct Preferences {
     pub section: Section,
     pub settings: GlobalSettings,
     pub locale: Locale,
+    /// The saved tool defaults, as the Tools section edits them.
+    pub tool_defaults: ToolDefaults,
+    /// What the Tools section asked for this frame; the application acts on it
+    /// and clears it.
+    pub tools_action: Option<ToolsAction>,
     /// Cached automatic history limit so opening the Performance tab does not
     /// query physical memory via `openpaintr-platform` on every frame.
     auto_history_limit: usize,
@@ -69,16 +89,19 @@ const BODY: egui::Vec2 = vec2(340.0, 230.0);
 const LIST_WIDTH: f32 = 150.0;
 
 impl Preferences {
-    pub fn new(settings: GlobalSettings, locale: Locale) -> Self {
+    pub fn new(settings: GlobalSettings, locale: Locale, tool_defaults: ToolDefaults) -> Self {
         Self {
             section: Section::default(),
             settings,
             locale,
+            tool_defaults,
+            tools_action: None,
             auto_history_limit: HistoryMemory::Automatic.budget().limit,
         }
     }
 
     fn show(&mut self, ctx: &egui::Context) -> Outcome {
+        self.tools_action = None;
         let response = modal(ctx, "preferences").show(ctx, |ui| {
             let chrome = Chrome::new(ui, "preferences", LIST_WIDTH + BODY.x + 24.0);
             let close = chrome.header(ui, tr("preferences"));
@@ -186,6 +209,28 @@ impl Preferences {
                 }
                 ui.weak(tr("renderer-restart"));
             }
+            Section::Tools => {
+                ui.label(tr("default-tool"));
+                egui::ComboBox::from_id_salt("preferences-startup-tool")
+                    .selected_text(self.tool_defaults.startup_tool.label())
+                    .show_ui(ui, |ui| {
+                        for tool in Tool::ALL {
+                            ui.selectable_value(
+                                &mut self.tool_defaults.startup_tool,
+                                tool,
+                                tool.label(),
+                            );
+                        }
+                    });
+                ui.weak(tr("tool-defaults-hint"));
+                ui.add_space(6.0);
+                if ui.button(tr("save-tool-defaults")).clicked() {
+                    self.tools_action = Some(ToolsAction::CaptureCurrent);
+                }
+                if ui.button(tr("reset-tool-defaults")).clicked() {
+                    self.tools_action = Some(ToolsAction::ResetDefaults);
+                }
+            }
             Section::Shortcuts => {
                 ui.label(tr("preferences-shortcuts-hint"));
                 return ui.button(tr("configure-shortcuts")).clicked();
@@ -202,13 +247,48 @@ impl App {
             return;
         };
         match preferences.show(ctx) {
-            Outcome::None => self.preferences = Some(preferences),
+            Outcome::None => {
+                self.tools_action(&mut preferences);
+                self.preferences = Some(preferences);
+            }
             Outcome::Cancel => {}
             Outcome::Apply => self.apply_preferences(ctx, &preferences),
             Outcome::Shortcuts => {
                 self.apply_preferences(ctx, &preferences);
                 self.execute_command(ctx, Command::Settings);
             }
+        }
+    }
+
+    /// Acts on what the Tools section asked for, keeping the dialog open.
+    fn tools_action(&mut self, preferences: &mut Preferences) {
+        let Some(action) = preferences.tools_action else {
+            return;
+        };
+        preferences.tools_action = None;
+        match action {
+            ToolsAction::CaptureCurrent => {
+                self.tool_defaults.capture_options(&self.tool_settings);
+                self.tool_defaults.startup_tool = preferences.tool_defaults.startup_tool;
+            }
+            ToolsAction::ResetDefaults => self.tool_defaults = ToolDefaults::default(),
+        }
+        preferences.tool_defaults = self.tool_defaults.clone();
+        let saved = match action {
+            ToolsAction::CaptureCurrent => tr("tool-defaults-saved"),
+            ToolsAction::ResetDefaults => tr("tool-defaults-reset"),
+        };
+        if let Err(error) = self.tool_defaults.save() {
+            self.show_error(i18n::error_message(&error));
+        } else {
+            self.show_notice(saved.to_owned(), false, None);
+        }
+    }
+
+    /// Writes the tool defaults, reporting a failure in the status bar.
+    fn save_tool_defaults(&mut self) {
+        if let Err(error) = self.tool_defaults.save() {
+            self.show_error(i18n::error_message(&error));
         }
     }
 
@@ -228,6 +308,12 @@ impl App {
         if preferences.locale != self.locale {
             self.set_locale(ctx, preferences.locale);
         }
+        let startup_tool = preferences.tool_defaults.startup_tool;
+        if startup_tool != self.tool_defaults.startup_tool {
+            self.tool_defaults.startup_tool = startup_tool;
+            self.activate_tool(startup_tool);
+        }
+        self.save_tool_defaults();
         if chosen != self.settings {
             let locale_notice = self
                 .notice

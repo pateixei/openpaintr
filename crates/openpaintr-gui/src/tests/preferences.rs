@@ -6,6 +6,8 @@ use super::*;
 use crate::app_settings::AaMode;
 use crate::renderer::RendererChoice;
 use crate::shortcuts::Command;
+use crate::tool::Tool;
+use crate::tool_defaults::ToolDefaults;
 
 fn click_text(driver: &mut TestDriver, text: &str) {
     let output = driver.step();
@@ -202,5 +204,98 @@ fn the_canvas_section_chooses_what_pasting_a_larger_image_does() -> io::Result<(
         driver.app.settings.paste_resize,
         PasteResizeBehavior::Expand
     );
+    Ok(())
+}
+
+#[test]
+fn the_tools_section_offers_the_default_tool_and_both_buttons() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(8, 6)?);
+    driver.step();
+    assert_eq!(driver.app.tool, Tool::Brush);
+    open(&mut driver);
+    click_text(&mut driver, tr("preferences-tools"));
+    let output = driver.step();
+    for shown in [
+        tr("default-tool"),
+        tr("tool-defaults-hint"),
+        tr("save-tool-defaults"),
+        tr("reset-tool-defaults"),
+    ] {
+        assert!(
+            !text_rects(&output, shown).is_empty(),
+            "{shown} is not shown"
+        );
+    }
+    // The combo box shows the tool the next start opens, and the section fits
+    // above the dialog's buttons.
+    assert!(!text_rects(&output, tr(Tool::Brush.label_key())).is_empty());
+    let last = *text_rects(&output, tr("reset-tool-defaults"))
+        .last()
+        .expect("the restore button");
+    let ok = *text_rects(&output, tr("ok")).last().expect("an OK button");
+    assert!(last.bottom() < ok.top() - 8.0, "{last:?} reaches {ok:?}");
+    // Leaving without OK keeps the application's defaults.
+    click_text(&mut driver, tr("cancel"));
+    assert!(driver.app.preferences.is_none());
+    assert_eq!(driver.app.tool_defaults, ToolDefaults::default());
+    Ok(())
+}
+
+#[test]
+fn the_tools_buttons_save_the_current_options_and_restore_the_defaults() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(8, 6)?);
+    driver.step();
+    driver.app.tool_settings.diameter = 40;
+    driver.app.tool_settings.selection_feather = 9;
+    open(&mut driver);
+    click_text(&mut driver, tr("preferences-tools"));
+
+    // The dialog stays open, and the options the editor holds become the
+    // defaults.
+    click_text(&mut driver, tr("save-tool-defaults"));
+    assert!(driver.app.preferences.is_some());
+    assert_eq!(driver.app.tool_defaults.shared.diameter, 40);
+    assert_eq!(driver.app.tool_defaults.selection.feather, 9);
+    assert_eq!(driver.app.tool_defaults.startup_tool, Tool::Brush);
+    assert_eq!(
+        driver
+            .app
+            .notice
+            .as_ref()
+            .map(|(message, _)| message.as_str()),
+        Some(tr("tool-defaults-saved"))
+    );
+
+    // Restore brings the built-in defaults back.
+    click_text(&mut driver, tr("reset-tool-defaults"));
+    assert_eq!(driver.app.tool_defaults, ToolDefaults::default());
+    assert_eq!(
+        driver
+            .app
+            .notice
+            .as_ref()
+            .map(|(message, _)| message.as_str()),
+        Some(tr("tool-defaults-reset"))
+    );
+    // The editor keeps working with the options it has.
+    assert_eq!(driver.app.tool_settings.diameter, 40);
+    Ok(())
+}
+
+#[test]
+fn ok_opens_the_default_tool_at_the_next_start() -> io::Result<()> {
+    let mut driver = TestDriver::new(Document::new(8, 6)?);
+    driver.step();
+    open(&mut driver);
+    click_text(&mut driver, tr("preferences-tools"));
+    if let Some(preferences) = driver.app.preferences.as_mut() {
+        preferences.section = crate::preferences::Section::Tools;
+        preferences.tool_defaults.startup_tool = Tool::Pencil;
+    }
+    driver.step();
+    click_text(&mut driver, tr("ok"));
+    assert!(driver.app.preferences.is_none());
+    assert_eq!(driver.app.tool, Tool::Pencil);
+    assert_eq!(driver.app.tool_defaults.startup_tool, Tool::Pencil);
     Ok(())
 }

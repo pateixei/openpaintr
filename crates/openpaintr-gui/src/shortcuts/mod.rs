@@ -214,6 +214,9 @@ actions! {
     RepeatOperation: "effects.repeat", "repeat-operation", ["Ctrl+F"], ["Ctrl+Alt+F"];
     Preferences: "settings.preferences", "preferences", [], ["Ctrl+K"];
     Settings: "settings.shortcuts", "configure-shortcuts", ["Alt+X"], ["Ctrl+Alt+Shift+K"];
+    Documentation: "help.documentation", "documentation", ["F1"], ["F1"];
+    ReportProblem: "help.report_problem", "report-problem", [], [];
+    ProjectPage: "help.project_page", "project-page", [], [];
     About: "help.about", "about", [], [];
 }
 

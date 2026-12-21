@@ -375,6 +375,15 @@
             "settings.shortcuts": {
               "$ref": "#/$defs/bindings"
             },
+            "help.documentation": {
+              "$ref": "#/$defs/bindings"
+            },
+            "help.report_problem": {
+              "$ref": "#/$defs/bindings"
+            },
+            "help.project_page": {
+              "$ref": "#/$defs/bindings"
+            },
             "help.about": {
               "$ref": "#/$defs/bindings"
             },

@@ -120,6 +120,10 @@ impl App {
                 ui.menu_button(tr("file"), |ui| self.file_menu(ui));
                 self.phase2_menus(ui);
                 ui.menu_button(tr("help"), |ui| {
+                    self.shortcut_item(ui, Command::Documentation, true);
+                    self.shortcut_item(ui, Command::ReportProblem, true);
+                    self.shortcut_item(ui, Command::ProjectPage, true);
+                    ui.separator();
                     self.shortcut_item(ui, Command::About, true);
                 });
                 window_chrome::drag_space(ui, self.fullscreen);

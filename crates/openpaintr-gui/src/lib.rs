@@ -45,6 +45,7 @@ mod text_family;
 mod theme;
 mod thumbnails;
 mod tool;
+mod tool_defaults;
 mod tool_icons;
 mod tool_options;
 mod tool_settings;
@@ -81,6 +82,7 @@ use std::io;
 use std::sync::Arc;
 use text_tool::FontCatalog;
 use tool::Tool;
+use tool_defaults::ToolDefaults;
 use tool_settings::ToolSettings;
 use widgets::enum_combo;
 use widgets::translated;
@@ -160,11 +162,10 @@ fn start(
     app.locale = locale;
     creation.egui_ctx.set_fonts(i18n::fonts(locale));
     app.font_catalog = FontCatalog::preferring(locale.prefers_simplified_chinese());
-    if let Some(family) = text_family::load() {
-        let mut params = app.tool_settings.text_params();
-        params.family = family;
-        app.tool_settings.set_text_params(params);
-    }
+    // The family saved in the tool defaults wins over the one `text.json`
+    // kept; `text.json` stays the fallback for a run that has none.
+    app.tool_defaults
+        .apply_to(&mut app.tool_settings, text_family::load().as_deref());
     app.locale.with(|| {
         // Set first, so that an error found below replaces it.
         if let Some((failed, why)) = failure {
@@ -231,6 +232,8 @@ struct App {
     last_paint_tool: Tool,
     tool_size_popup: bool,
     tool_settings: ToolSettings,
+    /// The tool and the options the next start opens with.
+    tool_defaults: ToolDefaults,
     font_catalog: FontCatalog,
     font_picker: font_picker::FontPicker,
     /// The installed fonts being found; the result arrives once.
@@ -267,6 +270,7 @@ impl App {
 
     fn with_settings(ctx: &egui::Context, document: Document, settings: GlobalSettings) -> Self {
         settings.theme.apply(ctx);
+        let tool_defaults = ToolDefaults::load();
         let light = Color32::from_gray(215);
         let dark = Color32::from_gray(172);
         let checker = ctx.load_texture(
@@ -308,10 +312,15 @@ impl App {
             colors_open: false,
             dock: panels::dock::Dock::default(),
             tool_rail_open: true,
-            tool: Tool::Brush,
-            last_paint_tool: Tool::Brush,
+            tool: tool_defaults.startup_tool,
+            last_paint_tool: tool_defaults.startup_tool,
             tool_size_popup: false,
-            tool_settings: ToolSettings::default(),
+            tool_settings: {
+                let mut tool_settings = ToolSettings::default();
+                tool_defaults.apply_to(&mut tool_settings, None);
+                tool_settings
+            },
+            tool_defaults,
             font_catalog: FontCatalog::new(),
             font_picker: font_picker::FontPicker::default(),
             font_loader: (!cfg!(test)).then(|| fonts_loader::spawn(ctx.clone())),

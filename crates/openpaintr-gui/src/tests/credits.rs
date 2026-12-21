@@ -102,3 +102,70 @@ fn about_shows_the_credits_with_links_to_pages_and_licenses() -> io::Result<()> 
     assert!(packages().count() > 100);
     Ok(())
 }
+
+/// The Help menu's links: each opens its `https` page in a new browser tab.
+#[test]
+fn help_menu_links_open_expected_https_urls() -> io::Result<()> {
+    use crate::commands::{DOCUMENTATION_URL, PROJECT_PAGE_URL, REPORT_PROBLEM_URL};
+    use crate::shortcuts::{Base, BindableAction};
+
+    let mut driver = TestDriver::new(Document::new(32, 24)?);
+    driver.step();
+    let context = driver.ctx.clone();
+    let links = [
+        (Command::Documentation, DOCUMENTATION_URL),
+        (Command::ReportProblem, REPORT_PROBLEM_URL),
+        (Command::ProjectPage, PROJECT_PAGE_URL),
+    ];
+    for (command, expected) in links {
+        assert!(expected.starts_with("https://"), "{expected}");
+        driver.app.execute_command(&context, command);
+        let output = driver.step();
+        let opened: Vec<egui::OpenUrl> = output
+            .platform_output
+            .commands
+            .iter()
+            .filter_map(|command| match command {
+                egui::OutputCommand::OpenUrl(open) => Some(open.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(opened, [egui::OpenUrl::new_tab(expected)], "{command:?}");
+    }
+
+    // The Help menu shows every link beside About.
+    let bar = driver.step();
+    let help = *text_rects(&bar, tr("help"))
+        .first()
+        .unwrap_or_else(|| panic!("{} is not shown", tr("help")));
+    driver.click(help.center(), PointerButton::Primary, egui::Modifiers::NONE);
+    let menu = driver.step();
+    for expected in [
+        tr("documentation"),
+        tr("report-problem"),
+        tr("project-page"),
+        tr("about"),
+    ] {
+        assert!(
+            !text_rects(&menu, expected).is_empty(),
+            "{expected} missing from the Help menu"
+        );
+    }
+
+    // F1 runs the documentation in the default profiles of both references,
+    // and no other action claims it there.
+    fn claims_f1<A: BindableAction>(base: Base) -> Vec<A> {
+        A::ALL
+            .iter()
+            .copied()
+            .filter(|action| action.defaults(base).contains(&"F1"))
+            .collect()
+    }
+    for base in [Base::PaintNet, Base::Adobe] {
+        assert_eq!(claims_f1::<Command>(base), [Command::Documentation]);
+        assert!(claims_f1::<MouseAction>(base).is_empty());
+    }
+    let shortcuts = Shortcuts::default();
+    assert_eq!(shortcuts.hint(Command::Documentation), "F1");
+    Ok(())
+}
