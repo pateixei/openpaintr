@@ -497,6 +497,7 @@
   "print-error": "Impossibile stampare: {0}",
   "print-sent": "Inviato alla stampante.",
   "print-unsupported": "La stampa non è disponibile su questo sistema.",
+  "print-worker-exited": "Il processo di stampa è terminato in modo imprevisto.",
   "project-page": "Pagina del progetto",
   "primary-color": "Colore primario",
   "project-saved": "Progetto salvato",

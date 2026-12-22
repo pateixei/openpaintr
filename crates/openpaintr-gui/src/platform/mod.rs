@@ -16,5 +16,5 @@ mod system;
 
 pub(crate) use system::{
     SystemClipboard, configure_event_loop, dialog_pattern, graphics_instance, prefers_opengl,
-    print_document,
+    print_document, printing_available,
 };

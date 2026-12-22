@@ -290,8 +290,12 @@ pub trait PrintBackend: Send + Sync {
 }
 
 impl App {
+    pub(super) fn printing_available(&self) -> bool {
+        self.print_backend.is_some() || crate::platform::printing_available()
+    }
+
     pub(super) fn print_document(&mut self, ctx: &egui::Context) {
-        if self.print_job.is_some() {
+        if !self.printing_available() || self.print_job.is_some() {
             return;
         }
         let (width, height, rgb) = match composite_rgb_on_white(&self.tab().editor.document) {
@@ -337,7 +341,14 @@ impl App {
                 self.print_job = None;
                 self.show_error(message);
             }
-            Err(_) => {}
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.print_job = None;
+                self.show_error(i18n::format(
+                    "print-error",
+                    &[&i18n::text("print-worker-exited")],
+                ));
+            }
         }
     }
 }
@@ -495,6 +506,8 @@ mod tests {
 
     struct FakeBackend {
         result: Mutex<Option<PrintResult>>,
+        keep_open: bool,
+        held_senders: Mutex<Vec<mpsc::Sender<PrintResult>>>,
         calls: Mutex<usize>,
     }
     impl PrintBackend for FakeBackend {
@@ -508,16 +521,23 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             if let Some(result) = self.result.lock().unwrap().take() {
                 let _ = tx.send(result);
+            } else if self.keep_open {
+                self.held_senders.lock().unwrap().push(tx);
             }
             Some(rx)
         }
     }
 
-    fn app_with_backend(result: Option<PrintResult>) -> (egui::Context, App, Arc<FakeBackend>) {
+    fn app_with_backend(
+        result: Option<PrintResult>,
+        keep_open: bool,
+    ) -> (egui::Context, App, Arc<FakeBackend>) {
         let ctx = egui::Context::default();
         let mut app = App::new(&ctx, Document::new(2, 2).unwrap());
         let backend = Arc::new(FakeBackend {
             result: Mutex::new(result),
+            keep_open,
+            held_senders: Mutex::new(Vec::new()),
             calls: Mutex::new(0),
         });
         app.print_backend = Some(backend.clone());
@@ -526,18 +546,18 @@ mod tests {
 
     #[test]
     fn print_command_reports_sent_cancelled_and_error() {
-        let (ctx, mut app, _) = app_with_backend(Some(PrintResult::Sent));
+        let (ctx, mut app, _) = app_with_backend(Some(PrintResult::Sent), false);
         app.execute_command(&ctx, Command::Print);
         app.poll_print_job();
         assert_eq!(
             app.notice.as_ref().map(|(m, _)| m.as_str()),
             Some("Sent to printer.")
         );
-        let (ctx, mut app, _) = app_with_backend(Some(PrintResult::Cancelled));
+        let (ctx, mut app, _) = app_with_backend(Some(PrintResult::Cancelled), false);
         app.execute_command(&ctx, Command::Print);
         app.poll_print_job();
         assert_eq!(app.notice, None);
-        let (ctx, mut app, _) = app_with_backend(Some(PrintResult::Error("boom".into())));
+        let (ctx, mut app, _) = app_with_backend(Some(PrintResult::Error("boom".into())), false);
         app.execute_command(&ctx, Command::Print);
         app.poll_print_job();
         assert!(
@@ -549,9 +569,25 @@ mod tests {
 
     #[test]
     fn print_command_rejects_concurrent_jobs() {
-        let (ctx, mut app, backend) = app_with_backend(None);
+        let (ctx, mut app, backend) = app_with_backend(None, true);
         app.execute_command(&ctx, Command::Print);
+        app.poll_print_job();
         app.execute_command(&ctx, Command::Print);
         assert_eq!(*backend.calls.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn print_job_recovers_when_worker_disconnects() {
+        let (ctx, mut app, backend) = app_with_backend(None, false);
+        app.execute_command(&ctx, Command::Print);
+        app.poll_print_job();
+        assert!(app.print_job.is_none());
+        assert!(
+            app.notice
+                .as_ref()
+                .is_some_and(|(m, err)| *err && m.contains("exited unexpectedly"))
+        );
+        app.execute_command(&ctx, Command::Print);
+        assert_eq!(*backend.calls.lock().unwrap(), 2);
     }
 }

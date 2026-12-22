@@ -497,6 +497,7 @@
   "print-error": "印刷できませんでした：{0}",
   "print-sent": "プリンターに送信しました。",
   "print-unsupported": "このシステムでは印刷を利用できません。",
+  "print-worker-exited": "印刷処理が予期せず終了しました。",
   "project-page": "プロジェクトページ",
   "primary-color": "主色",
   "project-saved": "プロジェクトを保存しました",

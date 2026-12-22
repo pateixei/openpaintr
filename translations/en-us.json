@@ -497,6 +497,7 @@
   "print-error": "Could not print: {0}",
   "print-sent": "Sent to printer.",
   "print-unsupported": "Printing is not available on this system.",
+  "print-worker-exited": "The print worker exited unexpectedly.",
   "project-page": "Project Page",
   "primary-color": "Primary color",
   "project-saved": "Project saved",

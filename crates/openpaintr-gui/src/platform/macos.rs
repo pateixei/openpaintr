@@ -16,20 +16,16 @@ impl Drop for RepaintOnDrop {
     }
 }
 
+/// Printing is temporarily disabled on macOS until the native Rust backend replaces the helper.
+pub(crate) const fn printing_available() -> bool {
+    false
+}
+
 fn locate_helper() -> Option<PathBuf> {
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        let candidate = dir.join("openpaintr-print-helper");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    std::env::var_os("PATH").and_then(|path| {
-        std::env::split_paths(&path)
-            .map(|dir| dir.join("openpaintr-print-helper"))
-            .find(|p| p.is_file())
-    })
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let candidate = dir.join("openpaintr-print-helper");
+    candidate.is_file().then_some(candidate)
 }
 
 fn run_print(snapshot: &PrintSnapshot, title: &str) -> PrintResult {
@@ -88,14 +84,21 @@ pub(crate) fn print_document(
     ctx: egui::Context,
 ) -> Option<mpsc::Receiver<PrintResult>> {
     let (tx, rx) = mpsc::channel();
-    let _ = thread::Builder::new()
+    let spawn_tx = tx.clone();
+    if let Err(error) = thread::Builder::new()
         .name("print-dialog".into())
         .spawn(move || {
             let _repaint = RepaintOnDrop(ctx.clone());
             let result = run_print(&snapshot, &title);
-            let _ = tx.send(result);
+            let _ = spawn_tx.send(result);
             let _repaint = RepaintOnDrop(ctx);
-        });
+        })
+    {
+        let _ = tx.send(PrintResult::Error(i18n::format(
+            "print-error",
+            &[&i18n::error_message(&error)],
+        )));
+    }
     Some(rx)
 }
 

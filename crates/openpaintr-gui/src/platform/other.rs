@@ -63,6 +63,11 @@ pub(crate) fn dialog_pattern(extension: &str) -> String {
 }
 
 /// Printing is unavailable on systems without a dedicated print backend.
+pub(crate) const fn printing_available() -> bool {
+    false
+}
+
+/// Printing is unavailable on systems without a dedicated print backend.
 pub(crate) fn print_document(
     _snapshot: crate::printing::PrintSnapshot,
     _title: String,

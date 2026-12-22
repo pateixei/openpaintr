@@ -16,6 +16,11 @@ impl Drop for RepaintOnDrop {
     }
 }
 
+/// Printing is temporarily disabled on Windows until the native Rust backend replaces the helper.
+pub(crate) const fn printing_available() -> bool {
+    false
+}
+
 fn locate_helper() -> Option<PathBuf> {
     std::env::current_exe()
         .ok()
@@ -86,14 +91,21 @@ pub(crate) fn print_document(
     ctx: egui::Context,
 ) -> Option<mpsc::Receiver<PrintResult>> {
     let (tx, rx) = mpsc::channel();
-    let _ = thread::Builder::new()
+    let spawn_tx = tx.clone();
+    if let Err(error) = thread::Builder::new()
         .name("print-dialog".into())
         .spawn(move || {
             let _repaint = RepaintOnDrop(ctx.clone());
             let result = run_print(&snapshot, &title);
-            let _ = tx.send(result);
+            let _ = spawn_tx.send(result);
             let _repaint = RepaintOnDrop(ctx);
-        });
+        })
+    {
+        let _ = tx.send(PrintResult::Error(i18n::format(
+            "print-error",
+            &[&i18n::error_message(&error)],
+        )));
+    }
     Some(rx)
 }
 

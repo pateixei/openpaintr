@@ -497,6 +497,7 @@
   "print-error": "تعذّرت الطباعة: {0}",
   "print-sent": "تم الإرسال إلى الطابعة.",
   "print-unsupported": "الطباعة غير متاحة على هذا النظام.",
+  "print-worker-exited": "توقف عامل الطباعة بشكل غير متوقع.",
   "project-page": "صفحة المشروع",
   "primary-color": "اللون الأساسي",
   "project-saved": "تم حفظ المشروع",

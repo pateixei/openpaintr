@@ -11,6 +11,11 @@ mod clipboard;
 mod files;
 mod print;
 
+/// Printing uses the desktop Print portal on Linux.
+pub(crate) const fn printing_available() -> bool {
+    true
+}
+
 /// Largest image taken from the clipboard or from a copied file.
 const MAX_IMAGE_BYTES: u64 = 512 * 1024 * 1024;
 

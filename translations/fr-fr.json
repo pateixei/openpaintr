@@ -497,6 +497,7 @@
   "print-error": "Impossible d’imprimer : {0}",
   "print-sent": "Envoyé à l’imprimante.",
   "print-unsupported": "L’impression n’est pas disponible sur ce système.",
+  "print-worker-exited": "Le processus d’impression s’est arrêté de façon inattendue.",
   "project-page": "Page du projet",
   "primary-color": "Couleur principale",
   "project-saved": "Projet enregistré",

@@ -497,6 +497,7 @@
   "print-error": "Drucken fehlgeschlagen: {0}",
   "print-sent": "An Drucker gesendet.",
   "print-unsupported": "Drucken ist auf diesem System nicht verfügbar.",
+  "print-worker-exited": "Der Druckprozess wurde unerwartet beendet.",
   "project-page": "Projektseite",
   "primary-color": "Primärfarbe",
   "project-saved": "Projekt gespeichert",

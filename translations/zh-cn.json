@@ -497,6 +497,7 @@
   "print-error": "无法打印：{0}",
   "print-sent": "已发送到打印机。",
   "print-unsupported": "此系统上不可用打印功能。",
+  "print-worker-exited": "打印进程意外退出。",
   "project-page": "项目页面",
   "primary-color": "主色",
   "project-saved": "已保存项目",
