@@ -154,41 +154,6 @@ pub fn write_json_atomic<T: Serialize>(
     atomic_write_bytes(path, &bytes, options.replace)
 }
 
-/// A temporary print file: kept alive by holding it, removed on drop.
-pub(crate) struct PrintTempFile {
-    file: tempfile::NamedTempFile,
-}
-
-impl PrintTempFile {
-    #[allow(dead_code)] // Used by the macOS and Windows print backends.
-    pub(crate) fn path(&self) -> &Path {
-        self.file.path()
-    }
-
-    #[allow(dead_code)] // Used by the Linux print backend.
-    pub(crate) fn as_file(&self) -> &fs::File {
-        self.file.as_file()
-    }
-
-    #[allow(dead_code)] // Used by the Linux print backend.
-    pub(crate) fn as_file_mut(&mut self) -> &mut fs::File {
-        self.file.as_file_mut()
-    }
-}
-
-/// Writes `bytes` to a temporary file with the given suffix. Anonymous
-/// (no suffix) when `suffix` is empty.
-pub(crate) fn write_print_temp_file(bytes: &[u8], suffix: &str) -> io::Result<PrintTempFile> {
-    use std::io::Write as _;
-    let mut builder = tempfile::Builder::new();
-    if !suffix.is_empty() {
-        builder.suffix(suffix);
-    }
-    let mut file = builder.tempfile()?;
-    file.write_all(bytes)?;
-    Ok(PrintTempFile { file })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

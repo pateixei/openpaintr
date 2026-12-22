@@ -192,6 +192,33 @@ pub fn atomic_write_user_file(path: &Path, bytes: &[u8], replace: bool) -> io::R
     write_through(builder, path, bytes, replace)
 }
 
+/// A temporary file kept alive by holding it and removed on drop.
+pub struct TempFile {
+    file: tempfile::NamedTempFile,
+}
+
+impl TempFile {
+    pub fn as_file(&self) -> &fs::File {
+        self.file.as_file()
+    }
+
+    pub fn as_file_mut(&mut self) -> &mut fs::File {
+        self.file.as_file_mut()
+    }
+}
+
+/// Writes `bytes` to a temporary file with the given suffix. Anonymous
+/// (no suffix) when `suffix` is empty.
+pub fn write_temp_file(bytes: &[u8], suffix: &str) -> io::Result<TempFile> {
+    let mut builder = tempfile::Builder::new();
+    if !suffix.is_empty() {
+        builder.suffix(suffix);
+    }
+    let mut file = builder.tempfile()?;
+    file.write_all(bytes)?;
+    Ok(TempFile { file })
+}
+
 fn write_through(
     builder: tempfile::Builder,
     path: &Path,

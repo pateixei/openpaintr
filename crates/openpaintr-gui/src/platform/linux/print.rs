@@ -15,6 +15,51 @@ use crate::{
     printing::{PageSpec, PrintResult, PrintSnapshot},
 };
 
+impl PageSpec {
+    /// Converts millimetres to points (72 pt per 25.4 mm). Negative, NaN, or
+    /// infinite margins clamp to zero; invalid page dimensions fall back to
+    /// A4. Landscape swaps width and height (margins are kept as given).
+    pub fn from_mm(
+        width_mm: f64,
+        height_mm: f64,
+        top_mm: f64,
+        bottom_mm: f64,
+        left_mm: f64,
+        right_mm: f64,
+        landscape: bool,
+    ) -> Self {
+        let to_pt = |mm: f64| mm * 72.0 / 25.4;
+        let clean_margin = |mm: f64| {
+            if mm.is_finite() && mm > 0.0 {
+                to_pt(mm)
+            } else {
+                0.0
+            }
+        };
+        let mut width = if width_mm.is_finite() && width_mm > 0.0 {
+            to_pt(width_mm)
+        } else {
+            Self::default().width_pt
+        };
+        let mut height = if height_mm.is_finite() && height_mm > 0.0 {
+            to_pt(height_mm)
+        } else {
+            Self::default().height_pt
+        };
+        if landscape {
+            std::mem::swap(&mut width, &mut height);
+        }
+        Self {
+            width_pt: width,
+            height_pt: height,
+            margin_top_pt: clean_margin(top_mm),
+            margin_bottom_pt: clean_margin(bottom_mm),
+            margin_left_pt: clean_margin(left_mm),
+            margin_right_pt: clean_margin(right_mm),
+        }
+    }
+}
+
 struct RepaintOnDrop(egui::Context);
 impl Drop for RepaintOnDrop {
     fn drop(&mut self) {
@@ -96,7 +141,7 @@ fn run_print(snapshot: PrintSnapshot, title: String) -> PrintResult {
             crate::printing::render_pdf_from_snapshot(&snapshot, page).map_err(|error| {
                 PrintResult::Error(i18n::format("print-error", &[&i18n::error_message(&error)]))
             })?;
-        let mut file = crate::storage::write_print_temp_file(&bytes, "").map_err(|error| {
+        let mut file = openpaintr_engine::files::write_temp_file(&bytes, "").map_err(|error| {
             PrintResult::Error(i18n::format("print-error", &[&i18n::error_message(&error)]))
         })?;
         file.as_file_mut()
@@ -146,4 +191,29 @@ pub(crate) fn print_document(
         )));
     }
     Some(rx)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn approx(actual: f64, expected: f64) {
+        assert!((actual - expected).abs() < 1e-9, "{actual} != {expected}");
+    }
+
+    #[test]
+    fn page_spec_from_mm_converts_and_swaps_landscape() {
+        let p = PageSpec::from_mm(210.0, 297.0, 12.7, 12.7, 12.7, 12.7, false);
+        approx(p.width_pt, 210.0 * 72.0 / 25.4);
+        approx(p.height_pt, 297.0 * 72.0 / 25.4);
+        approx(p.margin_left_pt, 36.0);
+        let land = PageSpec::from_mm(210.0, 297.0, 12.7, 12.7, 12.7, 12.7, true);
+        approx(land.width_pt, 297.0 * 72.0 / 25.4);
+        approx(land.height_pt, 210.0 * 72.0 / 25.4);
+        let bad = PageSpec::from_mm(210.0, 297.0, -5.0, f64::NAN, -1.0, f64::INFINITY, false);
+        assert_eq!(bad.margin_top_pt, 0.0);
+        assert_eq!(bad.margin_bottom_pt, 0.0);
+        assert_eq!(bad.margin_left_pt, 0.0);
+        assert_eq!(bad.margin_right_pt, 0.0);
+    }
 }

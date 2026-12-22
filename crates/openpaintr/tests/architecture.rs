@@ -529,7 +529,10 @@ fn files_are_read_with_a_limit() -> io::Result<()> {
 /// Approved small platform modules under `openpaintr-gui/src/platform/` that
 /// may contain scoped `#[allow(unsafe_code)]` blocks (rule A5). Each entry must
 /// stay on its own system interface with soundness comments and CI coverage.
-const APPROVED_UNSAFE_PLATFORM_FILES: &[&str] = &["openpaintr-gui/src/platform/linux/clipboard.rs"];
+const APPROVED_UNSAFE_PLATFORM_FILES: &[&str] = &[
+    "openpaintr-gui/src/platform/linux/clipboard.rs",
+    "openpaintr-gui/src/platform/windows/print.rs",
+];
 
 #[test]
 fn unsafe_code_stays_out() -> io::Result<()> {

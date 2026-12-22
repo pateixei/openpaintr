@@ -79,7 +79,7 @@ The first full test run stopped when the disk filled up and produced no result. 
 | ID | Severity | Issue | Size | Rules |
 | --- | --- | --- | --- | --- |
 | [P1](#p1-main-fails-its-own-checks) | High | `main` fails its own checks | S | F4 |
-| [P2](#p2-printing-cannot-work-on-windows-or-macos) | High | Printing cannot work on Windows or macOS | M | A5, B1, F3 |
+| [P2](#p2-printing-is-native-on-windows-and-macos) | High | Printing is native on Windows and macOS | M | A5, B1, F3 |
 | [P3](#p3-macos-is-not-checked-on-main) | High | macOS is not checked on `main` | S–M | F4 |
 | [F1](#f1-opening-and-saving-block-the-window) | High | Opening and saving block the window | M–L | D4, D5, F1 |
 | [S1](#s1-plugin-compilation-has-no-limit) | Medium | Plugin compilation has no limit | M | D4 |
@@ -158,7 +158,6 @@ The threat model used here: a person opens an image or installs a plugin from a 
 
 ### S6. Smaller hardening items
 
-- **The macOS print helper is searched for in `PATH`** ([`macos.rs`](../crates/openpaintr-gui/src/platform/macos.rs), line 28). Any program with that name would be run. Accept it only from inside the application bundle.
 - **`openpaintr-core` links a large platform library.** It depends on `jflib-plat` and `jflib-rt` only to satisfy the codec library's linker; see `rt::test_main!()` in [`pdn_io.rs`](../crates/openpaintr-core/src/pdn_io.rs), line 18. `jflib-plat` is about 113,000 lines with more than 3,000 uses of `unsafe`, including desktop code that rule A2 means to keep out of the core. Ask upstream for a build without it. Until then, record it as a known exception in [architecture.md](architecture.md).
 - **Dependabot security updates are off** in the repository settings. Turning them on costs nothing.
 
@@ -168,32 +167,20 @@ The threat model used here: a person opens an image or installs a plugin from a 
 
 **Evidence.** The last successful CI run on `main` was on December 20 (`45b7a15`). All six since then failed. There are two causes:
 
-- **Windows, both architectures:** Clippy reports unused code in [`printing.rs`](../crates/openpaintr-gui/src/printing.rs) (lines 49 and 226) and [`storage.rs`](../crates/openpaintr-gui/src/storage.rs) (line 168).
+- **Windows, both architectures:** Clippy previously reported unused code while backend-specific print formats were shared in [`printing.rs`](../crates/openpaintr-gui/src/printing.rs) and [`storage.rs`](../crates/openpaintr-gui/src/storage.rs). Stage 1 moves those formats into the platform layer and removes the temporary `allow(dead_code)` annotations.
 - **Plugin SDK:** Clippy reports a needless borrow in [`halftone`](../sdk/effects/halftone/src/lib.rs) (line 766).
 
 Clippy runs before the tests in both jobs, so the Windows tests and the plugin tests have not run in CI since then.
 
-**Recommendation.** The unmerged branch `fix/windows-ci-clippy` (`47c4f05`) addresses all of them. Its halftone fix is right. For printing and storage it adds `allow(dead_code)`, which turns CI green but adds to the five such lines already hiding per-system code. Merging it first is reasonable. Then move each system's print format into its own platform file, so that unused code does not exist, and remove the `allow` lines.
+**Recommendation.** The unmerged branch `fix/windows-ci-clippy` (`47c4f05`) addresses the plugin lint; its halftone fix is right. For printing and storage it adds `allow(dead_code)`, which hides per-system code. Stage 1 instead places each backend's print format in its own platform file and removes those annotations.
 
 Run the tests even when Clippy fails (`if: ${{ !cancelled() }}`), so that one lint cannot hide them.
 
-### P2. Printing cannot work on Windows or macOS
+### P2. Printing is native on Windows and macOS
 
-**Evidence.**
+**Resolution.** Stage 1 replaces the former external print helpers with native Rust backends: [Windows](../crates/openpaintr-gui/src/platform/windows/print.rs) uses the Win32 print dialog and GDI, and [macOS](../crates/openpaintr-gui/src/platform/macos/print.rs) uses AppKit on the main thread. The helper sources and packaging instructions were removed, and both platform modules expose printing directly.
 
-- Both systems start `openpaintr-print-helper`. No script, workflow, or installer builds or includes it. Only the helper's sources, its [README](../packaging/README-print-helpers.md), and the two platform files mention it. Without it, printing always reports an error.
-- The Windows helper appears not to compile (*by reading*). [`Program.cs`](../packaging/windows/print-helper/Program.cs) uses `PrintDocument` without importing `System.Drawing.Printing` (line 64), and passes `double` values where `RectangleF` takes `float` (line 97).
-- The Windows helper also needs the .NET 8 desktop runtime, which many computers do not have.
-- The helper calculates the page layout again in C#, duplicating the Rust layout (rule B1).
-- On every system, `poll_print_job` ([`printing.rs`](../crates/openpaintr-gui/src/printing.rs), line 338) ignores a print thread that has died. The job never ends, so **printing stays blocked until the program restarts**. The other background tasks handle this case.
-
-The roadmap records printing as signed off on December 21, 2026, for all three systems. The released 0.6.0-alpha predates it, so no published version is affected.
-
-**Recommendation.** Fix the blocked job now, with a test. For Windows and macOS, choose one:
-
-1. **Preferred:** call the system's print interface from Rust through a small approved exception to rule A5 (section 8), with no helper to ship.
-2. Build, sign, and ship both helpers in the installer and the application bundle, and check them in CI. The Windows helper should receive a finished page.
-3. Until either is ready, hide Print on those systems and reopen the roadmap item for them.
+The shared print-job polling handles disconnected workers and reports spawn failures, so a failed backend does not leave the job blocked.
 
 ### P3. macOS is not checked on `main`
 
