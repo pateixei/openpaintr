@@ -543,9 +543,9 @@ fn data_dir_override_wins_for_user_data() -> io::Result<()> {
 
 #[test]
 fn system_plugin_dirs_on_each_system() {
-    let plugins = |system: System, list: &[(&str, &str)]| {
+    let plugins = |system: System, list: &[(&str, &str)], exe_dir: Option<&std::path::Path>| {
         let lookup = variables(list);
-        let env = Environment::new(&lookup, None);
+        let env = Environment::new(&lookup, exe_dir);
         system_plugin_dirs(system, &env)
     };
 
@@ -557,6 +557,7 @@ fn system_plugin_dirs_on_each_system() {
                 ("XDG_DATA_DIRS", "/opt/share:/srv/share"),
                 (DATA_DIR_VARIABLE, "/custom"),
             ],
+            None,
         ),
         [
             PathBuf::from("/opt/share/openpaintr/plugins"),
@@ -565,42 +566,51 @@ fn system_plugin_dirs_on_each_system() {
         ]
     );
     assert_eq!(
-        plugins(System::Linux, &[]),
+        plugins(System::Linux, &[], None),
         [
             PathBuf::from("/usr/local/share/openpaintr/plugins"),
             PathBuf::from("/usr/share/openpaintr/plugins"),
         ]
     );
     assert_eq!(
-        plugins(System::Linux, &[("XDG_DATA_DIRS", "/opt/share:/usr/share")]),
+        plugins(
+            System::Linux,
+            &[("XDG_DATA_DIRS", "/opt/share:/usr/share")],
+            None
+        ),
         [
             PathBuf::from("/opt/share/openpaintr/plugins"),
             PathBuf::from("/usr/share/openpaintr/plugins"),
         ]
     );
     assert_eq!(
-        plugins(System::Linux, &[("XDG_DATA_DIRS", "/usr/share:/opt/share")]),
+        plugins(
+            System::Linux,
+            &[("XDG_DATA_DIRS", "/usr/share:/opt/share")],
+            None
+        ),
         [
             PathBuf::from("/usr/share/openpaintr/plugins"),
             PathBuf::from("/opt/share/openpaintr/plugins"),
         ]
     );
     assert_eq!(
-        plugins(System::Linux, &[("XDG_DATA_DIRS", "rel:/opt/share")]),
+        plugins(System::Linux, &[("XDG_DATA_DIRS", "rel:/opt/share")], None),
         [
             PathBuf::from("/opt/share/openpaintr/plugins"),
             PathBuf::from("/usr/share/openpaintr/plugins"),
         ]
     );
     assert_eq!(
-        plugins(System::Linux, &[("XDG_DATA_DIRS", "relative")]),
+        plugins(System::Linux, &[("XDG_DATA_DIRS", "relative")], None),
         [
             PathBuf::from("/usr/local/share/openpaintr/plugins"),
             PathBuf::from("/usr/share/openpaintr/plugins"),
         ]
     );
 
-    // Windows: %ProgramData%\OpenPaintR\plugins, falling back to C:\ProgramData\OpenPaintR\plugins.
+    // Windows reads shared plugins beside the executable, never from ProgramData.
+    let exe_dir = PathBuf::from(r"D:\OpenPaintR");
     assert_eq!(
         plugins(
             System::Windows,
@@ -608,23 +618,23 @@ fn system_plugin_dirs_on_each_system() {
                 ("ProgramData", r"D:\ProgramData"),
                 (DATA_DIR_VARIABLE, r"C:\custom"),
             ],
+            Some(&exe_dir),
         ),
-        [PathBuf::from(r"D:\ProgramData")
-            .join("OpenPaintR")
-            .join("plugins")]
+        [exe_dir.join("plugins")]
     );
     assert_eq!(
-        plugins(System::Windows, &[]),
-        [PathBuf::from(r"C:\ProgramData")
-            .join("OpenPaintR")
-            .join("plugins")]
+        plugins(System::Windows, &[], Some(&exe_dir)),
+        [exe_dir.join("plugins")]
     );
     assert_eq!(
-        plugins(System::Windows, &[("ProgramData", "relative")]),
-        [PathBuf::from(r"C:\ProgramData")
-            .join("OpenPaintR")
-            .join("plugins")]
+        plugins(
+            System::Windows,
+            &[("ProgramData", "relative")],
+            Some(&exe_dir)
+        ),
+        [exe_dir.join("plugins")]
     );
+    assert!(plugins(System::Windows, &[], None).is_empty());
 
     // macOS: /Library/Application Support/OpenPaintR/Plugins.
     let mac_expected = [PathBuf::from(
@@ -634,10 +644,11 @@ fn system_plugin_dirs_on_each_system() {
         plugins(
             System::MacOs,
             &[("HOME", "/Users/u"), (DATA_DIR_VARIABLE, "/custom")],
+            None,
         ),
         mac_expected
     );
-    assert_eq!(plugins(System::MacOs, &[]), mac_expected);
+    assert_eq!(plugins(System::MacOs, &[], None), mac_expected);
 }
 
 #[test]

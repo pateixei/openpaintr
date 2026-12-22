@@ -2,10 +2,11 @@
 //! on-demand shared epoch ticker.
 
 use std::{
+    collections::HashMap,
     future::Future,
     io,
     pin::Pin,
-    sync::{Arc, Condvar, Mutex, OnceLock},
+    sync::{Arc, Condvar, Mutex, OnceLock, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -77,14 +78,35 @@ struct TickerState {
     parked: bool,
 }
 
-/// Process-wide Wasmtime engine, hardened linker, and on-demand epoch ticker.
-///
-/// The ticker thread stays parked on a condvar while no sandbox call is in
-/// flight, avoiding background wakeups when the editor is idle.
+struct CompileSlot {
+    result: OnceLock<Result<Component, LoadFailure>>,
+    // `true` means that the one compiler thread for this slot has been claimed.
+    started: Mutex<bool>,
+    ready: Condvar,
+}
+
+impl CompileSlot {
+    fn new() -> Self {
+        Self {
+            result: OnceLock::new(),
+            started: Mutex::new(false),
+            ready: Condvar::new(),
+        }
+    }
+}
+
+/// Process-wide Wasmtime engine, hardened linker, compilation cache, and
+/// on-demand epoch ticker. The ticker thread stays parked while no sandbox call
+/// is in flight, avoiding background wakeups when the editor is idle.
 struct SharedRuntime {
     engine: Engine,
     linker: Linker<State>,
     ticker: Arc<(Mutex<TickerState>, Condvar)>,
+    compile_cache: Mutex<HashMap<Vec<u8>, Arc<CompileSlot>>>,
+    #[cfg(test)]
+    compile_calls: Arc<Mutex<HashMap<Vec<u8>, usize>>>,
+    #[cfg(test)]
+    compile_delays: Arc<Mutex<HashMap<Vec<u8>, Duration>>>,
 }
 
 static SHARED: OnceLock<Result<SharedRuntime, String>> = OnceLock::new();
@@ -132,6 +154,11 @@ fn shared_runtime() -> Result<&'static SharedRuntime, String> {
                 engine,
                 linker,
                 ticker,
+                compile_cache: Mutex::new(HashMap::new()),
+                #[cfg(test)]
+                compile_calls: Arc::new(Mutex::new(HashMap::new())),
+                #[cfg(test)]
+                compile_delays: Arc::new(Mutex::new(HashMap::new())),
             })
         })
         .as_ref()
@@ -209,7 +236,16 @@ pub(crate) struct Inspection {
 /// Compiles `wasm` and lists its imports and exports. Nothing is run.
 pub(crate) fn inspect(wasm: &[u8]) -> Result<Inspection, String> {
     let shared = shared_runtime()?;
-    let component = Component::new(&shared.engine, wasm).map_err(|err| err.to_string())?;
+    let component = compile_component_cached(
+        shared,
+        wasm.to_vec(),
+        RuntimeLimits::DEFAULT.compile_timeout,
+    )
+    .map_err(|failure| match failure {
+        LoadFailure::Compile(message) => message,
+        LoadFailure::Import(import) => import,
+        LoadFailure::EarlierContract => "earlier contract".to_owned(),
+    })?;
     let imports = component_imports(&shared.engine, &component);
     let exports = component
         .component_type()
@@ -226,12 +262,15 @@ pub struct RuntimeLimits {
     pub time: Duration,
     /// Aggregate linear memory one instance may grow to.
     pub memory_bytes: usize,
+    /// Longest one exact Wasm module may spend compiling.
+    pub compile_timeout: Duration,
 }
 
 impl RuntimeLimits {
     pub const DEFAULT: Self = Self {
         time: Duration::from_secs(30),
         memory_bytes: 256 * 1024 * 1024,
+        compile_timeout: Duration::from_secs(30),
     };
 }
 
@@ -502,6 +541,155 @@ enum LoadFailure {
     EarlierContract,
 }
 
+/// Stores the first result for a compilation slot. A timeout wins the slot even
+/// if its compiler thread finishes later, so a timed-out module is never retried.
+fn cache_compile_result(
+    slot: &CompileSlot,
+    result: Result<Component, LoadFailure>,
+) -> Result<Component, LoadFailure> {
+    let state = slot
+        .started
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    let _ = slot.result.set(result);
+    slot.ready.notify_all();
+    drop(state);
+    match slot.result.get() {
+        Some(result) => result.clone(),
+        None => Err(LoadFailure::Compile("compilation thread exited".into())),
+    }
+}
+
+/// Waits for the compiler thread without holding the cache-map mutex. A waiter
+/// can also publish a timeout, which prevents the compiler from being retried.
+fn wait_for_compile(slot: &CompileSlot, timeout: Duration) -> Result<Component, LoadFailure> {
+    let started = Instant::now();
+    let mut state = slot
+        .started
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    loop {
+        if let Some(result) = slot.result.get() {
+            return result.clone();
+        }
+        let elapsed = started.elapsed();
+        if elapsed >= timeout {
+            drop(state);
+            return cache_compile_result(
+                slot,
+                Err(LoadFailure::Compile("compilation timed out".into())),
+            );
+        }
+        let remaining = timeout.saturating_sub(elapsed);
+        let (next_state, wait) = slot
+            .ready
+            .wait_timeout(state, remaining)
+            .unwrap_or_else(|poison| poison.into_inner());
+        state = next_state;
+        if wait.timed_out() {
+            if let Some(result) = slot.result.get() {
+                return result.clone();
+            }
+            drop(state);
+            return cache_compile_result(
+                slot,
+                Err(LoadFailure::Compile("compilation timed out".into())),
+            );
+        }
+    }
+}
+
+/// Compiles each exact byte sequence once in a dedicated thread. The cache map
+/// is only locked to find or insert the slot, never while compilation runs.
+fn compile_component_cached(
+    shared: &SharedRuntime,
+    wasm: Vec<u8>,
+    timeout: Duration,
+) -> Result<Component, LoadFailure> {
+    let slot = {
+        let mut cache = shared
+            .compile_cache
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        Arc::clone(
+            cache
+                .entry(wasm.clone())
+                .or_insert_with(|| Arc::new(CompileSlot::new())),
+        )
+    };
+    if let Some(result) = slot.result.get() {
+        return result.clone();
+    }
+
+    let is_compiler = {
+        let mut started = slot
+            .started
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(result) = slot.result.get() {
+            return result.clone();
+        }
+        if *started {
+            false
+        } else {
+            *started = true;
+            true
+        }
+    };
+    if !is_compiler {
+        return wait_for_compile(&slot, timeout);
+    }
+
+    let (sender, receiver) = mpsc::channel();
+    let engine = shared.engine.clone();
+    #[cfg(test)]
+    let compile_calls = Arc::clone(&shared.compile_calls);
+    #[cfg(test)]
+    let compile_delays = Arc::clone(&shared.compile_delays);
+    let spawned = thread::Builder::new()
+        .name("plugin-compile".into())
+        .spawn(move || {
+            #[cfg(test)]
+            {
+                {
+                    let mut calls = compile_calls
+                        .lock()
+                        .unwrap_or_else(|poison| poison.into_inner());
+                    *calls.entry(wasm.clone()).or_insert(0) += 1;
+                }
+                let delay = compile_delays
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner())
+                    .get(&wasm)
+                    .copied();
+                if let Some(delay) = delay {
+                    thread::sleep(delay);
+                }
+            }
+            let result =
+                Component::new(&engine, &wasm).map_err(|err| LoadFailure::Compile(err.to_string()));
+            let _ = sender.send(result);
+        });
+    if spawned.is_err() {
+        return cache_compile_result(
+            &slot,
+            Err(LoadFailure::Compile("compilation thread exited".into())),
+        );
+    }
+
+    match receiver.recv_timeout(timeout) {
+        Ok(result) => cache_compile_result(&slot, result),
+        Err(mpsc::RecvTimeoutError::Timeout) => cache_compile_result(
+            &slot,
+            Err(LoadFailure::Compile("compilation timed out".into())),
+        ),
+        Err(mpsc::RecvTimeoutError::Disconnected) => cache_compile_result(
+            &slot,
+            Err(LoadFailure::Compile("compilation thread exited".into())),
+        ),
+    }
+}
+
 pub(crate) struct PackageRuntime {
     id: String,
     shared: &'static SharedRuntime,
@@ -534,9 +722,8 @@ impl PackageRuntime {
                 .unwrap_or_else(|poison| poison.into_inner())
                 .take()
                 .unwrap_or_default();
-            let component = Component::new(&self.shared.engine, &wasm)
-                .map_err(|err| LoadFailure::Compile(err.to_string()))?;
-            drop(wasm);
+            let component =
+                compile_component_cached(self.shared, wasm, self.limits.compile_timeout)?;
             for import in component_imports(&self.shared.engine, &component) {
                 if !ALLOWED_IMPORTS.contains(&import.as_str()) {
                     return Err(LoadFailure::Import(import));
@@ -619,6 +806,16 @@ mod tests {
             time_limit,
             stop: None,
         }
+    }
+
+    fn compile_call_count(shared: &SharedRuntime, wasm: &[u8]) -> usize {
+        shared
+            .compile_calls
+            .lock()
+            .unwrap()
+            .get(wasm)
+            .copied()
+            .unwrap_or(0)
     }
 
     #[test]
@@ -753,6 +950,77 @@ mod tests {
             wasmtime::Module::new(&shared.engine, memory64_wasm).is_err(),
             "wasm_memory64(false) must reject memory64 modules"
         );
+    }
+
+    #[test]
+    fn identical_wasm_compiles_only_once() {
+        let shared = shared_runtime().expect("shared runtime");
+        // A valid empty component with a custom section makes this byte sequence
+        // distinct from other tests while still compiling successfully.
+        let wasm = b"\0asm\x0d\x00\x01\x00\x00\x02\x01x".to_vec();
+        let before = compile_call_count(shared, &wasm);
+        let first = compile_component_cached(shared, wasm.clone(), Duration::from_secs(30));
+        let second = compile_component_cached(shared, wasm.clone(), Duration::from_secs(30));
+        assert!(first.is_ok());
+        assert!(second.is_ok());
+        assert_eq!(compile_call_count(shared, &wasm), before + 1);
+    }
+
+    #[test]
+    fn failed_compilation_is_cached() {
+        let shared = shared_runtime().expect("shared runtime");
+        let wasm = b"invalid cached failure".to_vec();
+        let before = compile_call_count(shared, &wasm);
+        let first = compile_component_cached(shared, wasm.clone(), Duration::from_secs(30));
+        let second = compile_component_cached(shared, wasm.clone(), Duration::from_secs(30));
+        assert!(matches!(first, Err(LoadFailure::Compile(_))));
+        assert!(matches!(second, Err(LoadFailure::Compile(_))));
+        assert_eq!(compile_call_count(shared, &wasm), before + 1);
+    }
+
+    #[test]
+    fn compilation_timeout_is_cached() {
+        let shared = shared_runtime().expect("shared runtime");
+        let wasm = b"invalid cached timeout".to_vec();
+        shared
+            .compile_delays
+            .lock()
+            .unwrap()
+            .insert(wasm.clone(), Duration::from_millis(200));
+        let before = compile_call_count(shared, &wasm);
+        let first = compile_component_cached(shared, wasm.clone(), Duration::from_millis(1));
+        let second = compile_component_cached(shared, wasm.clone(), Duration::from_secs(30));
+        assert!(matches!(
+            first,
+            Err(LoadFailure::Compile(message)) if message == "compilation timed out"
+        ));
+        assert!(matches!(
+            second,
+            Err(LoadFailure::Compile(message)) if message == "compilation timed out"
+        ));
+        assert_eq!(compile_call_count(shared, &wasm), before + 1);
+    }
+
+    #[test]
+    fn concurrent_identical_wasm_compiles_only_once() {
+        let shared = shared_runtime().expect("shared runtime");
+        let wasm = b"\0asm\x0d\x00\x01\x00\x00\x02\x01y".to_vec();
+        shared
+            .compile_delays
+            .lock()
+            .unwrap()
+            .insert(wasm.clone(), Duration::from_millis(20));
+        let before = compile_call_count(shared, &wasm);
+        let (first, second) = thread::scope(|scope| {
+            let first = scope
+                .spawn(|| compile_component_cached(shared, wasm.clone(), Duration::from_secs(30)));
+            let second = scope
+                .spawn(|| compile_component_cached(shared, wasm.clone(), Duration::from_secs(30)));
+            (first.join(), second.join())
+        });
+        assert!(first.unwrap().is_ok());
+        assert!(second.unwrap().is_ok());
+        assert_eq!(compile_call_count(shared, &wasm), before + 1);
     }
 
     #[test]

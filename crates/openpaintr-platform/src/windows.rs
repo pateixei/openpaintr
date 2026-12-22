@@ -55,13 +55,13 @@ pub(crate) fn translation_dirs(env: &Environment<'_>, data: Option<PathBuf>) -> 
     directories
 }
 
-/// `%ProgramData%\OpenPaintR\plugins`, falling back to
-/// `C:\ProgramData\OpenPaintR\plugins` when `ProgramData` is unset or relative.
+/// `plugins\` beside the executable, so shared plugins are read from the
+/// install directory rather than a user-writable `%ProgramData%` location.
 pub(crate) fn system_plugin_dirs(env: &Environment<'_>) -> Vec<PathBuf> {
-    let base = env
-        .absolute(System::Windows, "ProgramData")
-        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-    vec![base.join(NAME).join("plugins")]
+    env.exe_dir()
+        .map(|dir| dir.join("plugins"))
+        .into_iter()
+        .collect()
 }
 
 /// The per-user `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and `%WINDIR%\Fonts`

@@ -18,6 +18,7 @@ use crate::{
 pub const MAX_PACKAGE_BYTES: u64 = 32 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 256;
 pub const MAX_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
+pub const MAX_WASM_BYTES: u64 = 4 * 1024 * 1024;
 pub const MAX_TOTAL_UNCOMPRESSED_BYTES: u64 = 64 * 1024 * 1024;
 pub const RATIO_THRESHOLD_BYTES: u64 = 1024;
 pub const MAX_COMPRESSION_RATIO: u64 = 100;
@@ -76,6 +77,7 @@ impl Package {
         let wasm = entries
             .remove(&manifest.wasm)
             .ok_or_else(|| package_error(format!("missing wasm module {}", manifest.wasm)))?;
+        validate_wasm_size(&manifest.wasm, &wasm)?;
         let translations = entries
             .into_iter()
             .filter_map(|(name, bytes)| {
@@ -146,9 +148,11 @@ pub fn read_entries_from_bytes(bytes: &[u8]) -> io::Result<Entries> {
         }
         let uncompressed = entry.size();
         let compressed = entry.compressed_size();
-        if uncompressed > MAX_ENTRY_BYTES {
+        let entry_limit = entry_limit(&name);
+        if uncompressed > entry_limit {
             return Err(package_error(format!(
-                "entry {name} exceeds uncompressed limit ({uncompressed} > {MAX_ENTRY_BYTES})"
+                "entry {name} exceeds {} ({uncompressed} > {entry_limit})",
+                entry_limit_name(&name)
             )));
         }
         total_uncompressed = total_uncompressed
@@ -174,8 +178,11 @@ pub fn read_entries_from_bytes(bytes: &[u8]) -> io::Result<Entries> {
     let mut total_read = 0_u64;
     let mut entries = Entries::new();
     for name in file_names {
-        let content = read_entry(&mut archive, &name, MAX_ENTRY_BYTES, &mut total_read)?
+        let content = read_entry(&mut archive, &name, entry_limit(&name), &mut total_read)?
             .ok_or_else(|| package_error(format!("missing archive entry {name}")))?;
+        if name.ends_with(".wasm") {
+            validate_wasm_size(&name, &content)?;
+        }
         entries.insert(name, content);
     }
     Ok(entries)
@@ -319,9 +326,12 @@ fn read_directory_file(
             entries.len() + 1
         )));
     }
-    if meta.len() > MAX_ENTRY_BYTES {
+    let entry_limit = entry_limit(relative);
+    if meta.len() > entry_limit {
         return Err(package_error(format!(
-            "entry {relative} exceeds {MAX_ENTRY_BYTES} bytes"
+            "entry {relative} exceeds {} ({} bytes)",
+            entry_limit_name(relative),
+            entry_limit
         )));
     }
     let remaining = MAX_TOTAL_UNCOMPRESSED_BYTES.saturating_sub(*total_bytes);
@@ -330,17 +340,23 @@ fn read_directory_file(
             "total uncompressed size exceeds {MAX_TOTAL_UNCOMPRESSED_BYTES} bytes"
         )));
     }
-    let cap = MAX_ENTRY_BYTES.min(remaining);
+    let cap = entry_limit.min(remaining);
     let bytes = openpaintr_engine::files::read_capped(&path, cap).map_err(|err| {
         if matches!(
             err.kind(),
             io::ErrorKind::FileTooLarge | io::ErrorKind::InvalidInput
         ) {
-            package_error(format!("entry {relative} exceeds size limit ({cap} bytes)"))
+            package_error(format!(
+                "entry {relative} exceeds {} ({cap} bytes)",
+                entry_limit_name(relative)
+            ))
         } else {
             err
         }
     })?;
+    if relative.ends_with(".wasm") {
+        validate_wasm_size(relative, &bytes)?;
+    }
     *total_bytes = total_bytes
         .checked_add(bytes.len() as u64)
         .filter(|&sum| sum <= MAX_TOTAL_UNCOMPRESSED_BYTES)
@@ -381,7 +397,8 @@ fn read_entry(
         .map_err(|err| package_error(err.to_string()))?;
     if bytes.len() as u64 > cap {
         return Err(package_error(format!(
-            "entry {name} exceeds {cap} bytes when decompressed"
+            "entry {name} exceeds {} ({cap} bytes) when decompressed",
+            entry_limit_name(name)
         )));
     }
     *total_read = total_read
@@ -393,6 +410,36 @@ fn read_entry(
             ))
         })?;
     Ok(Some(bytes))
+}
+
+/// The per-entry limit for a module, which is stricter than other entries.
+fn entry_limit(name: &str) -> u64 {
+    if name.ends_with(".wasm") {
+        MAX_WASM_BYTES
+    } else {
+        MAX_ENTRY_BYTES
+    }
+}
+
+fn entry_limit_name(name: &str) -> &'static str {
+    if name.ends_with(".wasm") {
+        "MAX_WASM_BYTES"
+    } else {
+        "MAX_ENTRY_BYTES"
+    }
+}
+
+/// Rejects a module larger than [`MAX_WASM_BYTES`], including when the ZIP
+/// header and the decompressed contents disagree.
+pub(crate) fn validate_wasm_size(name: &str, bytes: &[u8]) -> io::Result<()> {
+    let size = bytes.len() as u64;
+    if size > MAX_WASM_BYTES {
+        Err(package_error(format!(
+            "wasm entry {name} exceeds MAX_WASM_BYTES ({size} > {MAX_WASM_BYTES} bytes)"
+        )))
+    } else {
+        Ok(())
+    }
 }
 
 pub(crate) fn is_safe_archive_path(name: &str) -> bool {
@@ -411,4 +458,37 @@ pub(crate) fn is_safe_archive_path(name: &str) -> bool {
     trimmed
         .split('/')
         .all(|segment| !segment.is_empty() && segment != "." && segment != "..")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+
+    use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+
+    use super::*;
+
+    #[test]
+    fn wasm_larger_than_max_wasm_bytes_is_refused() {
+        let mut bytes = io::Cursor::new(Vec::new());
+        {
+            let mut writer = ZipWriter::new(&mut bytes);
+            writer
+                .start_file(
+                    "plugin.wasm",
+                    SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+                )
+                .unwrap();
+            writer
+                .write_all(&vec![0_u8; MAX_WASM_BYTES as usize + 1])
+                .unwrap();
+            writer.finish().unwrap();
+        }
+
+        let error = read_package_from_bytes(&bytes.into_inner()).expect_err("oversized Wasm");
+        assert!(
+            error.to_string().contains("MAX_WASM_BYTES"),
+            "error must name the module limit: {error}"
+        );
+    }
 }

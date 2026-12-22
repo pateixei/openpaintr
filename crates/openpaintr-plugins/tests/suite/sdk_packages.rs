@@ -437,6 +437,7 @@ fn short_limits(time: Duration) -> RuntimeLimits {
     RuntimeLimits {
         time,
         memory_bytes: RuntimeLimits::DEFAULT.memory_bytes,
+        compile_timeout: RuntimeLimits::DEFAULT.compile_timeout,
     }
 }
 

@@ -12,7 +12,7 @@ use crate::{
     check::{Problem, check_entries},
     discovery::PACKAGE_EXTENSION,
     manifest,
-    package::read_directory,
+    package::{read_directory, validate_wasm_size},
 };
 
 /// A built archive and the name it should be saved under.
@@ -43,6 +43,14 @@ pub fn pack_directory(dir: &Path) -> Result<Packed, Vec<Problem>> {
             message: error.to_string(),
         }]
     })?;
+    if let Some(wasm) = entries.get(&manifest.wasm) {
+        validate_wasm_size(&manifest.wasm, wasm).map_err(|error| {
+            vec![Problem {
+                location: manifest.wasm.clone(),
+                message: error.to_string(),
+            }]
+        })?;
+    }
 
     let archive = write_archive(&entries).map_err(|error| {
         vec![Problem {
