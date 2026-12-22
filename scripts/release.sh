@@ -7,16 +7,20 @@ set -euo pipefail
 #   - macOS: universal x86_64 + aarch64 .dmg built remotely on a macOS host via SSH
 #   - Checksums: SHA256SUMS across all generated artifacts
 
+# .github/workflows/release.yml is the preferred CI release workflow. It
+# publishes the CI-tested MSVC Windows builds with GitHub build attestations.
+
 usage() {
   cat <<'EOF'
 Usage: scripts/release.sh <version> [options]
 
 Example:
   scripts/release.sh 0.6.0-alpha
-  scripts/release.sh 0.6.0-alpha --macos-host paulo@192.168.122.250 --publish
+  scripts/release.sh 0.6.0-alpha --macos-host user@host
 
 Options:
-  --macos-host <user@host>  SSH destination for macOS universal build (default: paulo@192.168.122.250)
+  --macos-host <user@host>  SSH destination for macOS universal build
+                            (required unless --skip-macos is passed)
   --out-dir <path>          Output directory for artifacts (default: target/release-artifacts/<version>)
   --skip-linux              Skip Linux .deb/.rpm build
   --skip-windows            Skip Windows x64 cross-compile build
@@ -34,7 +38,7 @@ fi
 VERSION="$1"
 shift
 
-MACOS_HOST="paulo@192.168.122.250"
+MACOS_HOST=""
 # Any Debian 12 image with a C compiler.
 LINUX_IMAGE="${LINUX_IMAGE:-golang:1.26-bookworm}"
 OUT_DIR=""
@@ -80,6 +84,11 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "$SKIP_MACOS" == false && -z "$MACOS_HOST" ]]; then
+  echo "macOS build requires --macos-host <user@host>; pass it or use --skip-macos." >&2
+  exit 2
+fi
 
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"

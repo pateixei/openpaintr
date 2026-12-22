@@ -93,24 +93,44 @@
           <RegistryValue Name="ApplicationDescription" Type="string" Value="Layered raster image editor with Paint.NET file support" />
         </RegistryKey>
         <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="OpenPaintR" Type="string" Value="Software\OpenPaintR\Capabilities" KeyPath="yes" />
-          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".pdn" Type="string" Value="OpenPaintR.Image" />
-          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".png" Type="string" Value="OpenPaintR.Image" />
-          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".jpg" Type="string" Value="OpenPaintR.Image" />
-          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".jpeg" Type="string" Value="OpenPaintR.Image" />
-          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".bmp" Type="string" Value="OpenPaintR.Image" />
-          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".tga" Type="string" Value="OpenPaintR.Image" />
-          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".tif" Type="string" Value="OpenPaintR.Image" />
-          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".tiff" Type="string" Value="OpenPaintR.Image" />
-          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".gif" Type="string" Value="OpenPaintR.Image" />
-          <RegistryValue Root="HKLM" Key="Software\Classes\.pdn\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
-          <RegistryValue Root="HKLM" Key="Software\Classes\.png\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
-          <RegistryValue Root="HKLM" Key="Software\Classes\.jpg\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
-          <RegistryValue Root="HKLM" Key="Software\Classes\.jpeg\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
-          <RegistryValue Root="HKLM" Key="Software\Classes\.bmp\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
-          <RegistryValue Root="HKLM" Key="Software\Classes\.tga\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
-          <RegistryValue Root="HKLM" Key="Software\Classes\.tif\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
-          <RegistryValue Root="HKLM" Key="Software\Classes\.tiff\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
-          <RegistryValue Root="HKLM" Key="Software\Classes\.gif\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".pdn" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".png" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".jpg" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".jpeg" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".jpe" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".jfif" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".bmp" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".dib" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".rle" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".tga" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".tif" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".tiff" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".gif" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".webp" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".dds" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".jxl" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".jxr" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".wdp" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".wmp" Type="string" Value="OpenPaintR.Image" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.pdn\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.png\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.jpg\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.jpeg\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.jpe\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.jfif\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.bmp\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.dib\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.rle\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.tga\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.tif\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.tiff\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.gif\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.webp\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.dds\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.jxl\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.jxr\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.wdp\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.wmp\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
       </Component>
     </ComponentGroup>
 

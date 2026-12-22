@@ -7,4 +7,52 @@
     </magic>
     <glob pattern="*.pdn"/>
   </mime-type>
+  <mime-type type="image/png">
+    <comment>PNG image</comment>
+    <glob pattern="*.png"/>
+  </mime-type>
+  <mime-type type="image/jpeg">
+    <comment>JPEG image</comment>
+    <glob pattern="*.jpg"/>
+    <glob pattern="*.jpeg"/>
+    <glob pattern="*.jpe"/>
+    <glob pattern="*.jfif"/>
+  </mime-type>
+  <mime-type type="image/bmp">
+    <comment>BMP image</comment>
+    <glob pattern="*.bmp"/>
+    <glob pattern="*.dib"/>
+    <glob pattern="*.rle"/>
+  </mime-type>
+  <mime-type type="image/x-tga">
+    <comment>Targa image</comment>
+    <glob pattern="*.tga"/>
+  </mime-type>
+  <mime-type type="image/tiff">
+    <comment>TIFF image</comment>
+    <glob pattern="*.tif"/>
+    <glob pattern="*.tiff"/>
+  </mime-type>
+  <mime-type type="image/gif">
+    <comment>GIF image</comment>
+    <glob pattern="*.gif"/>
+  </mime-type>
+  <mime-type type="image/webp">
+    <comment>WebP image</comment>
+    <glob pattern="*.webp"/>
+  </mime-type>
+  <mime-type type="image/vnd-ms.dds">
+    <comment>DirectDraw Surface</comment>
+    <glob pattern="*.dds"/>
+  </mime-type>
+  <mime-type type="image/jxl">
+    <comment>JPEG XL image</comment>
+    <glob pattern="*.jxl"/>
+  </mime-type>
+  <mime-type type="image/jxr">
+    <comment>JPEG XR image</comment>
+    <glob pattern="*.jxr"/>
+    <glob pattern="*.wdp"/>
+    <glob pattern="*.wmp"/>
+  </mime-type>
 </mime-info>

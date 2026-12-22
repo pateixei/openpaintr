@@ -1,0 +1,335 @@
+name: Release
+
+# Preferred CI release workflow: builds and attests every package, then creates
+# a draft GitHub release on version tags. Manual runs build artifacts without
+# creating or publishing a release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux-x64:
+    name: Linux x64
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            desktop-file-utils pkg-config libwayland-dev libxkbcommon-dev libgl1-mesa-dev libegl1-mesa-dev
+
+      - name: Install the Rust toolchain
+        run: rustup toolchain install stable --profile minimal --target wasm32-wasip2
+
+      - name: Cache Cargo downloads and build output
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-linux-x64
+          cache-on-failure: true
+
+      - name: Build release binaries
+        run: cargo build --release --locked --bins
+
+      - name: Package the Linux archive
+        run: |
+          set -euo pipefail
+          rm -rf target/release-packages
+          stage=target/release-packages/linux-x64/OpenPaintR-linux-x64
+          mkdir -p "$stage/packaging"
+          cp target/release/openpaintr target/release/openpaintr-console "$stage/"
+          cp LICENSE README.md THIRD-PARTY-NOTICES.md "$stage/"
+          cp packaging/openpaintr.desktop packaging/openpaintr.xml packaging/openpaintr.svg "$stage/packaging/"
+          tar -czf target/release-packages/openpaintr-linux-x64.tar.gz \
+            -C target/release-packages/linux-x64 OpenPaintR-linux-x64
+
+      - name: Generate Linux provenance attestation
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: target/release-packages/openpaintr-linux-x64.tar.gz
+          predicate-type: https://slsa.dev/provenance/v1
+
+      - name: Collect the Linux attestation bundle
+        run: |
+          cp "${{ steps.attest.outputs.bundle-path }}" \
+            target/release-packages/openpaintr-linux-x64.tar.gz.intoto.jsonl
+
+      - name: Upload Linux release artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openpaintr-linux-x64
+          path: |
+            target/release-packages/openpaintr-linux-x64.tar.gz
+            target/release-packages/openpaintr-linux-x64.tar.gz.intoto.jsonl
+          if-no-files-found: error
+
+  windows:
+    name: Windows MSVC (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the Rust toolchain
+        shell: bash
+        run: rustup toolchain install stable --profile minimal --target wasm32-wasip2
+
+      - name: Cache Cargo downloads and build output
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-windows-${{ matrix.arch }}
+          cache-on-failure: true
+
+      - name: Install the WiX Toolset
+        run: dotnet tool install --global wix --version 5.0.2
+
+      - name: Build MSVC release binaries
+        shell: pwsh
+        run: cargo build --release --locked --bins
+
+      - name: Build the MSI installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:Path += ";$env:USERPROFILE\.dotnet\tools"
+          ./scripts/build_msi.ps1 -BuildNumber ${{ github.run_number }}
+
+      - name: Package the Windows archive and MSI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $archive = "target/release-packages/openpaintr-windows-${{ matrix.arch }}.zip"
+          $stage = "target/release-packages/windows-${{ matrix.arch }}"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target/release/openpaintr.exe", "target/release/openpaintr-console.exe", "LICENSE", "THIRD-PARTY-NOTICES.md" -Destination $stage
+          Copy-Item "target/release/openpaintr-console.exe" (Join-Path $stage "openpaintr.com")
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $archive -Force
+
+          $msis = @(Get-Item "target/installer/*.msi")
+          if ($msis.Count -ne 1) { throw "Expected exactly one MSI, found $($msis.Count)" }
+          Copy-Item $msis[0].FullName "target/release-packages/openpaintr-windows-${{ matrix.arch }}.msi"
+
+      - name: Generate Windows archive provenance attestation
+        id: attest-zip
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: target/release-packages/openpaintr-windows-${{ matrix.arch }}.zip
+          predicate-type: https://slsa.dev/provenance/v1
+
+      - name: Generate Windows installer provenance attestation
+        id: attest-msi
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: target/release-packages/openpaintr-windows-${{ matrix.arch }}.msi
+          predicate-type: https://slsa.dev/provenance/v1
+
+      - name: Collect Windows attestation bundles
+        shell: pwsh
+        run: |
+          Copy-Item "${{ steps.attest-zip.outputs.bundle-path }}" "target/release-packages/openpaintr-windows-${{ matrix.arch }}.zip.intoto.jsonl"
+          Copy-Item "${{ steps.attest-msi.outputs.bundle-path }}" "target/release-packages/openpaintr-windows-${{ matrix.arch }}.msi.intoto.jsonl"
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openpaintr-windows-${{ matrix.arch }}
+          path: |
+            target/release-packages/openpaintr-windows-${{ matrix.arch }}.zip
+            target/release-packages/openpaintr-windows-${{ matrix.arch }}.zip.intoto.jsonl
+            target/release-packages/openpaintr-windows-${{ matrix.arch }}.msi
+            target/release-packages/openpaintr-windows-${{ matrix.arch }}.msi.intoto.jsonl
+          if-no-files-found: error
+
+  macos-universal:
+    name: macOS universal
+    runs-on: macos-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the Rust toolchain
+        run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin,wasm32-wasip2
+
+      - name: Cache Cargo downloads and build output
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-macos-universal
+          cache-on-failure: true
+
+      - name: Build both macOS release targets
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin --bins
+          cargo build --release --locked --target x86_64-apple-darwin --bins
+
+      - name: Create the universal app bundle and DMG
+        run: |
+          set -euo pipefail
+          rm -rf target/macos-bundle target/release-packages
+          mkdir -p target/release-packages
+          app="target/macos-bundle/OpenPaintR.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+
+          for executable in openpaintr openpaintr-console; do
+            lipo -create \
+              "target/x86_64-apple-darwin/release/$executable" \
+              "target/aarch64-apple-darwin/release/$executable" \
+              -output "$app/Contents/MacOS/$executable"
+            chmod +x "$app/Contents/MacOS/$executable"
+            codesign --force --sign - "$app/Contents/MacOS/$executable"
+            for arch in x86_64 arm64; do
+              codesign --verify --strict --arch "$arch" "$app/Contents/MacOS/$executable"
+            done
+          done
+          lipo -info "$app/Contents/MacOS/openpaintr"
+
+          cp LICENSE THIRD-PARTY-NOTICES.md README.md "$app/Contents/Resources/"
+
+          icon_plist=""
+          mkdir -p target/macos-bundle/icon.iconset target/macos-bundle/icon-tmp
+          if qlmanage -t -s 1024 -o target/macos-bundle/icon-tmp packaging/openpaintr.svg >/dev/null 2>&1 \
+            && [[ -f target/macos-bundle/icon-tmp/openpaintr.svg.png ]]; then
+            src_png="target/macos-bundle/icon-tmp/openpaintr.svg.png"
+            for size in 16 32 128 256 512; do
+              sips -z "$size" "$size" "$src_png" --out "target/macos-bundle/icon.iconset/icon_${size}x${size}.png" >/dev/null
+              double=$((size * 2))
+              sips -z "$double" "$double" "$src_png" --out "target/macos-bundle/icon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+            done
+            if iconutil -c icns target/macos-bundle/icon.iconset -o "$app/Contents/Resources/AppIcon.icns"; then
+              icon_plist="    <key>CFBundleIconFile</key>
+              <string>AppIcon</string>"
+            fi
+          fi
+          rm -rf target/macos-bundle/icon.iconset target/macos-bundle/icon-tmp
+
+          version="$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)"
+          bundle_version="${version%%-*}"
+          cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleName</key>
+              <string>OpenPaintR</string>
+              <key>CFBundleDisplayName</key>
+              <string>OpenPaintR</string>
+              <key>CFBundleExecutable</key>
+              <string>openpaintr</string>
+              <key>CFBundleIdentifier</key>
+              <string>io.github.pateixei.openpaintr</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>CFBundleShortVersionString</key>
+              <string>${version}</string>
+              <key>CFBundleVersion</key>
+              <string>${bundle_version}</string>
+              <key>LSMinimumSystemVersion</key>
+              <string>11.0</string>
+              <key>NSHighResolutionCapable</key>
+              <true/>
+          ${icon_plist}
+          </dict>
+          </plist>
+          PLIST
+
+          codesign --force --sign - "$app"
+          for arch in x86_64 arm64; do
+            codesign --verify --strict --arch "$arch" "$app"
+          done
+
+          ln -s /Applications target/macos-bundle/Applications
+          hdiutil create \
+            -volname "OpenPaintR $version" \
+            -srcfolder target/macos-bundle \
+            -size 256m \
+            -ov \
+            -format UDZO \
+            target/release-packages/openpaintr-macos-universal.dmg
+          hdiutil verify target/release-packages/openpaintr-macos-universal.dmg
+
+      - name: Generate macOS provenance attestation
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: target/release-packages/openpaintr-macos-universal.dmg
+          predicate-type: https://slsa.dev/provenance/v1
+
+      - name: Collect the macOS attestation bundle
+        run: |
+          cp "${{ steps.attest.outputs.bundle-path }}" \
+            target/release-packages/openpaintr-macos-universal.dmg.intoto.jsonl
+
+      - name: Upload macOS release artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openpaintr-macos-universal
+          path: |
+            target/release-packages/openpaintr-macos-universal.dmg
+            target/release-packages/openpaintr-macos-universal.dmg.intoto.jsonl
+          if-no-files-found: error
+
+  publish:
+    name: Publish draft release
+    needs: [linux-x64, windows, macos-universal]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Download all release artifacts and attestations
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: openpaintr-*
+          path: target/release-artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd target/release-artifacts
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 \
+            | sort -z \
+            | xargs -0 sha256sum > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create a draft GitHub release on tag builds
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        with:
+          draft: true
+          tag_name: ${{ github.ref_name }}
+          name: OpenPaintR ${{ github.ref_name }}
+          working_directory: target/release-artifacts
+          files: |
+            *
+          fail_on_unmatched_files: true
+          generate_release_notes: true
