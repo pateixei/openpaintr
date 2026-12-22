@@ -181,6 +181,7 @@ export_effect!(JuliaFractal);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     const BLEND_OPTIONS: [&str; 46] = [
@@ -242,20 +243,6 @@ mod tests {
             .choice("blend_mode", "param.blend_mode", 2, &BLEND_OPTIONS)
             .build();
         assert_eq!(built, include_str!("../ui.json"));
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys = Vec::new();
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if let Some(after_quote) = trimmed.strip_prefix('"')
-                && let Some((key, _)) = after_quote.split_once("\":")
-            {
-                keys.push(key.to_owned());
-            }
-        }
-        keys.sort();
-        keys
     }
 
     #[test]

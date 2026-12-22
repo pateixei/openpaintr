@@ -154,6 +154,7 @@ export_effect!(RadialBlur);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -235,19 +236,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys: Vec<String> = text
-            .lines()
-            .filter_map(|line| {
-                let after_quote = line.trim().strip_prefix('"')?;
-                let (key, _) = after_quote.split_once("\":")?;
-                Some(key.to_owned())
-            })
-            .collect();
-        keys.sort();
-        keys
     }
 
     #[test]

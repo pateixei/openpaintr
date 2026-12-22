@@ -3,6 +3,7 @@
 //! `((1 + cx) * width / 2, (1 + cy) * height / 2)`, fitted to Paint.NET 5.2
 //! references (tests 301-311; 1015 shows the longer side on a 200 × 160 image).
 
+use openpdnr_plugin_sdk::color::{linear_to_srgb_u8, srgb_to_linear_table};
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, TileMut, TileView,
     export_effect, math,
@@ -42,31 +43,6 @@ fn strength(params: &Params) -> f64 {
     } else {
         1.0
     }
-}
-
-fn srgb_to_linear_lut() -> [f64; 256] {
-    let mut lut = [0.0_f64; 256];
-    let mut i = 0;
-    while i < 256 {
-        let v = (i as f64) / 255.0;
-        lut[i] = if v <= 0.04045 {
-            v / 12.92
-        } else {
-            math::pow((v + 0.055) / 1.055, 2.4)
-        };
-        i += 1;
-    }
-    lut
-}
-
-fn linear_to_srgb_u8(linear: f64) -> u8 {
-    let v = linear.clamp(0.0, 1.0);
-    let s = if v <= 0.0031308 {
-        12.92 * v
-    } else {
-        1.055 * math::pow(v, 1.0 / 2.4) - 0.055
-    };
-    math::round(s * 255.0).clamp(0.0, 255.0) as u8
 }
 
 impl EffectPlugin for Vignette {
@@ -113,7 +89,7 @@ impl EffectPlugin for Vignette {
         }
         let inv_max_r_sq = 1.0 / (max_r * max_r);
         let min_factor = 1.0 - strength;
-        let lut = srgb_to_linear_lut();
+        let lut = srgb_to_linear_table();
 
         for y in 0..dst.height() {
             let gy = f64::from(dst.origin_y() + y) + 0.5;
@@ -156,6 +132,7 @@ export_effect!(Vignette);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -166,20 +143,6 @@ mod tests {
             .float("strength", "param.strength", 0.0, 1.0, 1.0)
             .build();
         assert_eq!(built, include_str!("../ui.json"));
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys = Vec::new();
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if let Some(after_quote) = trimmed.strip_prefix('"')
-                && let Some((key, _)) = after_quote.split_once("\":")
-            {
-                keys.push(key.to_owned());
-            }
-        }
-        keys.sort();
-        keys
     }
 
     #[test]

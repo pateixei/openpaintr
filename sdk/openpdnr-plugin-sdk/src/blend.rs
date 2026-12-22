@@ -7,6 +7,7 @@
 //! checked against Paint.NET 5.2 references 587–592 and 611–616. The other
 //! modes follow the W3C and Direct2D definitions, unverified.
 
+use crate::color::{decode_unit_interval, linear_to_srgb_u8, srgb_to_linear};
 use crate::math;
 
 /// The mode indices, in the order of the `blend_mode` choice in `ui.json`.
@@ -56,31 +57,6 @@ const MODE_MASK_INVERT: u32 = 42;
 const MODE_XOR_8: u32 = 43;
 const MODE_XOR_16: u32 = 44;
 const MODE_XOR_COMPOSITE: u32 = 45;
-
-/// The sRGB EOTF of a channel value in 0..1.
-fn eotf(v: f64) -> f64 {
-    if v <= 0.04045 {
-        v / 12.92
-    } else {
-        math::pow((v + 0.055) / 1.055, 2.4)
-    }
-}
-
-/// One sRGB byte as a linear value in 0..1.
-fn to_linear(byte: u8) -> f64 {
-    eotf(f64::from(byte) / 255.0)
-}
-
-/// A linear value as an sRGB byte: the OETF, then ×255, rounded, clamped.
-fn to_srgb_u8(linear: f64) -> u8 {
-    let v = linear.clamp(0.0, 1.0);
-    let s = if v <= 0.0031308 {
-        12.92 * v
-    } else {
-        1.055 * math::pow(v, 1.0 / 2.4) - 0.055
-    };
-    math::round(s * 255.0).clamp(0.0, 255.0) as u8
-}
 
 /// splitmix64, the per-pixel random of the Dissolve mode.
 fn splitmix64(x: u64) -> u64 {
@@ -290,9 +266,9 @@ fn porter_duff(mode: u32, cb: &[f64; 3], cs: &[f64; 3], ab: f64, at: f64) -> ([f
 /// from the output alpha.
 fn to_pixel(color: &[f64; 3], ao: f64) -> [u8; 4] {
     [
-        to_srgb_u8(color[0]),
-        to_srgb_u8(color[1]),
-        to_srgb_u8(color[2]),
+        linear_to_srgb_u8(color[0]),
+        linear_to_srgb_u8(color[1]),
+        linear_to_srgb_u8(color[2]),
         math::round(ao.clamp(0.0, 1.0) * 255.0).clamp(0.0, 255.0) as u8,
     ]
 }
@@ -309,8 +285,8 @@ pub fn blend(mode: u32, s: [u8; 4], f: [u8; 4], gx: i64, gy: i64) -> [u8; 4] {
     let [fr, fg, fb, fa] = f;
     let ab = f64::from(sa) / 255.0;
     let at = f64::from(fa) / 255.0;
-    let cb = [to_linear(sr), to_linear(sg), to_linear(sb)];
-    let cs = [to_linear(fr), to_linear(fg), to_linear(fb)];
+    let cb = [srgb_to_linear(sr), srgb_to_linear(sg), srgb_to_linear(sb)];
+    let cs = [srgb_to_linear(fr), srgb_to_linear(fg), srgb_to_linear(fb)];
 
     // Dissolve picks the top or the backdrop per pixel, not per channel.
     if mode == MODE_DISSOLVE {
@@ -318,7 +294,12 @@ pub fn blend(mode: u32, s: [u8; 4], f: [u8; 4], gx: i64, gy: i64) -> [u8; 4] {
         let t = hash as f64 / math::pow(2.0, 64.0);
         if t < at {
             // Over with the top's alpha at 1: the top's color, opaque.
-            return [to_srgb_u8(cs[0]), to_srgb_u8(cs[1]), to_srgb_u8(cs[2]), 255];
+            return [
+                linear_to_srgb_u8(cs[0]),
+                linear_to_srgb_u8(cs[1]),
+                linear_to_srgb_u8(cs[2]),
+                255,
+            ];
         }
         return s;
     }
@@ -343,16 +324,16 @@ pub fn blend(mode: u32, s: [u8; 4], f: [u8; 4], gx: i64, gy: i64) -> [u8; 4] {
     // at a time for the separable ones.
     let b = match mode {
         MODE_XOR_8 => [
-            eotf(f64::from(sr ^ fr) / 255.0),
-            eotf(f64::from(sg ^ fg) / 255.0),
-            eotf(f64::from(sb ^ fb) / 255.0),
+            decode_unit_interval(f64::from(sr ^ fr) / 255.0),
+            decode_unit_interval(f64::from(sg ^ fg) / 255.0),
+            decode_unit_interval(f64::from(sb ^ fb) / 255.0),
         ],
         MODE_XOR_16 => {
             let widen = |byte: u8| u16::from(byte) * 257;
             [
-                eotf(f64::from(widen(sr) ^ widen(fr)) / 65535.0),
-                eotf(f64::from(widen(sg) ^ widen(fg)) / 65535.0),
-                eotf(f64::from(widen(sb) ^ widen(fb)) / 65535.0),
+                decode_unit_interval(f64::from(widen(sr) ^ widen(fr)) / 65535.0),
+                decode_unit_interval(f64::from(widen(sg) ^ widen(fg)) / 65535.0),
+                decode_unit_interval(f64::from(widen(sb) ^ widen(fb)) / 65535.0),
             ]
         }
         MODE_DARKER_COLOR | MODE_LIGHTER_COLOR => {

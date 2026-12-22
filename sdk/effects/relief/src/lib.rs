@@ -100,6 +100,7 @@ export_effect!(Relief);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     const CTX: OperationContext = OperationContext {
@@ -291,20 +292,6 @@ mod tests {
         assert_eq!(plan.halo, 1);
         assert_eq!(plan.border, BorderMode::Clamp);
         assert_eq!(plan.format, PixelFormat::Rgba8Unorm);
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys = Vec::new();
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if let Some(after_quote) = trimmed.strip_prefix('"')
-                && let Some((key, _)) = after_quote.split_once("\":")
-            {
-                keys.push(key.to_owned());
-            }
-        }
-        keys.sort();
-        keys
     }
 
     #[test]

@@ -118,6 +118,7 @@ export_effect!(Twist);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -147,19 +148,6 @@ mod tests {
         let turn = -9.0 * 0.125;
         assert!((x - (128.0 + 64.0 * math::cos(turn))).abs() < 1e-9);
         assert!((y - (128.0 + 64.0 * math::sin(turn))).abs() < 1e-9);
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys: Vec<String> = text
-            .lines()
-            .filter_map(|line| {
-                let after_quote = line.trim().strip_prefix('"')?;
-                let (key, _) = after_quote.split_once("\":")?;
-                Some(key.to_owned())
-            })
-            .collect();
-        keys.sort();
-        keys
     }
 
     #[test]

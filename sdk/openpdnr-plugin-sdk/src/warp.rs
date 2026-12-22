@@ -15,6 +15,7 @@
 
 use alloc::{format, string::String, vec, vec::Vec};
 
+use crate::color::{linear_to_srgb_u8, srgb_to_linear_table};
 use crate::{OperationContext, SourceRect, TileMut, TileRegion, TileView, math};
 
 /// Edge Behavior, in the order of Paint.NET's choice.
@@ -186,27 +187,6 @@ fn runs(touched: &[bool], cols: usize, rows: usize, cell: u32, w: u32, h: u32) -
     rects
 }
 
-fn srgb_to_linear_lut() -> [f64; 256] {
-    core::array::from_fn(|i| {
-        let v = i as f64 / 255.0;
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            math::pow((v + 0.055) / 1.055, 2.4)
-        }
-    })
-}
-
-fn linear_to_srgb_u8(linear: f64) -> u8 {
-    let v = linear.clamp(0.0, 1.0);
-    let s = if v <= 0.0031308 {
-        12.92 * v
-    } else {
-        1.055 * math::pow(v, 1.0 / 2.4) - 0.055
-    };
-    math::round(s * 255.0).clamp(0.0, 255.0) as u8
-}
-
 /// Renders the output tile `dst` by sampling the declared source regions.
 pub fn render(
     ctx: &OperationContext,
@@ -216,7 +196,7 @@ pub fn render(
     src: &TileView,
     dst: &mut TileMut,
 ) -> Result<(), String> {
-    let lut = srgb_to_linear_lut();
+    let lut = srgb_to_linear_table();
     let samples = offsets(quality);
     let count = samples.len() as f64;
     let (w, h) = (i64::from(ctx.doc_width), i64::from(ctx.doc_height));

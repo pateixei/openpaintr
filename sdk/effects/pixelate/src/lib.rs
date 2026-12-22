@@ -9,6 +9,7 @@
 //! tests 785–795: Anisotropic is trilinear filtering of a box mip chain at
 //! `log2(cell size)`; Bicubic (High Quality) stays an approximation.
 
+use openpdnr_plugin_sdk::color::srgb_to_linear_table;
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, SourceRect,
     TileMut, TileRegion, TileView, export_effect, math,
@@ -88,20 +89,6 @@ fn scale_up(params: &Params) -> ScaleUp {
         1 => ScaleUp::Bilinear,
         _ => ScaleUp::Nearest,
     }
-}
-
-/// Builds the 256-entry IEC 61966-2-1 sRGB-to-linear lookup table.
-fn srgb_to_linear_table() -> [f64; 256] {
-    let mut table = [0.0_f64; 256];
-    for (i, slot) in table.iter_mut().enumerate() {
-        let c = (i as f64) / 255.0;
-        *slot = if c <= 0.04045 {
-            c / 12.92
-        } else {
-            math::pow((c + 0.055) / 1.055, 2.4)
-        };
-    }
-    table
 }
 
 /// Converts a linear-light channel value in `0.0..=1.0` back to an sRGB byte.
@@ -814,6 +801,7 @@ export_effect!(Pixelate);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -983,20 +971,6 @@ mod tests {
                 catmull_rom(t + 1.0) + catmull_rom(t) + catmull_rom(t - 1.0) + catmull_rom(t - 2.0);
             assert!((sum - 1.0).abs() <= 1e-12, "sum={sum} at t={t}");
         }
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys = Vec::new();
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if let Some(after_quote) = trimmed.strip_prefix('"')
-                && let Some((key, _)) = after_quote.split_once("\":")
-            {
-                keys.push(key.to_owned());
-            }
-        }
-        keys.sort();
-        keys
     }
 
     #[test]

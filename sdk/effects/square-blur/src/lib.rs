@@ -362,6 +362,7 @@ export_effect!(SquareBlur);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -538,20 +539,6 @@ mod tests {
             let round_tripped = linear_to_srgb_u8(lut[usize::from(byte)]);
             assert_eq!(round_tripped, byte, "sRGB round trip failed at {byte}");
         }
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys = Vec::new();
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if let Some(after_quote) = trimmed.strip_prefix('"')
-                && let Some((key, _)) = after_quote.split_once("\":")
-            {
-                keys.push(key.to_owned());
-            }
-        }
-        keys.sort();
-        keys
     }
 
     #[test]

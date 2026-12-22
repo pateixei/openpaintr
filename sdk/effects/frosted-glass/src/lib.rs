@@ -14,6 +14,7 @@
 //! 1027–1034 the mean and standard deviation of the change to the input, and
 //! the mean alpha change, are within 25% of Paint.NET's.
 
+use openpdnr_plugin_sdk::color::{linear_to_srgb_u8, srgb_to_linear_table};
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, TileMut, TileView,
     export_effect, math,
@@ -124,33 +125,10 @@ fn scatter_offsets(key: u64, lo: f64, hi: f64, diffusion: f64, n: i32) -> Vec<(i
     offsets
 }
 
-/// The sRGB-to-linear table for the 256 8-bit channel values.
-fn srgb_to_linear_lut() -> [f64; 256] {
-    core::array::from_fn(|i| {
-        let v = i as f64 / 255.0;
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            math::pow((v + 0.055) / 1.055, 2.4)
-        }
-    })
-}
-
-/// A linear light value as an sRGB 8-bit channel, clamped to `0.0..=1.0`.
-fn linear_to_srgb_u8(linear: f64) -> u8 {
-    let v = linear.clamp(0.0, 1.0);
-    let s = if v <= 0.0031308 {
-        12.92 * v
-    } else {
-        1.055 * math::pow(v, 1.0 / 2.4) - 0.055
-    };
-    math::round(s * 255.0).clamp(0.0, 255.0) as u8
-}
-
 /// Averages RGBA8 samples in premultiplied linear light. The output alpha is
 /// the rounded mean of the sample alphas, and when it is 0 the result is
 /// `[0, 0, 0, 0]`. Otherwise each color channel is `Σ lut[c] · a / Σ a` over
-/// the samples, with `lut` the [`srgb_to_linear_lut`] table, converted back to
+/// the samples, with `lut` the [`srgb_to_linear_table`] table, converted back to
 /// sRGB with [`linear_to_srgb_u8`].
 fn average_samples(samples: &[[u8; 4]], lut: &[f64; 256]) -> [u8; 4] {
     let mut alpha_sum = 0.0f64;
@@ -209,7 +187,7 @@ impl EffectPlugin for FrostedGlass {
         let diffusion = diffusion(params);
         let n = smoothness(params);
 
-        let lut = srgb_to_linear_lut();
+        let lut = srgb_to_linear_table();
         let mut samples: Vec<[u8; 4]> = Vec::with_capacity(n as usize);
         for y in 0..dst.height() {
             let gy = dst.origin_y() + y;
@@ -233,6 +211,7 @@ export_effect!(FrostedGlass);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -245,20 +224,6 @@ mod tests {
             .seed("seed", "param.randomize", 0)
             .build();
         assert_eq!(built, include_str!("../ui.json"));
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys = Vec::new();
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if let Some(after_quote) = trimmed.strip_prefix('"')
-                && let Some((key, _)) = after_quote.split_once("\":")
-            {
-                keys.push(key.to_owned());
-            }
-        }
-        keys.sort();
-        keys
     }
 
     #[test]
@@ -302,7 +267,7 @@ mod tests {
             offsets.iter().all(|&(dx, dy)| dx == 0 && dy == 0),
             "zero radii must keep every sample on the pixel itself"
         );
-        let lut = srgb_to_linear_lut();
+        let lut = srgb_to_linear_table();
         let pixel = [12, 200, 77, 255];
         assert_eq!(average_samples(&[pixel; 8], &lut), pixel);
         let semi = [9, 8, 7, 1];
@@ -354,14 +319,14 @@ mod tests {
 
     #[test]
     fn transparent_average_is_black() {
-        let lut = srgb_to_linear_lut();
+        let lut = srgb_to_linear_table();
         let samples = [[30, 60, 220, 0]; 4];
         assert_eq!(average_samples(&samples, &lut), [0, 0, 0, 0]);
     }
 
     #[test]
     fn transparent_samples_add_no_color() {
-        let lut = srgb_to_linear_lut();
+        let lut = srgb_to_linear_table();
         let out = average_samples(&[[220, 40, 30, 255], [30, 60, 220, 0]], &lut);
         assert_eq!(out, [220, 40, 30, 128]);
     }

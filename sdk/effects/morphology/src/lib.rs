@@ -119,6 +119,7 @@ export_effect!(Morphology);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -142,19 +143,6 @@ mod tests {
         }
         assert_eq!((start(5), start(5) + 4), (-2, 2));
         assert_eq!((start(100), start(100) + 99), (-50, 49));
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys: Vec<String> = text
-            .lines()
-            .filter_map(|line| {
-                let after_quote = line.trim().strip_prefix('"')?;
-                let (key, _) = after_quote.split_once("\":")?;
-                Some(key.to_owned())
-            })
-            .collect();
-        keys.sort();
-        keys
     }
 
     #[test]

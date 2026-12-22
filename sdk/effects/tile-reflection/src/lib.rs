@@ -128,6 +128,7 @@ export_effect!(TileReflection);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     const EDGES: &[&str] = &[
@@ -164,19 +165,6 @@ mod tests {
         assert!((x - 128.0).abs() < 1e-4 && (y - 128.0).abs() < 1e-4);
         let (x, _) = map.map(128.0 + 10.0, 128.0);
         assert!((x - (128.0 + 10.0 + 6.4)).abs() < 1e-3);
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys: Vec<String> = text
-            .lines()
-            .filter_map(|line| {
-                let after_quote = line.trim().strip_prefix('"')?;
-                let (key, _) = after_quote.split_once("\":")?;
-                Some(key.to_owned())
-            })
-            .collect();
-        keys.sort();
-        keys
     }
 
     #[test]

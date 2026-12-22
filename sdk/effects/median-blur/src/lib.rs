@@ -200,6 +200,7 @@ export_effect!(MedianBlur);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -219,19 +220,6 @@ mod tests {
         assert_eq!(area, 349);
         let area: u32 = half_widths(3).iter().map(|half| 2 * half + 1).sum();
         assert_eq!(area, 37);
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys: Vec<String> = text
-            .lines()
-            .filter_map(|line| {
-                let after_quote = line.trim().strip_prefix('"')?;
-                let (key, _) = after_quote.split_once("\":")?;
-                Some(key.to_owned())
-            })
-            .collect();
-        keys.sort();
-        keys
     }
 
     #[test]

@@ -9,6 +9,7 @@
 //! 0.2 and 1 (references 521, 1084, 1083 and 522) and is interpolated
 //! linearly between them.
 
+use openpdnr_plugin_sdk::color::linear_to_srgb_u8;
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, TileMut, TileView,
     export_effect, math,
@@ -52,16 +53,6 @@ fn linear_lut() -> [u64; 256] {
         };
         math::round(linear * ONE) as u64
     })
-}
-
-fn linear_to_srgb_u8(linear: f64) -> u8 {
-    let v = linear.clamp(0.0, 1.0);
-    let s = if v <= 0.0031308 {
-        12.92 * v
-    } else {
-        1.055 * math::pow(v, 1.0 / 2.4) - 0.055
-    };
-    math::round(s * 255.0).clamp(0.0, 255.0) as u8
 }
 
 /// The half-width of each row of the brush, from `−radius` to `radius`.
@@ -198,6 +189,7 @@ export_effect!(OilPainting);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -227,19 +219,6 @@ mod tests {
         // A tie goes to the lower level.
         window.remove([206, 206, 206, 255]);
         assert_eq!(window.mode_color(), [10, 10, 10, 255]);
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys: Vec<String> = text
-            .lines()
-            .filter_map(|line| {
-                let after_quote = line.trim().strip_prefix('"')?;
-                let (key, _) = after_quote.split_once("\":")?;
-                Some(key.to_owned())
-            })
-            .collect();
-        keys.sort();
-        keys
     }
 
     #[test]

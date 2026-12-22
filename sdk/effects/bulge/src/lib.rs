@@ -111,6 +111,7 @@ export_effect!(Bulge);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -146,19 +147,6 @@ mod tests {
         assert_eq!(map.map(10.0, 10.0), (10.0, 10.0));
         let (x, _) = map.map(128.0 + 64.0, 128.0);
         assert!((x - (128.0 + 64.0 * (1.0 - 0.45 * 0.25))).abs() < 1e-12);
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys: Vec<String> = text
-            .lines()
-            .filter_map(|line| {
-                let after_quote = line.trim().strip_prefix('"')?;
-                let (key, _) = after_quote.split_once("\":")?;
-                Some(key.to_owned())
-            })
-            .collect();
-        keys.sort();
-        keys
     }
 
     #[test]

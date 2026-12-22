@@ -16,6 +16,7 @@
 //! linear, and the filtered color is divided by the filtered alpha before it
 //! is clamped and takes the root. The border is mirrored.
 
+use openpdnr_plugin_sdk::color::{linear_to_srgb_u8, srgb_to_linear_table};
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, TileMut, TileView,
     export_effect, math,
@@ -100,27 +101,6 @@ fn taps(component: &Component, radius: f64, band: f64) -> Vec<Complex> {
         .collect()
 }
 
-fn srgb_to_linear_lut() -> [f64; 256] {
-    core::array::from_fn(|i| {
-        let v = i as f64 / 255.0;
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            math::pow((v + 0.055) / 1.055, 2.4)
-        }
-    })
-}
-
-fn linear_to_srgb_u8(linear: f64) -> u8 {
-    let v = linear.clamp(0.0, 1.0);
-    let s = if v <= 0.0031308 {
-        12.92 * v
-    } else {
-        1.055 * math::pow(v, 1.0 / 2.4) - 0.055
-    };
-    math::round(s * 255.0).clamp(0.0, 255.0) as u8
-}
-
 impl EffectPlugin for BokehBlur {
     fn plan_render(&self, _ctx: &OperationContext, params: &Params) -> Result<RenderPlan, String> {
         Ok(RenderPlan::cpu_tiles(
@@ -151,7 +131,7 @@ impl EffectPlugin for BokehBlur {
         let p = exponent(params);
         let (comps, band) = components(params);
         let n = math::floor(radius) as i32;
-        let lut = srgb_to_linear_lut();
+        let lut = srgb_to_linear_table();
         let boosted: [f64; 256] = core::array::from_fn(|i| math::pow(lut[i], p));
         // The stage: each pixel of the tile and its halo, as boosted
         // premultiplied colors and linear alpha.
@@ -238,6 +218,7 @@ export_effect!(BokehBlur);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -259,19 +240,6 @@ mod tests {
         // At the edge, x = 1.2.
         let m = math::exp(THREE[0][1] * 1.44);
         assert!((f[50].0 - m * math::cos(THREE[0][0] * 1.44)).abs() < 1e-12);
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys: Vec<String> = text
-            .lines()
-            .filter_map(|line| {
-                let after_quote = line.trim().strip_prefix('"')?;
-                let (key, _) = after_quote.split_once("\":")?;
-                Some(key.to_owned())
-            })
-            .collect();
-        keys.sort();
-        keys
     }
 
     #[test]

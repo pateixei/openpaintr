@@ -10,6 +10,7 @@
 //! and ±90° trailing, Paint.NET 5.2 also raises the alpha (by up to 39 levels
 //! on references 420 and 421); that is not reproduced.
 
+use openpdnr_plugin_sdk::color::{linear_to_srgb_u8, srgb_to_linear_table};
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, TileMut, TileView,
     export_effect, math,
@@ -91,27 +92,6 @@ fn taps(distance: f64, centered: bool) -> Vec<(f64, f64)> {
     taps
 }
 
-fn srgb_to_linear_lut() -> [f64; 256] {
-    core::array::from_fn(|i| {
-        let v = i as f64 / 255.0;
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            math::pow((v + 0.055) / 1.055, 2.4)
-        }
-    })
-}
-
-fn linear_to_srgb_u8(linear: f64) -> u8 {
-    let v = linear.clamp(0.0, 1.0);
-    let s = if v <= 0.0031308 {
-        12.92 * v
-    } else {
-        1.055 * math::pow(v, 1.0 / 2.4) - 0.055
-    };
-    math::round(s * 255.0).clamp(0.0, 255.0) as u8
-}
-
 impl EffectPlugin for MotionBlur {
     fn plan_render(&self, _ctx: &OperationContext, params: &Params) -> Result<RenderPlan, String> {
         Ok(RenderPlan::cpu_tiles(
@@ -135,7 +115,7 @@ impl EffectPlugin for MotionBlur {
         let radians = angle(params) * core::f64::consts::PI / 180.0;
         let (ux, uy) = (math::cos(radians), -math::sin(radians));
         let taps = taps(distance, centered);
-        let lut = srgb_to_linear_lut();
+        let lut = srgb_to_linear_table();
 
         // The tile and its halo, premultiplied, in linear light.
         let (out_w, out_h) = (dst.width() as i32, dst.height() as i32);
@@ -207,6 +187,7 @@ export_effect!(MotionBlur);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -246,19 +227,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys: Vec<String> = text
-            .lines()
-            .filter_map(|line| {
-                let after_quote = line.trim().strip_prefix('"')?;
-                let (key, _) = after_quote.split_once("\":")?;
-                Some(key.to_owned())
-            })
-            .collect();
-        keys.sort();
-        keys
     }
 
     #[test]

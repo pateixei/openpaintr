@@ -15,6 +15,7 @@
 
 use std::sync::OnceLock;
 
+use openpdnr_plugin_sdk::color::srgb_to_linear_table;
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, SourceRect,
     TileMut, TileRegion, TileView, export_effect, math,
@@ -402,20 +403,6 @@ fn is_ink(pattern: usize, fu: f64, fv: f64, ink: f64, screen: &Screen) -> bool {
         4 => fu.abs().min(fv.abs()) < 0.5 * (1.0 - math::sqrt((1.0 - ink).max(0.0))),
         _ => fv.abs() < 0.5 * ink,
     }
-}
-
-/// The 256-entry IEC 61966-2-1 sRGB-to-linear lookup table.
-fn srgb_to_linear_table() -> [f64; 256] {
-    let mut table = [0.0_f64; 256];
-    for (index, slot) in table.iter_mut().enumerate() {
-        let c = index as f64 / 255.0;
-        *slot = if c <= 0.04045 {
-            c / 12.92
-        } else {
-            math::pow((c + 0.055) / 1.055, 2.4)
-        };
-    }
-    table
 }
 
 /// Converts a linear-light channel value in `0.0..=1.0` back to an sRGB byte.
@@ -888,21 +875,8 @@ export_effect!(Halftone);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::{Params, Value, ui::UiBuilder, wit};
-
-    fn catalog_keys(text: &str) -> Vec<String> {
-        let mut keys = Vec::new();
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if let Some(after_quote) = trimmed.strip_prefix('"')
-                && let Some((key, _)) = after_quote.split_once("\":")
-            {
-                keys.push(key.to_owned());
-            }
-        }
-        keys.sort();
-        keys
-    }
 
     const CATALOG_KEYS: [&str; 14] = [
         "menu.halftone",
@@ -936,7 +910,7 @@ mod tests {
             ("ja-jp", include_str!("../i18n/ja-jp.json")),
         ];
         for (lang, text) in catalogs {
-            let keys = catalog_keys(text);
+            let keys = json_object_keys(text);
             assert_eq!(
                 keys.iter().map(String::as_str).collect::<Vec<_>>(),
                 CATALOG_KEYS,

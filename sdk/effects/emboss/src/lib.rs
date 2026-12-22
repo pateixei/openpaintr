@@ -114,6 +114,7 @@ export_effect!(Emboss);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     /// Renders the full `w × h` tile at the origin of a `w × h` document,
@@ -178,16 +179,7 @@ mod tests {
             ("ja-jp", include_str!("../i18n/ja-jp.json")),
         ];
         for (lang, text) in catalogs {
-            let mut keys = Vec::new();
-            for line in text.lines() {
-                let trimmed = line.trim();
-                if let Some(after_quote) = trimmed.strip_prefix('"')
-                    && let Some((key, _)) = after_quote.split_once("\":")
-                {
-                    keys.push(key.to_owned());
-                }
-            }
-            keys.sort();
+            let keys = json_object_keys(text);
             assert_eq!(keys, expected_keys, "catalog {lang} has mismatched keys");
         }
     }

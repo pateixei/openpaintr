@@ -229,6 +229,7 @@ export_effect!(InkSketch);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -270,19 +271,6 @@ mod tests {
         let expected = [64, 128, 191, 128];
         assert_eq!(darken([1.0; 3], 0.0, backdrop, 0.5), expected);
         assert_eq!(darken([0.0; 3], 0.0, backdrop, 0.5), expected);
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys: Vec<String> = text
-            .lines()
-            .filter_map(|line| {
-                let after_quote = line.trim().strip_prefix('"')?;
-                let (key, _) = after_quote.split_once("\":")?;
-                Some(key.to_owned())
-            })
-            .collect();
-        keys.sort();
-        keys
     }
 
     #[test]

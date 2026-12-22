@@ -322,6 +322,7 @@ export_effect!(Dents);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     fn context(width: u32, height: u32) -> OperationContext {
@@ -357,20 +358,6 @@ mod tests {
             .seed("seed", "param.randomize", 0)
             .build();
         assert_eq!(built, include_str!("../ui.json"));
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys = Vec::new();
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if let Some(after_quote) = trimmed.strip_prefix('"')
-                && let Some((key, _)) = after_quote.split_once("\":")
-            {
-                keys.push(key.to_owned());
-            }
-        }
-        keys.sort();
-        keys
     }
 
     #[test]

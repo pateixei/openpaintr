@@ -165,6 +165,7 @@ export_effect!(PencilSketch);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::ui::UiBuilder;
 
     #[test]
@@ -204,19 +205,6 @@ mod tests {
         for l in [0.0, 1.0, 64.0, 127.5, 128.0, 200.0, 254.0, 255.0] {
             assert_eq!(brightness_contrast_f(l, 0.0), l);
         }
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys: Vec<String> = text
-            .lines()
-            .filter_map(|line| {
-                let after_quote = line.trim().strip_prefix('"')?;
-                let (key, _) = after_quote.split_once("\":")?;
-                Some(key.to_owned())
-            })
-            .collect();
-        keys.sort();
-        keys
     }
 
     #[test]

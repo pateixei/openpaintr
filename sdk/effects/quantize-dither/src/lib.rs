@@ -30,9 +30,10 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use openpdnr_plugin_sdk::color::{linear_to_srgb_u8, srgb_to_linear_table};
 use openpdnr_plugin_sdk::{
     BorderMode, EffectPlugin, OperationContext, Params, PixelFormat, RenderPlan, TileMut, TileView,
-    export_effect, math,
+    export_effect,
 };
 
 /// The Quantize / Dither effect.
@@ -366,29 +367,6 @@ fn decode_palette(bytes: &[u8]) -> Result<Vec<[u8; 3]>, String> {
     Ok(triples.to_vec())
 }
 
-/// Linear light of each 8-bit sRGB value, by IEC 61966-2-1.
-fn linear_lut() -> [f64; 256] {
-    core::array::from_fn(|i| {
-        let v = i as f64 / 255.0;
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            math::pow((v + 0.055) / 1.055, 2.4)
-        }
-    })
-}
-
-/// The 8-bit sRGB value of a linear-light value, rounded to the nearest integer.
-fn linear_to_srgb(linear: f64) -> u8 {
-    let v = linear.clamp(0.0, 1.0);
-    let s = if v <= 0.0031308 {
-        12.92 * v
-    } else {
-        1.055 * math::pow(v, 1.0 / 2.4) - 0.055
-    };
-    math::round(s * 255.0).clamp(0.0, 255.0) as u8
-}
-
 /// The pixel count and the summed linear colors of one octree node or box.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Leaf {
@@ -470,7 +448,7 @@ fn octree_palette(hist: &Histogram, colors: usize, lut: &[f64; 256]) -> Vec<[u8;
             let key = path << (3 * u32::from(LEAF_DEPTH - depth));
             let mean = leaf
                 .linear_sum
-                .map(|sum| linear_to_srgb(sum / leaf.count as f64));
+                .map(|sum| linear_to_srgb_u8(sum / leaf.count as f64));
             (key, mean)
         })
         .collect();
@@ -569,7 +547,7 @@ fn cell_mean(cell: &Cell, lut: &[f64; 256]) -> [u8; 3] {
             *slot += lut[usize::from(channel)] * count as f64;
         }
     }
-    sum.map(|s| linear_to_srgb(s / cell.total as f64))
+    sum.map(|s| linear_to_srgb_u8(s / cell.total as f64))
 }
 
 /// The palette of a histogram, with at most `settings.colors` entries.
@@ -577,7 +555,7 @@ fn build_palette(hist: &Histogram, settings: &Settings) -> Vec<[u8; 3]> {
     if hist.is_empty() {
         return Vec::new();
     }
-    let lut = linear_lut();
+    let lut = srgb_to_linear_table();
     match settings.algorithm {
         Algorithm::Octree => octree_palette(hist, settings.colors, &lut),
         Algorithm::MedianCut => median_cut_palette(hist, settings.colors, &lut),
@@ -801,6 +779,7 @@ export_effect!(QuantizeDither);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openpdnr_plugin_sdk::testing::json_object_keys;
     use openpdnr_plugin_sdk::{Value, ui::UiBuilder, wit};
 
     fn ctx() -> OperationContext {
@@ -905,19 +884,6 @@ mod tests {
             )
             .build();
         assert_eq!(built, include_str!("../ui.json"));
-    }
-
-    fn json_object_keys(text: &str) -> Vec<String> {
-        let mut keys: Vec<String> = text
-            .lines()
-            .filter_map(|line| {
-                let after_quote = line.trim().strip_prefix('"')?;
-                let (key, _) = after_quote.split_once("\":")?;
-                Some(key.to_owned())
-            })
-            .collect();
-        keys.sort();
-        keys
     }
 
     #[test]
