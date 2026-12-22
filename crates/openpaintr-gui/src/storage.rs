@@ -165,10 +165,12 @@ impl PrintTempFile {
         self.file.path()
     }
 
+    #[allow(dead_code)] // Used by the Linux print backend.
     pub(crate) fn as_file(&self) -> &fs::File {
         self.file.as_file()
     }
 
+    #[allow(dead_code)] // Used by the Linux print backend.
     pub(crate) fn as_file_mut(&mut self) -> &mut fs::File {
         self.file.as_file_mut()
     }

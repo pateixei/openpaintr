@@ -763,7 +763,7 @@ fn plate_values(settings: &Settings, source: &SourcePixels, area: &TileArea) -> 
     let tables = screen();
     let mut plates: Vec<Vec<f64>> = Vec::new();
     for plate in screen_plates(settings.angle, settings.monochrome) {
-        plates.push(screen_plate(&plate, settings, source, area, &tables));
+        plates.push(screen_plate(&plate, settings, source, area, tables));
     }
     if settings.blur_radius > 0 {
         let kernel = gaussian_kernel(settings.sigma, settings.blur_radius);

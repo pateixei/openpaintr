@@ -46,6 +46,7 @@ impl PageSpec {
     /// Converts millimetres to points (72 pt per 25.4 mm). Negative, NaN, or
     /// infinite margins clamp to zero; invalid page dimensions fall back to
     /// A4. Landscape swaps width and height (margins are kept as given).
+    #[allow(dead_code)] // Used by the Linux print backend.
     pub fn from_mm(
         width_mm: f64,
         height_mm: f64,
@@ -223,6 +224,7 @@ fn render_pdf_from_rgb(
     Ok(pdf.finish())
 }
 
+#[allow(dead_code)] // Used by the Linux and macOS print backends.
 pub(crate) fn render_pdf_from_snapshot(
     snapshot: &PrintSnapshot,
     page: PageSpec,
