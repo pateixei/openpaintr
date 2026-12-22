@@ -48,6 +48,8 @@ impl App {
         self.shortcut_item(ui, SaveAs, true);
         self.shortcut_item(ui, Export, true);
         ui.separator();
+        self.shortcut_item(ui, Print, true);
+        ui.separator();
         self.shortcut_item(ui, Close, true);
         self.shortcut_item(ui, CloseAll, true);
         ui.separator();

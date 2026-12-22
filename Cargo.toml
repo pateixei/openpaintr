@@ -42,6 +42,7 @@ winit = { version = "0.30", default-features = false, features = ["wayland", "x1
 rfd = { version = "0.15.4" }
 tempfile = "3"
 png = "0.18.1"
+pdf-writer = "0.16.0"
 # Zero-copy views between pixels and bytes.
 bytemuck = { version = "1.25", features = ["derive", "extern_crate_alloc"] }
 jflib-gfx = "=0.2.2"

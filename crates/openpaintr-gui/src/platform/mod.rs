@@ -6,9 +6,15 @@
 //! `openpaintr-platform` crate.
 
 #[cfg_attr(target_os = "linux", path = "linux/mod.rs")]
-#[cfg_attr(not(target_os = "linux"), path = "other.rs")]
+#[cfg_attr(target_os = "macos", path = "macos.rs")]
+#[cfg_attr(target_os = "windows", path = "windows.rs")]
+#[cfg_attr(
+    not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+    path = "other.rs"
+)]
 mod system;
 
 pub(crate) use system::{
     SystemClipboard, configure_event_loop, dialog_pattern, graphics_instance, prefers_opengl,
+    print_document,
 };

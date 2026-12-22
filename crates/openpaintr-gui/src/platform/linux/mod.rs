@@ -9,6 +9,7 @@ use crate::selection::Point;
 
 mod clipboard;
 mod files;
+mod print;
 
 /// Largest image taken from the clipboard or from a copied file.
 const MAX_IMAGE_BYTES: u64 = 512 * 1024 * 1024;
@@ -207,6 +208,8 @@ pub(crate) fn prefers_opengl() -> bool {
 
 /// The graphics interface of the native renderer: Vulkan, which Mesa and
 /// NVIDIA's driver provide. `WGPU_BACKEND` overrides it, to diagnose a driver.
+pub(crate) use print::print_document;
+
 pub(crate) fn graphics_instance() -> wgpu::InstanceDescriptor {
     wgpu::InstanceDescriptor {
         backends: wgpu::Backends::from_env().unwrap_or(wgpu::Backends::VULKAN),

@@ -126,6 +126,9 @@
             "file.export_png": {
               "$ref": "#/$defs/bindings"
             },
+            "file.print": {
+              "$ref": "#/$defs/bindings"
+            },
             "file.close": {
               "$ref": "#/$defs/bindings"
             },

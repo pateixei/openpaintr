@@ -36,6 +36,7 @@ mod plugin_text;
 mod plugins_loader;
 mod preferences;
 mod preview;
+mod printing;
 mod renderer;
 mod session;
 mod session_handles;
@@ -260,6 +261,8 @@ struct App {
     layers_clicked: bool,
     layer_drag: Option<LayerDrag>,
     layer_card: LayerCard,
+    print_job: Option<std::sync::mpsc::Receiver<printing::PrintResult>>,
+    print_backend: Option<Arc<dyn printing::PrintBackend>>,
 }
 
 impl App {
@@ -343,6 +346,8 @@ impl App {
             layers_clicked: false,
             layer_drag: None,
             layer_card: LayerCard::default(),
+            print_job: None,
+            print_backend: None,
         }
     }
 

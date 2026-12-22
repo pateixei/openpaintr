@@ -231,6 +231,7 @@ impl App {
             #[cfg(feature = "plugins")]
             self.poll_plugin_load(ctx);
             self.poll_font_discovery();
+            self.poll_print_job();
             self.apply_pending_operations();
             self.localized_frame(ctx);
         });

@@ -108,6 +108,7 @@ impl App {
                 self.save_project(ctx, command == SaveAs);
             }
             Export => self.export(ctx),
+            Print => self.print_document(ctx),
             Close => self.request(ctx, Action::CloseDocument),
             CloseAll => self.request(ctx, Action::CloseAll),
             Exit => self.request(ctx, Action::Close),

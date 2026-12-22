@@ -27,10 +27,13 @@ arboard.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 png.workspace = true
+flate2.workspace = true
+pdf-writer.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-client.workspace = true
 url.workspace = true
+ashpd = { version = "0.11.1", default-features = false, features = ["async-std", "raw_handle"] }
 
 [dev-dependencies]
 openpaintr-platform = { workspace = true, features = ["testing"] }

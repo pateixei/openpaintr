@@ -61,3 +61,16 @@ pub(crate) fn graphics_instance() -> wgpu::InstanceDescriptor {
 pub(crate) fn dialog_pattern(extension: &str) -> String {
     extension.to_owned()
 }
+
+/// Printing is unavailable on systems without a dedicated print backend.
+pub(crate) fn print_document(
+    _snapshot: crate::printing::PrintSnapshot,
+    _title: String,
+    _ctx: eframe::egui::Context,
+) -> Option<std::sync::mpsc::Receiver<crate::printing::PrintResult>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = tx.send(crate::printing::PrintResult::Error(
+        crate::i18n::text("print-unsupported").to_owned(),
+    ));
+    Some(rx)
+}
