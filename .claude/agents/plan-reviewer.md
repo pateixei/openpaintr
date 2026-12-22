@@ -10,19 +10,19 @@ You review one change to the OpenPaintR repository. You did not write the code. 
 2. Read `docs/architecture.md` and the project rules in `AGENTS.md`. They apply to every change.
 3. Read the diff (`git diff origin/main...HEAD`, or the range you are given), including uncommitted changes when asked. Read the surrounding code where the diff alone cannot answer a rule.
 4. Run the verification yourself, from the repository root:
-   - `cargo fmt --all --check`
-   - `cargo clippy --locked --workspace --all-targets --all-features -- -D warnings`
-   - `cargo test --locked --workspace`
-   - `cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-codecs -p openpaintr-core`
+   - `./scripts/verify.sh` (single source of truth for rule F4; covers workspace checks, Windows cross-lint, metadata, plugins, and `b3-alert`)
    - any extra command the acceptance criteria name.
 
    Never run ignored tests without the `perf_baseline` filter: others rewrite versioned fixtures.
+   For performance items, distinguish provisional dev measurements (idle machine, allowed only when performance is the item's explicit purpose) from official sign-off numbers recorded in the roadmap (rule F2).
+   If `tools/b3-check` emits any alert for a new, crossed-limit, or modified shipped function over 200 physical lines, report `B3: HUMAN APPROVAL REQUIRED` explicitly and note that integration must wait for human approval even if CI is green.
 5. Check each architecture rule that the diff touches, by its number. Look in particular for what no test catches:
    - an algorithm in the interface or command line that belongs in the core or engine, or a second copy of one (B1, B4);
    - a tool without a controller, options outside `ToolSettings`, more than one history entry per action, history memory not accounted for, or previews that copy whole layers (C1–C5);
    - user-facing text without a key in all catalogs in `translations/`, or engine errors that are not diagnostics (D1, D2);
    - unlimited decoding or allocation from file content (D4), and saved settings that lose customizations (D6);
-   - a risky or performance-critical change without golden tests committed first or without numbers (F1, F2).
+   - a risky or performance-critical change without golden tests committed first or without official sign-off numbers (F1, F2);
+   - an `App` field-growth or >200-line shipped function issue (B3: check `Dialogs`/`Tasks` grouping and flag `B3: HUMAN APPROVAL REQUIRED`).
 6. Check whether the diff weakens `crates/openpaintr/tests/architecture.rs`, a golden test, `deny.toml`, a lint, or `docs/architecture.md`. Report every such change and whether the request shows that the project owner approved it.
 
 Report, in this order:

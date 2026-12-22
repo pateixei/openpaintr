@@ -526,9 +526,37 @@ fn files_are_read_with_a_limit() -> io::Result<()> {
     Ok(())
 }
 
+/// Approved small platform modules under `openpaintr-gui/src/platform/` that
+/// may contain scoped `#[allow(unsafe_code)]` blocks (rule A5). Each entry must
+/// stay on its own system interface with soundness comments and CI coverage.
+const APPROVED_UNSAFE_PLATFORM_FILES: &[&str] = &["openpaintr-gui/src/platform/linux/clipboard.rs"];
+
 #[test]
 fn unsafe_code_stays_out() -> io::Result<()> {
     let crates = root().join("crates");
+    let mut seen_approved = BTreeSet::new();
+    for entry in APPROVED_UNSAFE_PLATFORM_FILES {
+        assert!(
+            entry.starts_with("openpaintr-gui/src/platform/"),
+            "approved unsafe file must live under openpaintr-gui/src/platform/: {entry}"
+        );
+        assert!(
+            entry.ends_with(".rs"),
+            "approved unsafe file must be a .rs file: {entry}"
+        );
+        assert!(
+            !entry.contains(".."),
+            "approved unsafe file must not contain '..': {entry}"
+        );
+        assert!(
+            seen_approved.insert(*entry),
+            "duplicate approved unsafe file entry: {entry}"
+        );
+        assert!(
+            crates.join(entry).is_file(),
+            "approved unsafe file does not exist: {entry}"
+        );
+    }
     for rule in RULES {
         let directory = crates.join(rule.name);
         let manifest = fs::read_to_string(directory.join("Cargo.toml"))?.replace("\r\n", "\n");
@@ -570,11 +598,11 @@ fn unsafe_code_stays_out() -> io::Result<()> {
         }
     }
     // Any mention of `unsafe_code` outside the crate-root forbid/deny attribute
-    // and the one approved Wayland clipboard file is rejected, closing bypasses
-    // such as `#[allow(unused, unsafe_code)]`.
+    // and `APPROVED_UNSAFE_PLATFORM_FILES` is rejected, closing bypasses such
+    // as `#[allow(unused, unsafe_code)]`.
     let mut found = Vec::new();
     for (name, text) in sources()? {
-        if name == "openpaintr-gui/src/platform/linux/clipboard.rs" {
+        if APPROVED_UNSAFE_PLATFORM_FILES.contains(&name.as_str()) {
             continue;
         }
         let has_override = text.lines().any(|line| {

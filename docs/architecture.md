@@ -29,10 +29,10 @@ Each rule has a number for reviews to cite, and says what checks it:
 | --- | --- | --- |
 | A1 | Dependencies between crates follow the table above. A new crate gets a row there and a rule in the test. | Test |
 | A2 | The platform layer, core, codecs, engine, plugins, and command line reach no windowing, widget, rendering, or desktop crate, even indirectly. The engine uses `emath` and `epaint` for math and text layout only. | Test |
-| A3 | The platform layer, core, codecs, engine, command line, and program have closed lists of external dependencies. Adding one needs the project owner's approval and an entry in the test. | Test |
+| A3 | The platform layer, core, codecs, engine, plugins, command line, and program have closed lists of external dependencies. Adding one needs the project owner's approval and an entry in the test. | Test |
 | A4 | Dependencies pass the license, advisory, and source checks of [`deny.toml`](../deny.toml). The Credits list matches them, and notices that a license requires are in [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md). | CI (`cargo deny`), Test (list), Review (notices) |
-| A5 | `unsafe` code is forbidden. The one exception is in the interface's Wayland clipboard, with its reason and safety comment. | Compiler, Test |
-| A6 | Code that depends on the operating system lives in `openpaintr-platform` or in the interface's `platform` module (`openpaintr-gui/src/platform/`), each with one file per system chosen once. Elsewhere, including tests, nothing tests which system runs (`cfg` on `target_os`, `unix`, or `windows`), uses a system's own API (`std::os::unix`, `std::os::windows`), or names a system location (`/proc`, `/usr/share`, XDG or Windows variables, `C:\`); it asks the platform layer, and tests use `openpaintr_platform::testing`. Two exceptions are approved: the line of the program's `main.rs` that makes it a windowed program on Windows, where only a crate root can say so (the command line ships there as the console program `openpaintr-console`), and the line of the program's `build.rs` that embeds the icon only when building for Windows, since a build script runs on the host and must read the target from Cargo. | Test |
+| A5 | `unsafe` code is forbidden outside approved platform modules. Prefer a maintained crate with a safe interface. Where none exists, the project owner may approve one small module in `openpaintr-gui/src/platform/` that wraps one system interface behind a safe function. Each `unsafe` block states why it is sound, the test lists the approved files (`APPROVED_UNSAFE_PLATFORM_FILES`), and CI builds them on their system. Core, codecs, engine, plugins, and command line remain `#![forbid(unsafe_code)]`. Helper programs in other languages need the same approval and must be built, tested, and shipped by CI. | Compiler, Test, Review |
+| A6 | Code that depends on the operating system lives in `openpaintr-platform` or in the interface's `platform` module (`openpaintr-gui/src/platform/`), each with one file per system chosen once. Code shared by some systems lives once, in an internal module of the same platform folder (for example, `desktop.rs`), while external consumers continue using the neutral API. Elsewhere, including tests, nothing tests which system runs (`cfg` on `target_os`, `unix`, or `windows`), uses a system's own API (`std::os::unix`, `std::os::windows`), or names a system location (`/proc`, `/usr/share`, XDG or Windows variables, `C:\`); it asks the platform layer, and tests use `openpaintr_platform::testing`. Two exceptions are approved: the line of the program's `main.rs` that makes it a windowed program on Windows, where only a crate root can say so (the command line ships there as the console program `openpaintr-console`), and the line of the program's `build.rs` that embeds the icon only when building for Windows, since a build script runs on the host and must read the target from Cargo. | Test |
 | A7 | Pixels are the same on every system. The core, codecs, and engine take trigonometric, exponential, logarithmic, power, and `hypot` functions from `openpaintr_core::math`, computed by `libm`, never from the standard library's methods or `emath`'s vector lengths and angles, which call the system's math library and round some results differently on Linux, Windows, and macOS. | Test |
 
 ### Where code goes
@@ -41,7 +41,7 @@ Each rule has a number for reviews to cite, and says what checks it:
 | --- | --- | --- |
 | B1 | An operation that reads or changes a document lives in the core or the engine. The interface and the command line call it and never keep a copy of the algorithm. | Review |
 | B2 | The core and engine take and return plain data. They know nothing of pointers, keys, widgets, or the active language. The interface turns gestures into engine calls. | Test (A2), Review |
-| B3 | One purpose per module. Extend an existing module or add one; do not grow `lib.rs` of the interface or a catch-all file. | Review |
+| B3 | One purpose per module. Extend an existing module or add one; do not grow `lib.rs` of the interface or a catch-all file. Shipped functions (`crates/*/src/**/*.rs`, excluding `src/tests/` and `#[cfg(test)]`) longer than 200 physical lines emit a non-blocking alert from `tools/b3-check` (`WARNING [B3]` and GitHub Actions warning/summary) requiring architecture review and explicit human approval (`B3: HUMAN APPROVAL REQUIRED`). There is no hard numeric ratchet in `architecture.rs`. | `tools/b3-check` (alert), Review |
 | B4 | Reuse the shared helpers (painting through coverage masks, color tolerance, rasterizers, handle drags, widgets, storage) before writing new ones. | Review |
 
 ### Tools and editing
@@ -64,7 +64,7 @@ Each rule has a number for reviews to cite, and says what checks it:
 | D2 | The core and engine report errors as `Diagnostic` and name things with keys (`label_key`). Their English text matches the English catalog. | Test, Review |
 | D3 | The command line's usage, help, and messages stay in English. | Review |
 | D4 | Content from files is untrusted: apply the size limits before allocating, and read with a limit. | Test (whole-file reads), Review |
-| D5 | Files appear complete or not at all, through `openpaintr_engine::files` or the interface's `storage`. The command line never overwrites. Codecs read and write streams, never files. | Test |
+| D5 | Files appear complete or not at all, through `openpaintr_engine::files` or the interface's `storage`. Private settings (`atomic_write_bytes`) keep their owner-only contract. User documents and images (`atomic_write_user_file`) follow valid symlinks to update the target while preserving the link and the target's permissions, report an explicit error for broken or circular symlinks, keep `replace = false` non-overwriting (including existing links), and synchronize both the file and the target's containing directory through `openpaintr-platform` where the system allows it (no-op on Windows). Note: the symlink and directory-sync implementation (S5) is scheduled for Stage 1. The command line never overwrites. Codecs read and write streams, never files. | Test |
 | D6 | Saved settings keep the user's customizations when their format changes. | Review |
 | D7 | A file format is a codec in `openpaintr-codecs`, registered in its registry. Other crates ask the registry and its capabilities, and name a format only where a command is defined by it (`png`, `pdn`, `demo-png`, and the default of `export-layer`). | Review |
 
@@ -80,18 +80,15 @@ Each rule has a number for reviews to cite, and says what checks it:
 | # | Rule | Checked by |
 | --- | --- | --- |
 | F1 | A risky change to existing behavior (history, preview, rasterization, file contents, tool interaction, parallel code, moving code between crates) first commits golden tests of the current behavior, then changes the code with those tests unchanged. Expected differences are stated and approved. | Review |
-| F2 | A change to a performance-critical path records numbers from the benchmark before and after it in the [roadmap](roadmap.md). The benchmark runs only during the sign-off process in [`AGENTS.md`](../AGENTS.md), after the owner approves the change. | Review |
+| F2 | A change to a performance-critical path records numbers from the benchmark before and after it in the [roadmap](roadmap.md). Official roadmap numbers are measured only during the sign-off process in [`AGENTS.md`](../AGENTS.md), after the owner approves the change. For an item whose explicit purpose is performance, its author may run the benchmark for the affected path during development on an idle computer, marked as provisional. | Review |
 | F3 | New behavior has a test that fails without it. | Review |
-| F4 | The commands below pass before a change is offered for sign-off. | CI |
+| F4 | `./scripts/verify.sh` is the single definition of the required verification checks, and CI runs the same script. It passes before a change is offered for sign-off. `main` stays green: while a check fails there, only the fix for it is merged. | Script, CI |
 
 ```sh
-cargo fmt --all --check
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-cargo test --locked --workspace
-cargo test --locked --no-default-features -p openpaintr -p openpaintr-cli -p openpaintr-codecs -p openpaintr-core
+./scripts/verify.sh
 ```
 
-Always pass `--workspace`: at the root, Cargo otherwise checks only the program's crate. During active iteration, run targeted crate tests (`cargo test --locked -p <crate> --lib`) for fast feedback, and run the full Rule F4 suite once before requesting sign-off. The benchmark is `cargo test --release --locked -p openpaintr-gui perf_baseline -- --ignored --nocapture`; keep its filter, because other ignored tests rewrite versioned fixtures.
+During active iteration, run targeted crate tests (`cargo test --locked -p <crate> --lib`) for fast feedback, and run `./scripts/verify.sh` before requesting sign-off. The script covers workspace checks (`fmt`, `clippy`, `test`, `cli-only`), Windows cross-lint from Linux, metadata, all plugin SDK/effect packages and `openpaintr-plugins`, and the B3 long-function alert tool (`tools/b3-check`). The benchmark is `cargo test --release --locked -p openpaintr-gui perf_baseline -- --ignored --nocapture`; keep its filter, because other ignored tests rewrite versioned fixtures.
 
 ## Recipes
 
