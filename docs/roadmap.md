@@ -702,14 +702,6 @@ Two pull requests by Marcus Vinicius Soares, accepted by the project owner on De
 
   Linux: Ubuntu 26.04, GNOME on Wayland, NVIDIA RTX 3060 Ti. macOS: the macOS 26.7.3 VM (`x86_64`, paravirtual graphics). ¹ On the VM, Metal kept presenting at the display's rate although the probe asked for no vsync, so these frames measure the display, not the program; the update times compare the work. The growth of memory on Linux was not traced; the NVIDIA Vulkan driver's allocations are the likely cause, since memory fell on macOS. The Windows VM and the Surface were not measured. The Credits list gained seven Linux packages (`ash`, `gpu-alloc`, `gpu-descriptor`, their types, `ordered-float`, and `spirv`), all under licenses `deny.toml` already allows and without notices to ship; `cargo deny` itself is not installed here and runs in CI. The Debian package recommends `libvulkan1`.
 
-## Post-Phase 5 — Usability study (SUS) and workspace redesign
-
-Once phase 5 adjustments and `.openpdnr-plugin` effects are integrated into the interface, run participant sessions in a controlled Linux environment (recording app version, fixtures, display scale, and input device, with counterbalanced ordering when comparing layouts and explicit start/end/time/help rules across the five core workflows plus adjustments and effects).
-
-- [ ] **Usability and redesign.** Record unaided completion, time, and errors per task. Administer the 10-item SUS after the tasks for each version and before discussing the test. The redesign target is a **mean SUS above 80/100**. Interpret the mean with sample size, uncertainty, and task results. Define participants and sample size before the acceptance study. [Original SUS questionnaire](https://germanupa.de/sites/default/files/2021-12/brooke1996sus.pdf) · [Validated Brazilian Portuguese version](https://aquichan.unisabana.edu.co/index.php/aquichan/article/view/16497)
-
-  Once the sessions are done, use the problems that most affect task completion in the SUS sessions and baseline measurements to decide between targeted improvements and a broader workspace redesign. Keep the application's visual identity, preserve document, editing, and history behavior, and repeat comparable evaluation runs on updated builds.
-
 ## Future — MCP server for AI agents
 
 Expose the editing engine to AI agents as a local [Model Context Protocol](https://modelcontextprotocol.io) server, alongside the CLI. The server runs as `openpaintr mcp` over stdio, behind an optional `mcp` feature, in its own `openpaintr-mcp` crate built on the official Rust SDK (`rmcp`). It depends on the separate core, engine, and CLI crates and on the CLI commands proposed in the [architecture improvement plan](architecture-improvement-plan.md) (items 5.6 and 5.7). Live control of a running editor window is out of scope.
