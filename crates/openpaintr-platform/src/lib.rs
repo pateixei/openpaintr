@@ -253,6 +253,11 @@ pub fn new_file_permissions() -> Option<fs::Permissions> {
     sys::new_file_permissions()
 }
 
+/// Synchronizes a directory after an atomic file replacement.
+pub fn sync_dir(path: &Path) -> io::Result<()> {
+    sys::sync_dir(path)
+}
+
 /// Makes `options` open without blocking where the system can, so that opening
 /// a FIFO returns at once and the caller can check the file's type.
 pub fn open_without_blocking(options: &mut OpenOptions) -> &mut OpenOptions {

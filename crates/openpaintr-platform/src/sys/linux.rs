@@ -2,8 +2,9 @@
 
 use std::{
     fs::{self, OpenOptions},
-    io::Read as _,
+    io::{self, Read as _},
     os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _},
+    path::Path,
 };
 
 use crate::System;
@@ -25,6 +26,10 @@ pub(crate) fn physical_memory() -> Option<u64> {
 
 pub(crate) fn new_file_permissions() -> Option<fs::Permissions> {
     Some(fs::Permissions::from_mode(0o666))
+}
+
+pub(crate) fn sync_dir(path: &Path) -> io::Result<()> {
+    fs::File::open(path)?.sync_all()
 }
 
 pub(crate) fn open_without_blocking(options: &mut OpenOptions) -> &mut OpenOptions {

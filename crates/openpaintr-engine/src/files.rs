@@ -171,16 +171,23 @@ pub fn atomic_write_bytes(path: &Path, bytes: &[u8], replace: bool) -> io::Resul
 /// permissions when replacing or applying the user's default file permissions.
 pub fn atomic_write_user_file(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
     let mut builder = tempfile::Builder::new();
-    let permissions = match fs::symlink_metadata(path) {
-        Ok(meta) if replace => Some(meta.permissions()),
-        Ok(_) => return Err(io::Error::from(io::ErrorKind::AlreadyExists)),
+    match fs::symlink_metadata(path) {
+        Ok(_) if !replace => return Err(io::Error::from(io::ErrorKind::AlreadyExists)),
+        Ok(meta) if meta.file_type().is_symlink() => {
+            let target = fs::canonicalize(path)?;
+            let permissions = fs::metadata(&target)?.permissions();
+            builder.permissions(permissions);
+            return write_through(builder, &target, bytes, true);
+        }
+        Ok(meta) => {
+            builder.permissions(meta.permissions());
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            openpaintr_platform::new_file_permissions()
+            if let Some(permissions) = openpaintr_platform::new_file_permissions() {
+                builder.permissions(permissions);
+            }
         }
         Err(error) => return Err(error),
-    };
-    if let Some(permissions) = permissions {
-        builder.permissions(permissions);
     }
     write_through(builder, path, bytes, replace)
 }
@@ -209,6 +216,7 @@ fn write_through(
     } else {
         file.persist_noclobber(path)?;
     }
+    openpaintr_platform::sync_dir(parent)?;
     Ok(())
 }
 
@@ -316,5 +324,98 @@ mod tests {
             catalog.get(FILE_TOO_LARGE.key).map(String::as_str),
             Some(FILE_TOO_LARGE.text),
         );
+    }
+
+    #[test]
+    fn atomic_write_user_file_replaces_absolute_symlink_target() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = fs::canonicalize(temp.path())?;
+        let target = root.join("target");
+        let link = root.join("link");
+        fs::write(&target, b"original")?;
+        if !openpaintr_platform::testing::set_mode(&target, 0o640)? {
+            return Ok(());
+        }
+        if !openpaintr_platform::testing::make_symlink(&target, &link)? {
+            return Ok(());
+        }
+        let permissions = fs::metadata(&target)?.permissions();
+
+        atomic_write_user_file(&link, b"replacement", true)?;
+
+        assert_eq!(fs::read(&target)?, b"replacement");
+        assert!(fs::symlink_metadata(&link)?.file_type().is_symlink());
+        assert_eq!(fs::metadata(&target)?.permissions(), permissions);
+        Ok(())
+    }
+
+    #[test]
+    fn atomic_write_user_file_resolves_relative_symlink_target() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = fs::canonicalize(temp.path())?;
+        let link_dir = root.join("links");
+        let target_dir = root.join("targets");
+        fs::create_dir(&link_dir)?;
+        fs::create_dir(&target_dir)?;
+        let target = target_dir.join("target");
+        let link = link_dir.join("link");
+        fs::write(&target, b"original")?;
+        if !openpaintr_platform::testing::make_symlink(Path::new("../targets/target"), &link)? {
+            return Ok(());
+        }
+
+        atomic_write_user_file(&link, b"replacement", true)?;
+
+        assert_eq!(fs::read(&target)?, b"replacement");
+        assert!(fs::symlink_metadata(&link)?.file_type().is_symlink());
+        Ok(())
+    }
+
+    #[test]
+    fn atomic_write_user_file_leaves_broken_symlink_intact() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = fs::canonicalize(temp.path())?;
+        let target = root.join("missing");
+        let link = root.join("broken");
+        if !openpaintr_platform::testing::make_symlink(&target, &link)? {
+            return Ok(());
+        }
+
+        atomic_write_user_file(&link, b"replacement", true)
+            .expect_err("broken symlink must not be replaced");
+
+        assert!(fs::symlink_metadata(&link)?.file_type().is_symlink());
+        assert_eq!(fs::read_link(&link)?, target);
+        assert!(!target.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn atomic_write_user_file_does_not_replace_symlinks_without_replace() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = fs::canonicalize(temp.path())?;
+        let target = root.join("target");
+        let missing = root.join("missing");
+        let link = root.join("link");
+        let broken = root.join("broken");
+        fs::write(&target, b"original")?;
+        if !openpaintr_platform::testing::make_symlink(&target, &link)? {
+            return Ok(());
+        }
+        if !openpaintr_platform::testing::make_symlink(&missing, &broken)? {
+            return Ok(());
+        }
+
+        for link in [&link, &broken] {
+            let error = atomic_write_user_file(link, b"replacement", false)
+                .expect_err("existing symlink must not be replaced");
+            assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+            assert!(fs::symlink_metadata(link)?.file_type().is_symlink());
+        }
+        assert_eq!(fs::read_link(&link)?, target);
+        assert_eq!(fs::read_link(&broken)?, missing);
+        assert_eq!(fs::read(&target)?, b"original");
+        assert!(!missing.exists());
+        Ok(())
     }
 }

@@ -1,6 +1,10 @@
 //! Calls into Windows.
 
-use std::fs::{self, OpenOptions};
+use std::{
+    fs::{self, OpenOptions},
+    io,
+    path::Path,
+};
 
 use crate::System;
 
@@ -20,6 +24,11 @@ pub(crate) fn physical_memory() -> Option<u64> {
 /// New files inherit the folder's permissions.
 pub(crate) fn new_file_permissions() -> Option<fs::Permissions> {
     None
+}
+
+pub(crate) fn sync_dir(path: &Path) -> io::Result<()> {
+    let _ = path;
+    Ok(())
 }
 
 /// Windows has no FIFOs among files, and opening a file does not block.
