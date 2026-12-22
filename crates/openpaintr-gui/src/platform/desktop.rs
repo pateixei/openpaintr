@@ -1,18 +1,102 @@
 use std::{
     io::{self, BufRead, BufReader},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use openpaintr_codecs::{CancelToken, Job, ReadLimits, Registry};
 use openpaintr_core::{Diagnostic, Pixel};
+#[cfg(target_os = "linux")]
 use url::Url;
 
 use openpaintr_engine::files::open_nonblocking;
 
-use super::MAX_IMAGE_BYTES;
 use crate::{i18n::text as tr, selection::Point};
 
-pub(super) fn read_uri_list(bytes: &[u8]) -> io::Result<Option<(Point, Vec<Pixel>)>> {
+/// Largest image taken from the clipboard or from a copied file.
+pub(crate) const MAX_IMAGE_BYTES: u64 = 512 * 1024 * 1024;
+
+#[cfg(not(target_os = "linux"))]
+/// The clipboard behavior shared by systems without a dedicated reader.
+pub(crate) struct SystemClipboard;
+
+#[cfg(not(target_os = "linux"))]
+impl SystemClipboard {
+    pub(crate) fn new() -> Self {
+        Self
+    }
+
+    pub(crate) fn attach_window(&mut self, _window: &eframe::CreationContext<'_>) {}
+
+    pub(crate) fn poll(&mut self) {}
+
+    pub(crate) fn supersede_selection(&mut self) {}
+
+    pub(crate) fn get_image(&mut self) -> io::Result<Option<(Point, Vec<Pixel>)>> {
+        Ok(None)
+    }
+
+    /// The image file that a file manager copied, when the clipboard holds no
+    /// image itself.
+    pub(crate) fn image_from_files(
+        &mut self,
+        system: &mut arboard::Clipboard,
+    ) -> io::Result<Option<(Point, Vec<Pixel>)>> {
+        let Ok(paths) = system.get().file_list() else {
+            return Ok(None);
+        };
+        read_image_files(&paths)
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+/// The graphics interface of the native renderer. `WGPU_BACKEND` overrides it,
+/// to diagnose a driver.
+pub(crate) fn graphics_instance() -> wgpu::InstanceDescriptor {
+    let mut backend_options = wgpu::BackendOptions::from_env_or_default();
+    backend_options.dx12.presentation_system = wgpu::wgt::Dx12SwapchainKind::from_env()
+        .unwrap_or(wgpu::wgt::Dx12SwapchainKind::DxgiFromVisual);
+    wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::from_env()
+            .unwrap_or(wgpu::Backends::DX12 | wgpu::Backends::METAL),
+        flags: wgpu::InstanceFlags::from_build_config().with_env(),
+        backend_options,
+        memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+/// File dialogs on systems whose native dialog matcher is case-insensitive.
+pub(crate) fn dialog_pattern(extension: &str) -> String {
+    extension.to_owned()
+}
+
+#[cfg(target_os = "linux")]
+/// The desktop portal and GTK match patterns case by case, so each letter
+/// stands for both cases: `PHOTO.JPG` is listed with the `jpg` files.
+pub(crate) fn dialog_pattern_case_insensitive(extension: &str) -> String {
+    extension
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphabetic() {
+                format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase())
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
+/// Reads the one image file a file manager copied, when the clipboard holds
+/// no image itself. Multiple files are not an image paste.
+pub(crate) fn read_image_files(paths: &[PathBuf]) -> io::Result<Option<(Point, Vec<Pixel>)>> {
+    if let [path] = paths {
+        return read_image(path);
+    }
+    Ok(None)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn read_uri_list(bytes: &[u8]) -> io::Result<Option<(Point, Vec<Pixel>)>> {
     let Ok(list) = str::from_utf8(bytes) else {
         return Ok(None);
     };
@@ -31,7 +115,7 @@ pub(super) fn read_uri_list(bytes: &[u8]) -> io::Result<Option<(Point, Vec<Pixel
     read_image(&path)
 }
 
-pub(super) fn read_image(path: &Path) -> io::Result<Option<(Point, Vec<Pixel>)>> {
+pub(crate) fn read_image(path: &Path) -> io::Result<Option<(Point, Vec<Pixel>)>> {
     if !path.is_absolute() {
         return Ok(None);
     }
@@ -92,6 +176,7 @@ fn is(error: &io::Error, key: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn copied_local_image_uri_decodes_jpeg_and_png() -> io::Result<()> {
         let directory = tempfile::tempdir()?;
@@ -127,6 +212,7 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn oversized_images_are_rejected_from_files_and_from_bytes() -> io::Result<()> {
         let directory = tempfile::tempdir()?;
@@ -153,6 +239,28 @@ mod tests {
                 );
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_copied_image_file_path_decodes_and_multiple_paths_are_ignored() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("copied.png");
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, 1, 1);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header()?;
+            writer.write_image_data(&[10, 20, 30, 255])?;
+        }
+        std::fs::write(&path, bytes)?;
+
+        let (size, pixels) = read_image_files(std::slice::from_ref(&path))?.unwrap();
+        assert_eq!(size, (1, 1));
+        assert_eq!(pixels, [Pixel([10, 20, 30, 255])]);
+        assert!(read_image_files(&[])?.is_none());
+        assert!(read_image_files(&[path.clone(), path])?.is_none());
         Ok(())
     }
 

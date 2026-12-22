@@ -28,9 +28,7 @@ pub(crate) fn open_without_blocking(options: &mut OpenOptions) -> &mut OpenOptio
 }
 
 pub(crate) fn system_locale() -> Option<String> {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|variable| std::env::var(variable).ok().filter(|name| !name.is_empty()))
+    crate::resolve_locale(|name| std::env::var(name).ok(), || None)
 }
 
 #[cfg(any(test, feature = "testing"))]

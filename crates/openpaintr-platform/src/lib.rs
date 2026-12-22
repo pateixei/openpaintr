@@ -269,5 +269,17 @@ pub fn system_locale() -> Option<String> {
     sys::system_locale()
 }
 
+/// Resolves the preferred locale from `LC_ALL`, `LC_MESSAGES`, and `LANG`,
+/// ignoring empty values and falling back to the OS locale query.
+pub(crate) fn resolve_locale(
+    mut env_var: impl FnMut(&str) -> Option<String>,
+    fallback: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|variable| env_var(variable).filter(|name| !name.is_empty()))
+        .or_else(|| fallback().filter(|name| !name.is_empty()))
+}
+
 #[cfg(test)]
 mod tests;

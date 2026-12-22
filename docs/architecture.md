@@ -12,7 +12,7 @@ Each rule has a number for reviews to cite, and says what checks it:
 
 | Crate | Contents | May use from the workspace |
 | --- | --- | --- |
-| `openpaintr-platform` | What differs between operating systems: user and translation directories, the directories of the system's fonts, physical memory, and how files are created and opened ([roadmap item](roadmap.md#cross-platform--platform-layer-system-fonts-windows-and-macos)) | `sysinfo` on Windows only, for the physical memory (approved by the project owner on December 17, 2026) |
+| `openpaintr-platform` | What differs between operating systems: user and translation directories, the directories of the system's fonts, physical memory, and how files are created and opened ([roadmap item](roadmap.md#cross-platform--platform-layer-system-fonts-windows-and-macos)) | `sysinfo` (physical memory) and `sys-locale` (system language) on Windows and macOS, approved by the project owner |
 | `openpaintr-core` | Documents, pixels, blending, the PDN and PNG codecs, limits, diagnostics, and math that rounds the same on every system | Nothing |
 | `openpaintr-codecs` | Every file format behind one codec interface and registry ([design note](codec-design.md)) | `core` |
 | `openpaintr-engine` | The editor and its history, selections, rasterizers, tool sessions, geometry, and files | `core`, `codecs`, `platform` |

@@ -14,6 +14,8 @@
 )]
 mod system;
 
+pub(crate) mod desktop;
+
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(crate) mod pdf;
 pub(crate) mod printing;

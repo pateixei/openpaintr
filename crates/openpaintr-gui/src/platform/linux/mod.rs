@@ -7,17 +7,15 @@ use openpaintr_core::Pixel;
 
 use crate::selection::Point;
 
+use super::desktop;
+
 mod clipboard;
-mod files;
 mod print;
 
 /// Printing uses the desktop Print portal on Linux.
 pub(crate) const fn printing_available() -> bool {
     true
 }
-
-/// Largest image taken from the clipboard or from a copied file.
-const MAX_IMAGE_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Reads what other programs copy on Wayland, where `arboard` cannot without
 /// focus, and copied image files.
@@ -61,12 +59,10 @@ impl SystemClipboard {
         &mut self,
         system: &mut arboard::Clipboard,
     ) -> io::Result<Option<(Point, Vec<Pixel>)>> {
-        if let Ok(paths) = system.get().file_list()
-            && let [path] = paths.as_slice()
-        {
-            return files::read_image(path);
-        }
-        Ok(None)
+        let Ok(paths) = system.get().file_list() else {
+            return Ok(None);
+        };
+        desktop::read_image_files(&paths)
     }
 }
 
@@ -239,19 +235,9 @@ fn backend_choice(
     }
 }
 
-/// The desktop portal and GTK match patterns case by case, so each letter
-/// stands for both cases: `PHOTO.JPG` is listed with the `jpg` files.
+/// File dialogs use the desktop portal's case-insensitive match patterns.
 pub(crate) fn dialog_pattern(extension: &str) -> String {
-    extension
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphabetic() {
-                format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase())
-            } else {
-                c.to_string()
-            }
-        })
-        .collect()
+    desktop::dialog_pattern_case_insensitive(extension)
 }
 
 #[cfg(test)]

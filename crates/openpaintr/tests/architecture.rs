@@ -28,8 +28,8 @@ const RULES: &[Rule] = &[
     Rule {
         name: "openpaintr-platform",
         internal: &[],
-        // Reads the physical memory on Windows only.
-        external: Some(&["sysinfo"]),
+        // Reads physical memory and system language on Windows and macOS.
+        external: Some(&["sys-locale", "sysinfo"]),
         headless: true,
     },
     Rule {

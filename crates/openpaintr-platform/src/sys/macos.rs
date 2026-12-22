@@ -11,9 +11,9 @@ use crate::System;
 
 pub(crate) const SYSTEM: System = System::MacOs;
 
-/// Not read yet: the macOS item settles how, without `unsafe` code.
+/// The installed physical memory, as macOS reports it.
 pub(crate) fn physical_memory() -> Option<u64> {
-    None
+    crate::macos::physical_memory()
 }
 
 pub(crate) fn new_file_permissions() -> Option<fs::Permissions> {
@@ -30,9 +30,7 @@ pub(crate) fn open_without_blocking(options: &mut OpenOptions) -> &mut OpenOptio
 }
 
 pub(crate) fn system_locale() -> Option<String> {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|variable| std::env::var(variable).ok().filter(|name| !name.is_empty()))
+    crate::resolve_locale(|name| std::env::var(name).ok(), sys_locale::get_locale)
 }
 
 #[cfg(any(test, feature = "testing"))]

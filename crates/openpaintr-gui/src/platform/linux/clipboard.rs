@@ -16,7 +16,7 @@ use wayland_client::{
 };
 use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
-use super::{MAX_IMAGE_BYTES, files};
+use super::super::desktop::{self, MAX_IMAGE_BYTES};
 use crate::{i18n::text as tr, selection::Point};
 
 const PNG: &str = "image/png";
@@ -135,7 +135,7 @@ impl Clipboard {
         }
         if formats.uri_list.load(Ordering::Relaxed) {
             let bytes = self.receive(offer, URI_LIST, MAX_URI_LIST_BYTES)?;
-            return files::read_uri_list(&bytes);
+            return desktop::read_uri_list(&bytes);
         }
         Ok(None)
     }

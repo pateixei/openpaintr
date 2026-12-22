@@ -72,3 +72,15 @@ pub(crate) fn font_dirs(env: &Environment<'_>) -> Vec<PathBuf> {
     directories.extend(["/Library/Fonts", "/System/Library/Fonts"].map(PathBuf::from));
     directories
 }
+
+/// The installed physical memory, as macOS reports it.
+#[cfg(target_os = "macos")]
+pub(crate) fn physical_memory() -> Option<u64> {
+    use sysinfo::{MemoryRefreshKind, RefreshKind, System};
+
+    let system = System::new_with_specifics(
+        RefreshKind::nothing().with_memory(MemoryRefreshKind::nothing().with_ram()),
+    )
+    .ok()?;
+    Some(system.total_memory()).filter(|bytes| *bytes > 0)
+}

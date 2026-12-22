@@ -696,3 +696,48 @@ fn earlier_builds_are_found_where_they_kept_their_files() {
         ["/Users/a/.config/openpaintr"]
     );
 }
+
+#[test]
+fn resolve_locale_prefers_env_then_system_fallback() {
+    fn lookup<'a>(entries: &'a [(&'a str, &'a str)]) -> impl FnMut(&str) -> Option<String> + 'a {
+        move |name: &str| {
+            entries
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+        }
+    }
+
+    assert_eq!(
+        resolve_locale(
+            lookup(&[
+                ("LC_ALL", "pt_BR.UTF-8"),
+                ("LC_MESSAGES", "fr_FR.UTF-8"),
+                ("LANG", "de_DE.UTF-8"),
+            ]),
+            || Some("ja-JP".to_owned()),
+        ),
+        Some("pt_BR.UTF-8".to_owned())
+    );
+    assert_eq!(
+        resolve_locale(
+            lookup(&[("LC_ALL", ""), ("LC_MESSAGES", "fr_FR.UTF-8")]),
+            || Some("ja-JP".to_owned()),
+        ),
+        Some("fr_FR.UTF-8".to_owned())
+    );
+    assert_eq!(
+        resolve_locale(lookup(&[("LANG", "es_ES.UTF-8")]), || Some(
+            "ja-JP".to_owned()
+        )),
+        Some("es_ES.UTF-8".to_owned())
+    );
+    assert_eq!(
+        resolve_locale(lookup(&[("LC_ALL", ""), ("LANG", "")]), || Some(
+            "pt-BR".to_owned()
+        )),
+        Some("pt-BR".to_owned())
+    );
+    assert_eq!(resolve_locale(lookup(&[]), || Some(String::new())), None);
+    assert_eq!(resolve_locale(lookup(&[]), || None), None);
+}
