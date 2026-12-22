@@ -114,7 +114,7 @@ fn wait<T>(future: impl Future<Output = T>) -> T {
 impl App {
     /// Opens a dialog for `purpose`, unless one is open.
     pub(super) fn ask_for_file(&mut self, ctx: &egui::Context, purpose: Purpose, request: Request) {
-        if self.file_dialog.is_some() {
+        if self.file_dialog.is_some() || self.file_io.is_some() {
             return;
         }
         match (self.show_file_dialog)(request, ctx, self.dialog_base.clone()) {

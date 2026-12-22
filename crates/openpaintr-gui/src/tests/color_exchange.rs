@@ -117,6 +117,7 @@ fn an_imported_layer_is_converted_to_the_document_with_a_message() -> io::Result
 
     let mut driver = TestDriver::new(picture(&[])?);
     driver.app.import_layer(&driver.ctx.clone(), &path);
+    let _ = driver.app.settle_file_io(&driver.ctx);
     std::fs::remove_dir_all(&directory)?;
 
     let document = &driver.app.tab().editor.document;

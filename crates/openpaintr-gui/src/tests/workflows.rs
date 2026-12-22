@@ -227,6 +227,7 @@ fn phase1_five_workflows_end_to_end() -> io::Result<()> {
 
     // 1. Open and understand a layered project (locate layer + hidden layer)
     drv.app.open_path(&drv.ctx, fixture_path);
+    let _ = drv.app.settle_file_io(&drv.ctx);
     assert_eq!(drv.app.tab().editor.document.dimensions(), (96, 64));
     assert_eq!(drv.app.tab().editor.document.layer_count(), 4);
     assert_eq!(
@@ -333,11 +334,12 @@ fn phase1_five_workflows_end_to_end() -> io::Result<()> {
     // 5. Save, close, reopen, verify all properties, and continue editing
     drv.app.tab_mut().project_path = Some(saved_pdn.clone());
     assert_eq!(
-        drv.app.save_project(&drv.ctx, false),
+        drv.app.save_project_sync(&drv.ctx, false),
         SaveOutcome::SavedKept
     );
     drv.app.close_tab_at(0);
     drv.app.open_path(&drv.ctx, saved_pdn);
+    let _ = drv.app.settle_file_io(&drv.ctx);
     assert_eq!(drv.app.tab().editor.document.dimensions(), (96, 64));
     assert_eq!(drv.app.tab().editor.document.layer_count(), 4);
     assert_eq!(
@@ -506,6 +508,7 @@ fn dropped_files_open_and_enter_submits_modal_dialogs() -> io::Result<()> {
         },
         |ctx| driver.app.ui_frame(ctx),
     );
+    let _ = driver.app.settle_file_io(&driver.ctx);
     assert_eq!(driver.app.tab().editor.document.dimensions(), (96, 64));
 
     // Pressing Enter submits an open Resize modal dialog via Chrome::footer when unfocused.
@@ -568,6 +571,7 @@ fn pending_initial_files_open_after_gpu_texture_limit_and_preserve_errors() -> i
         },
         |ctx| driver.app.ui_frame(ctx),
     );
+    let _ = driver.app.settle_file_io(&driver.ctx);
     assert!(driver.app.pending_initial_files.is_empty());
     assert_eq!(
         driver.app.tab().editor.document.dimensions(),

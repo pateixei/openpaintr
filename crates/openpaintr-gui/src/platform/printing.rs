@@ -4,10 +4,11 @@
 use std::{io, sync::mpsc};
 
 use eframe::egui;
-use openpaintr_core::Document;
+use openpaintr_core::{CancelToken, Document};
 
 use crate::{
     App,
+    background::{BackgroundTask, TaskPoll},
     color_view::DisplayTransform,
     i18n::{self, text as tr},
 };
@@ -90,16 +91,30 @@ pub(crate) struct PrintSnapshot {
 
 /// Composites `document`, converts it to sRGB, and flattens partial alpha
 /// over white into tight RGB bytes.
+#[cfg(test)]
 pub fn composite_rgb_on_white(document: &Document) -> io::Result<(u32, u32, Vec<u8>)> {
+    composite_rgb_on_white_with_cancel(document, &CancelToken::new())
+}
+
+fn composite_rgb_on_white_with_cancel(
+    document: &Document,
+    cancel: &CancelToken,
+) -> io::Result<(u32, u32, Vec<u8>)> {
+    cancel.check()?;
     let (width, height) = document.dimensions();
     let mut pixels = document.composite()?;
+    cancel.check()?;
     DisplayTransform::default().convert_to_srgb(
         &document.metadata().color_profile,
         &mut pixels,
         width as usize,
     );
+    cancel.check()?;
     let mut rgb = Vec::with_capacity(pixels.len() * 3);
-    for pixel in pixels {
+    for (index, pixel) in pixels.into_iter().enumerate() {
+        if index % 4096 == 0 {
+            cancel.check()?;
+        }
         let [r, g, b, a] = pixel.0;
         let blend = |channel: u8| -> u8 {
             ((u32::from(channel) * u32::from(a) + 255 * u32::from(255 - a) + 127) / 255) as u8
@@ -108,7 +123,18 @@ pub fn composite_rgb_on_white(document: &Document) -> io::Result<(u32, u32, Vec<
         rgb.push(blend(g));
         rgb.push(blend(b));
     }
+    cancel.check()?;
     Ok((width, height, rgb))
+}
+
+fn prepare_print_snapshot(document: &Document, cancel: &CancelToken) -> io::Result<PrintSnapshot> {
+    let (width, height, rgb) = composite_rgb_on_white_with_cancel(document, cancel)?;
+    Ok(PrintSnapshot {
+        width,
+        height,
+        rgb,
+        dpi: document.resolution_dpi(),
+    })
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -177,37 +203,77 @@ impl App {
     }
 
     pub(crate) fn print_document(&mut self, ctx: &egui::Context) {
-        if !self.printing_available() || self.print_job.is_some() {
+        if !self.printing_available()
+            || self.print_job.is_some()
+            || self.print_preparation.is_some()
+        {
             return;
         }
-        let (width, height, rgb) = match composite_rgb_on_white(&self.tab().editor.document) {
-            Ok(values) => values,
+        let document = match self.tab().editor.document.snapshot() {
+            Ok(document) => document,
             Err(error) => {
                 self.show_error(i18n::error_message(&error));
                 return;
             }
         };
-        let dpi = self.tab().editor.document.resolution_dpi();
         let name = self.tab().name.clone();
-        let title = if name.is_empty() {
+        self.print_title = if name.is_empty() {
             tr("untitled").to_owned()
         } else {
             name
         };
-        let snapshot = PrintSnapshot {
-            width,
-            height,
-            rgb,
-            dpi,
-        };
-        let receiver = match &self.print_backend {
-            Some(backend) => backend.start(snapshot, title, ctx.clone()),
-            None => crate::platform::print_document(snapshot, title, ctx.clone()),
-        };
-        self.print_job = receiver;
+        let task = BackgroundTask::spawn("print-prepare", ctx.clone(), move |cancel| {
+            prepare_print_snapshot(&document, &cancel)
+        });
+        if let Some(error) = task.spawn_error().map(str::to_owned) {
+            self.print_title.clear();
+            self.show_error(i18n::error_message(&io::Error::other(error)));
+            return;
+        }
+        self.print_preparation = Some(task);
     }
 
-    pub(crate) fn poll_print_job(&mut self) {
+    fn poll_print_preparation(&mut self, ctx: &egui::Context) {
+        let Some(mut task) = self.print_preparation.take() else {
+            return;
+        };
+        match task.poll() {
+            TaskPoll::Running => self.print_preparation = Some(task),
+            TaskPoll::Cancelled => self.print_title.clear(),
+            TaskPoll::Failed(error) => {
+                self.print_title.clear();
+                if error == "background task exited unexpectedly" {
+                    self.show_error(i18n::format(
+                        "print-error",
+                        &[&i18n::text("print-worker-exited")],
+                    ));
+                } else {
+                    self.show_error(error);
+                }
+            }
+            TaskPoll::Done(Ok(snapshot)) => {
+                let title = std::mem::take(&mut self.print_title);
+                self.print_job = match &self.print_backend {
+                    Some(backend) => backend.start(snapshot, title, ctx.clone()),
+                    None => crate::platform::print_document(snapshot, title, ctx.clone()),
+                };
+            }
+            TaskPoll::Done(Err(error)) => {
+                self.print_title.clear();
+                self.show_error(i18n::error_message(&error));
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cancel_print_preparation(&mut self) {
+        if let Some(task) = &self.print_preparation {
+            task.cancel();
+        }
+    }
+
+    pub(crate) fn poll_print_job(&mut self, ctx: &egui::Context) {
+        self.poll_print_preparation(ctx);
         let Some(receiver) = &mut self.print_job else {
             return;
         };
@@ -410,22 +476,134 @@ mod tests {
         (ctx, app, backend)
     }
 
+    fn settle_print(app: &mut App, ctx: &egui::Context) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            app.poll_print_job(ctx);
+            if app.print_preparation.is_none() {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "print preparation did not finish"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn print_preparation_completes_off_the_ui_thread() -> io::Result<()> {
+        let document = Document::new(2, 2)?;
+        let ui_thread = std::thread::current().id();
+        let mut task = BackgroundTask::spawn(
+            "test-print-prepare",
+            egui::Context::default(),
+            move |cancel| {
+                let worker_thread = std::thread::current().id();
+                prepare_print_snapshot(&document, &cancel).map(|snapshot| (worker_thread, snapshot))
+            },
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            match task.poll() {
+                TaskPoll::Running => {
+                    assert!(std::time::Instant::now() < deadline);
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                TaskPoll::Done(Ok((worker_thread, snapshot))) => {
+                    assert_ne!(worker_thread, ui_thread);
+                    assert_eq!((snapshot.width, snapshot.height), (2, 2));
+                    return Ok(());
+                }
+                _ => panic!("print preparation failed"),
+            }
+        }
+    }
+
+    #[test]
+    fn cancelled_print_preparation_never_starts_the_backend() {
+        let (ctx, mut app, backend) = app_with_backend(None, true);
+        let (started_sender, started_receiver) = mpsc::channel();
+        let (release_sender, release_receiver) = mpsc::channel();
+        app.print_preparation = Some(BackgroundTask::spawn(
+            "test-print-cancel",
+            ctx.clone(),
+            move |_| {
+                let _ = started_sender.send(());
+                let _ = release_receiver.recv();
+                Ok::<_, io::Error>(PrintSnapshot {
+                    width: 1,
+                    height: 1,
+                    rgb: vec![255, 255, 255],
+                    dpi: (96.0, 96.0),
+                })
+            },
+        ));
+        app.print_title = "title".to_owned();
+        assert!(
+            started_receiver
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .is_ok()
+        );
+        app.cancel_print_preparation();
+        let _ = release_sender.send(());
+        settle_print(&mut app, &ctx);
+        assert!(app.print_preparation.is_none());
+        assert!(app.print_job.is_none());
+        assert!(app.print_title.is_empty());
+        assert_eq!(*backend.calls.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn failed_print_preparation_reports_the_worker_error() {
+        let (ctx, mut app, _) = app_with_backend(None, false);
+        let (sender, receiver) = mpsc::channel();
+        sender
+            .send(Err(io::Error::other("prepare failed")))
+            .expect("receiver");
+        app.print_preparation = Some(BackgroundTask::from_receiver(receiver));
+        app.print_title = "title".to_owned();
+        app.poll_print_job(&ctx);
+        assert!(app.print_preparation.is_none());
+        assert!(
+            app.notice
+                .as_ref()
+                .is_some_and(|(message, error)| *error && message.contains("prepare failed"))
+        );
+    }
+
+    #[test]
+    fn disconnected_print_preparation_reports_the_existing_error() {
+        let (ctx, mut app, _) = app_with_backend(None, false);
+        let (sender, receiver) = mpsc::channel();
+        drop(sender);
+        app.print_preparation = Some(BackgroundTask::from_receiver(receiver));
+        app.print_title = "title".to_owned();
+        app.poll_print_job(&ctx);
+        assert!(app.print_preparation.is_none());
+        assert!(
+            app.notice
+                .as_ref()
+                .is_some_and(|(message, error)| *error && message.contains("exited unexpectedly"))
+        );
+    }
+
     #[test]
     fn print_command_reports_sent_cancelled_and_error() {
         let (ctx, mut app, _) = app_with_backend(Some(PrintResult::Sent), false);
         app.execute_command(&ctx, Command::Print);
-        app.poll_print_job();
+        settle_print(&mut app, &ctx);
         assert_eq!(
             app.notice.as_ref().map(|(m, _)| m.as_str()),
             Some("Sent to printer.")
         );
         let (ctx, mut app, _) = app_with_backend(Some(PrintResult::Cancelled), false);
         app.execute_command(&ctx, Command::Print);
-        app.poll_print_job();
+        settle_print(&mut app, &ctx);
         assert_eq!(app.notice, None);
         let (ctx, mut app, _) = app_with_backend(Some(PrintResult::Error("boom".into())), false);
         app.execute_command(&ctx, Command::Print);
-        app.poll_print_job();
+        settle_print(&mut app, &ctx);
         assert!(
             app.notice
                 .as_ref()
@@ -437,7 +615,7 @@ mod tests {
     fn print_command_rejects_concurrent_jobs() {
         let (ctx, mut app, backend) = app_with_backend(None, true);
         app.execute_command(&ctx, Command::Print);
-        app.poll_print_job();
+        settle_print(&mut app, &ctx);
         app.execute_command(&ctx, Command::Print);
         assert_eq!(*backend.calls.lock().unwrap(), 1);
     }
@@ -446,7 +624,7 @@ mod tests {
     fn print_job_recovers_when_worker_disconnects() {
         let (ctx, mut app, backend) = app_with_backend(None, false);
         app.execute_command(&ctx, Command::Print);
-        app.poll_print_job();
+        settle_print(&mut app, &ctx);
         assert!(app.print_job.is_none());
         assert!(
             app.notice
@@ -454,6 +632,7 @@ mod tests {
                 .is_some_and(|(m, err)| *err && m.contains("exited unexpectedly"))
         );
         app.execute_command(&ctx, Command::Print);
+        settle_print(&mut app, &ctx);
         assert_eq!(*backend.calls.lock().unwrap(), 2);
     }
 }

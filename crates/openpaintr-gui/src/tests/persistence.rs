@@ -170,6 +170,7 @@ fn editable_persistence_atomic_save_as_preserves_original_and_handles_failure_or
     let ctx = egui::Context::default();
     let mut app = App::new(&ctx, Document::new(4, 4)?);
     app.open_path(&ctx, orig_path.clone());
+    let _ = app.settle_file_io(&ctx);
     assert_eq!(app.tab().project_path.as_deref(), Some(orig_path.as_path()));
     assert!(!app.tab().editor.has_unsaved_edits());
 
@@ -181,7 +182,7 @@ fn editable_persistence_atomic_save_as_preserves_original_and_handles_failure_or
     app.tab_mut().editor.draw_to(Some((1, 1)));
     app.tab_mut().editor.finish_stroke();
     assert!(app.tab().editor.has_unsaved_edits());
-    assert_eq!(app.save_project(&ctx, false), SaveOutcome::SavedKept);
+    assert_eq!(app.save_project_sync(&ctx, false), SaveOutcome::SavedKept);
     assert!(!app.tab().editor.has_unsaved_edits());
 
     // Saved revision tracks across undo/redo
@@ -241,7 +242,7 @@ fn editable_persistence_atomic_save_as_preserves_original_and_handles_failure_or
     assert_ne!(after_fail_px, before_fail_px);
     let failed_target = dir.path().join("missing_dir").join("fail.pdn");
     app.tab_mut().project_path = Some(failed_target);
-    assert_eq!(app.save_project(&ctx, false), SaveOutcome::Failed);
+    assert_eq!(app.save_project_sync(&ctx, false), SaveOutcome::Failed);
     assert!(app.notice.as_ref().is_some_and(|(_, is_err)| *is_err));
     assert!(app.tab().editor.has_unsaved_edits());
     assert_eq!(app.tab().editor.document.pixel(1, 2, 2), after_fail_px);

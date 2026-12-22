@@ -281,6 +281,9 @@ impl App {
                     );
                     child.set_clip_rect(content.shrink(1.0));
                     child.set_opacity(opacity);
+                    if self.file_io.is_some() {
+                        child.disable();
+                    }
                     match state {
                         DockState::Minimal(DockMode::Layers) => self.minimal_layers(&mut child),
                         DockState::Minimal(DockMode::History) => self.minimal_history(&mut child),

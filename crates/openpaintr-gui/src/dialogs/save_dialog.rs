@@ -15,6 +15,7 @@ use crate::background::{BackgroundTask, TaskPoll};
 use crate::color_view::DisplayTransform;
 use crate::dialog_chrome::{Button, Chrome};
 use crate::i18n::{self, text as tr};
+#[cfg(test)]
 use crate::storage::atomic_write_user_file;
 use crate::widgets::{enum_combo_box, paint_thumbnail, pixels_to_color_image};
 
@@ -119,6 +120,7 @@ pub enum WritePolicy {
 }
 
 /// Outcome of [`SaveOptionsDialog::write_to_disk`].
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteOutcome {
     Written,
@@ -279,6 +281,18 @@ impl SaveOptionsDialog {
 
     pub fn is_project(&self) -> bool {
         self.format.codec.format().keeps_document()
+    }
+
+    /// The immutable document used by an asynchronous save.
+    pub(crate) fn document_snapshot(&self) -> Option<Arc<Document>> {
+        self.snapshot.clone()
+    }
+
+    /// Puts the dialog back after another process created the target.
+    pub(crate) fn mark_overwrite_pending(&mut self) {
+        self.write_policy = WritePolicy::ReplacementPending;
+        self.show_overwrite_checkbox = true;
+        self.error = None;
     }
 
     fn refresh_losses(&mut self) {
@@ -491,6 +505,7 @@ impl SaveOptionsDialog {
     }
 
     /// Writes the file, or reports that replacing it still needs confirming.
+    #[cfg(test)]
     pub fn write_to_disk(&mut self) -> io::Result<WriteOutcome> {
         if self.write_policy == WritePolicy::ReplacementPending {
             return Ok(WriteOutcome::NeedsConfirmation);

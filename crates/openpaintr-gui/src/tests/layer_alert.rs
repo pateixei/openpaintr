@@ -107,7 +107,7 @@ fn a_one_layer_document_writes_its_png_without_an_alert() -> io::Result<()> {
 
     let dialog = options_for(&driver, &path, "openpaintr.png", WritePolicy::CreateNew);
     assert_eq!(
-        driver.app.confirm_or_alert_save(dialog),
+        driver.app.confirm_or_alert_save_sync(&driver.ctx, dialog),
         SaveOutcome::SavedKept
     );
     assert!(driver.app.layer_alert.is_none(), "nothing to warn about");
@@ -128,7 +128,7 @@ fn exporting_a_layered_document_writes_its_png_and_keeps_the_document() -> io::R
     let mut dialog = options_for(&driver, &path, "openpaintr.png", WritePolicy::CreateNew);
     dialog.for_document = false;
     assert_eq!(
-        driver.app.confirm_or_alert_save(dialog),
+        driver.app.confirm_or_alert_save_sync(&driver.ctx, dialog),
         SaveOutcome::SavedKept
     );
     assert!(driver.app.layer_alert.is_none(), "an export is not a save");
@@ -149,7 +149,7 @@ fn saving_a_layered_document_as_png_opens_the_alert_before_writing() -> io::Resu
 
     let dialog = options_for(&driver, &path, "openpaintr.png", WritePolicy::CreateNew);
     assert_eq!(
-        driver.app.confirm_or_alert_save(dialog),
+        driver.app.confirm_or_alert_save_sync(&driver.ctx, dialog),
         SaveOutcome::Pending
     );
     for _ in 0..3 {
@@ -173,7 +173,7 @@ fn continuing_the_alert_writes_the_flat_file_and_leaves_the_document_unsaved() -
     let history = driver.app.tab().editor.undo_len();
 
     let dialog = options_for(&driver, &path, "openpaintr.png", WritePolicy::CreateNew);
-    driver.app.confirm_or_alert_save(dialog);
+    driver.app.confirm_or_alert_save_sync(&driver.ctx, dialog);
     assert!(press(&mut driver, tr("continue")), "the button is drawn");
 
     assert_eq!(std::fs::read(&path)?, png_format().encode(&prepared)?);
@@ -201,7 +201,7 @@ fn canceling_the_alert_writes_nothing_and_keeps_the_document() -> io::Result<()>
     let mut driver = layered_driver()?;
     driver.step();
     let dialog = options_for(&driver, &path, "openpaintr.png", WritePolicy::CreateNew);
-    driver.app.confirm_or_alert_save(dialog);
+    driver.app.confirm_or_alert_save_sync(&driver.ctx, dialog);
 
     assert!(press(&mut driver, tr("cancel")), "the button is drawn");
     assert!(!path.exists(), "nothing written");
@@ -261,7 +261,7 @@ fn canceling_the_alert_stops_the_close_that_was_waiting_for_it() -> io::Result<(
 fn closing_to(driver: &mut TestDriver, path: &Path, id: &str) -> SaveOutcome {
     driver.app.begin_close_flow(&driver.ctx, CloseScope::Single);
     let dialog = options_for(driver, path, id, WritePolicy::CreateNew);
-    driver.app.confirm_or_alert_save(dialog)
+    driver.app.confirm_or_alert_save_sync(&driver.ctx, dialog)
 }
 
 /// Confirms the replacement of the file the save options offer, then saves.
@@ -293,7 +293,7 @@ fn the_alert_offers_a_pdn_file_that_answers_for_its_own_replacement() -> io::Res
 
     let dialog = options_for(&driver, &stem, "openpaintr.png", WritePolicy::CreateNew);
     assert_eq!(
-        driver.app.confirm_or_alert_save(dialog),
+        driver.app.confirm_or_alert_save_sync(&driver.ctx, dialog),
         SaveOutcome::Pending
     );
     assert!(press(&mut driver, tr("save-as-pdn-file")), "the button");

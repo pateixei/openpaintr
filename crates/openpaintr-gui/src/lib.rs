@@ -17,6 +17,7 @@ mod dialog_chrome;
 mod dialogs;
 mod file_actions;
 mod file_dialog;
+mod file_io;
 mod flash;
 mod font_picker;
 mod fonts_loader;
@@ -221,6 +222,12 @@ struct App {
     /// Shows the system's file dialogs.
     show_file_dialog: file_dialog::Show,
     file_dialog: Option<file_dialog::Pending>,
+    /// The active cancellable open, import, or save operation.
+    file_io: Option<file_io::FileIoTask>,
+    /// Opens queued while another file operation is running.
+    queued_opens: std::collections::VecDeque<std::path::PathBuf>,
+    /// An error notice that must survive the remaining queued opens.
+    file_io_notice: Option<(String, bool, Option<frame::NoticeAction>)>,
     /// What a dialog starts from: the window it belongs to.
     dialog_base: rfd::AsyncFileDialog,
     dialog_parent_attached: bool,
@@ -263,6 +270,8 @@ struct App {
     layer_drag: Option<LayerDrag>,
     layer_card: LayerCard,
     print_job: Option<std::sync::mpsc::Receiver<printing::PrintResult>>,
+    print_preparation: Option<background::BackgroundTask<io::Result<printing::PrintSnapshot>>>,
+    print_title: String,
     print_backend: Option<Arc<dyn printing::PrintBackend>>,
 }
 
@@ -310,6 +319,9 @@ impl App {
             layer_dialog: None,
             show_file_dialog: file_dialog::system(),
             file_dialog: None,
+            file_io: None,
+            queued_opens: std::collections::VecDeque::new(),
+            file_io_notice: None,
             dialog_base: rfd::AsyncFileDialog::new(),
             dialog_parent_attached: false,
             palette: ColorPalette::new(DEFAULT_PRIMARY, DEFAULT_SECONDARY),
@@ -348,6 +360,8 @@ impl App {
             layer_drag: None,
             layer_card: LayerCard::default(),
             print_job: None,
+            print_preparation: None,
+            print_title: String::new(),
             print_backend: None,
         }
     }
@@ -566,6 +580,7 @@ impl App {
     fn has_modal_open(&self) -> bool {
         self.pending_close.is_some()
             || self.file_dialog.is_some()
+            || self.file_io.is_some()
             || self.new_size.is_some()
             || self.size_dialog.is_some()
             || self.color_profile_dialog.is_some()

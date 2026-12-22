@@ -132,12 +132,14 @@ fn a_registered_format_appears_in_the_interface() -> io::Result<()> {
     driver.app.formats = Arc::clone(&registry);
     driver.step();
     driver.app.open_path(&driver.ctx, input.clone());
+    let _ = driver.app.settle_file_io(&driver.ctx);
     assert_eq!(driver.app.tab().editor.document.dimensions(), (6, 4));
     // What the file lost on opening is said, and not as an error.
     let lost = format!("{} {}", tr("loss.animation"), tr("loss.depth"));
     let opened = format!("{} {lost}", tr("file-opened"));
     assert_eq!(driver.app.notice, Some((opened, false)));
     driver.app.import_layer(&driver.ctx, &input);
+    let _ = driver.app.settle_file_io(&driver.ctx);
     assert_eq!(driver.app.notice, Some((lost, false)));
     // It keeps no layers, so it is not a project file.
     assert_eq!(driver.app.tab().project_path, None);

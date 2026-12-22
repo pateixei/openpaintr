@@ -72,8 +72,10 @@ fn opening_and_importing_behave_as_before() -> io::Result<()> {
         driver.app.notice = None;
         if step == "open" {
             driver.app.open_path(&driver.ctx, at(name));
+            let _ = driver.app.settle_file_io(&driver.ctx);
         } else {
             driver.app.import_layer(&driver.ctx, &at(name));
+            let _ = driver.app.settle_file_io(&driver.ctx);
         }
         driver.step();
         results.push_str(&format!(
@@ -133,7 +135,7 @@ fn saving_and_exporting_behave_as_before() -> io::Result<()> {
         "before save: {}\n",
         state(&driver.app, directory.path())
     ));
-    let saved = driver.app.save_project(&driver.ctx, false);
+    let saved = driver.app.save_project_sync(&driver.ctx, false);
     results.push_str(&format!(
         "save {saved}: {}\n",
         state(&driver.app, directory.path())
@@ -144,7 +146,7 @@ fn saving_and_exporting_behave_as_before() -> io::Result<()> {
     );
     driver.app.tab_mut().project_path = Some(at("no/such/directory.pdn"));
     driver.app.tab_mut().editor.add_layer()?;
-    let saved = driver.app.save_project(&driver.ctx, false);
+    let saved = driver.app.save_project_sync(&driver.ctx, false);
     let failed = state(&driver.app, directory.path());
     // The system's message names a temporary file.
     let failed = failed.split(" notice=").next().unwrap_or_default();

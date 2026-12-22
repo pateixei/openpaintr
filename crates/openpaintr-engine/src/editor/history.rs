@@ -707,6 +707,27 @@ impl Editor {
         self.commit_buffer_inner(after_pixels, None, label, true)
     }
 
+    /// Replaces the document with a prepared import while preserving the
+    /// current selection. The worker prepares the new document; this method
+    /// only installs it and records the corresponding undo entry.
+    pub fn replace_document_preserving_selection(
+        &mut self,
+        document: Document,
+        layer: usize,
+        label: impl Into<HistoryLabel>,
+    ) -> io::Result<()> {
+        self.finish_stroke();
+        let selection = self.selection.clone();
+        let mut edit = Edit::Document {
+            other: document,
+            other_layer: layer,
+            other_selection: selection,
+        };
+        edit.apply(self, true)?;
+        self.record(label, edit);
+        Ok(())
+    }
+
     pub fn replace_geometry(
         &mut self,
         document: Document,

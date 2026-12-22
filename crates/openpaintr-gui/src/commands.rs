@@ -61,13 +61,28 @@ impl App {
         self.finish_geometry(result);
     }
 
-    pub fn execute_command(&mut self, ctx: &egui::Context, command: Command) {
+    fn execute_file_command(&mut self, ctx: &egui::Context, command: Command) -> bool {
         use Command::*;
-        if matches!(command, Deselect) && self.has_active_session() {
-            self.commit_active_session();
-            self.tab_mut().editor.set_selection(None, "deselect");
-            return;
+        match command {
+            New => self.perform(ctx, Action::New),
+            Open => self.perform(ctx, Action::Open),
+            Save | SaveAs => {
+                self.save_project(ctx, command == SaveAs);
+            }
+            Export => self.export(ctx),
+            Print => self.print_document(ctx),
+            Close => self.request(ctx, Action::CloseDocument),
+            CloseAll => self.request(ctx, Action::CloseAll),
+            Exit => self.request(ctx, Action::Close),
+            NextDocument => self.cycle_tab(1),
+            PrevDocument => self.cycle_tab(-1),
+            _ => return false,
         }
+        true
+    }
+
+    fn execute_tool_command(&mut self, command: Command) -> bool {
+        use Command::*;
         match command {
             Brush => self.activate_tool(Tool::Brush),
             Pencil => self.activate_tool(Tool::Pencil),
@@ -102,18 +117,25 @@ impl App {
                         .clamp(1, MAX_BRUSH_DIAMETER);
                 }
             }
-            New => self.perform(ctx, Action::New),
-            Open => self.perform(ctx, Action::Open),
-            Save | SaveAs => {
-                self.save_project(ctx, command == SaveAs);
-            }
-            Export => self.export(ctx),
-            Print => self.print_document(ctx),
-            Close => self.request(ctx, Action::CloseDocument),
-            CloseAll => self.request(ctx, Action::CloseAll),
-            Exit => self.request(ctx, Action::Close),
-            NextDocument => self.cycle_tab(1),
-            PrevDocument => self.cycle_tab(-1),
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn execute_command(&mut self, ctx: &egui::Context, command: Command) {
+        if self.file_io.is_some() {
+            return;
+        }
+        use Command::*;
+        if matches!(command, Deselect) && self.has_active_session() {
+            self.commit_active_session();
+            self.tab_mut().editor.set_selection(None, "deselect");
+            return;
+        }
+        if self.execute_file_command(ctx, command) || self.execute_tool_command(command) {
+            return;
+        }
+        match command {
             Undo | Redo => self.step_history(command == Redo),
             Cut => self.copy_to_clipboard(false, true),
             Copy => self.copy_to_clipboard(false, false),
@@ -290,6 +312,8 @@ impl App {
             ReportProblem => ctx.open_url(egui::OpenUrl::new_tab(REPORT_PROBLEM_URL)),
             ProjectPage => ctx.open_url(egui::OpenUrl::new_tab(PROJECT_PAGE_URL)),
             About => self.credits_open = true,
+            // Tool commands returned from `execute_tool_command` above.
+            _ => {}
         }
     }
 

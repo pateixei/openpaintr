@@ -47,7 +47,9 @@ impl TestDriver {
             ..Default::default()
         };
         self.time += 0.05;
-        self.ctx.run(input, |ctx| self.app.ui_frame(ctx))
+        let output = self.ctx.run(input, |ctx| self.app.ui_frame(ctx));
+        let _ = self.app.settle_file_io(&self.ctx);
+        output
     }
 
     pub(super) fn step(&mut self) -> egui::FullOutput {

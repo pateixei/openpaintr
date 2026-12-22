@@ -139,7 +139,7 @@ impl App {
     }
 
     pub(super) fn switch_tab(&mut self, index: usize) {
-        if index >= self.tabs.len() || index == self.active_tab {
+        if self.file_io.is_some() || index >= self.tabs.len() || index == self.active_tab {
             return;
         }
         self.finish_opacity();
@@ -161,7 +161,8 @@ impl App {
     }
 
     pub(super) fn reorder_tab(&mut self, from: usize, to: usize) {
-        if from >= self.tabs.len() || to >= self.tabs.len() || from == to {
+        if self.file_io.is_some() || from >= self.tabs.len() || to >= self.tabs.len() || from == to
+        {
             return;
         }
         let active = self.active_tab;
@@ -203,6 +204,9 @@ impl App {
     }
 
     pub(super) fn close_tab_at(&mut self, index: usize) {
+        if self.file_io.is_some() {
+            return;
+        }
         if self.tabs.len() <= 1 {
             match new_document(DEFAULT_SIZE.0, DEFAULT_SIZE.1) {
                 Ok(document) => {
@@ -235,6 +239,9 @@ impl App {
     }
 
     pub(super) fn request(&mut self, ctx: &egui::Context, action: Action) {
+        if self.file_io.is_some() {
+            return;
+        }
         self.flush_edits();
         match action {
             Action::New | Action::Open => {
@@ -259,6 +266,9 @@ impl App {
     }
 
     pub(super) fn begin_close_flow(&mut self, ctx: &egui::Context, scope: CloseScope) {
+        if self.file_io.is_some() {
+            return;
+        }
         self.cancel_tab_modals();
         match scope {
             CloseScope::Single => {

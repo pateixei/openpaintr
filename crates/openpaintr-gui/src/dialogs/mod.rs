@@ -4,9 +4,7 @@ mod save_dialog;
 
 pub use layer_alert::{LayerAlertAction, LayerAlertDialog};
 pub use recent_files::RecentFiles;
-pub use save_dialog::{
-    SaveDialogAction, SaveOptionsDialog, WriteOutcome, WritePolicy, initial_write_policy,
-};
+pub use save_dialog::{SaveDialogAction, SaveOptionsDialog, WritePolicy, initial_write_policy};
 
 use super::dialog_chrome::{Button, Chrome};
 use super::file_actions::{SaveAim, SaveOutcome, new_document};
@@ -184,7 +182,7 @@ pub(super) fn format_bytes(bytes: usize) -> String {
 impl App {
     /// Goes on with the close that waited for a save, as `outcome` says. A save
     /// that is canceled or fails stops the close and keeps the document open.
-    fn finish_close_save(&mut self, ctx: &egui::Context, outcome: SaveOutcome) {
+    pub(super) fn finish_close_save(&mut self, ctx: &egui::Context, outcome: SaveOutcome) {
         match outcome {
             SaveOutcome::Pending => {
                 if let Some(pending) = &mut self.pending_close {
@@ -297,7 +295,8 @@ impl App {
                     SaveOutcome::Pending
                         if self.save_dialog.is_some()
                             || self.file_dialog.is_some()
-                            || self.layer_alert.is_some() =>
+                            || self.layer_alert.is_some()
+                            || self.file_io.is_some() =>
                     {
                         if let Some(pending) = &mut self.pending_close {
                             pending.waiting_save_dialog = true;
@@ -325,7 +324,7 @@ impl App {
                 SaveDialogAction::Save => {
                     // A save that waits for a confirmation keeps the dialog, and
                     // the close that waits for it.
-                    let outcome = self.confirm_or_alert_save(dialog);
+                    let outcome = self.confirm_or_alert_save(ctx, dialog);
                     self.finish_close_save(ctx, outcome);
                 }
             }
@@ -341,7 +340,7 @@ impl App {
                     self.finish_close_save(ctx, outcome);
                 }
                 LayerAlertAction::Continue => {
-                    let outcome = self.confirm_save(alert.dialog);
+                    let outcome = self.confirm_save(ctx, alert.dialog);
                     self.finish_close_save(ctx, outcome);
                 }
                 LayerAlertAction::Cancel => {

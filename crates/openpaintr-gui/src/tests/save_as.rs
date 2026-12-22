@@ -23,7 +23,7 @@ fn save_as(driver: &mut TestDriver, path: &Path, id: &str) -> bool {
         &driver.ctx,
     );
     dialog.for_document = true;
-    written(driver.app.confirm_save(dialog))
+    written(driver.app.confirm_save_sync(&driver.ctx, dialog))
 }
 
 fn paint(driver: &mut TestDriver, at: (u32, u32)) {
@@ -79,7 +79,7 @@ fn a_file_that_keeps_the_picture_counts_as_saved_and_save_writes_it_again() -> i
 
     paint(&mut driver, (9, 7));
     assert_eq!(
-        driver.app.save_project(&driver.ctx, false),
+        driver.app.save_project_sync(&driver.ctx, false),
         SaveOutcome::SavedKept,
         "saved at once"
     );
@@ -106,7 +106,7 @@ fn a_file_that_drops_layers_leaves_the_document_unsaved() -> io::Result<()> {
     let written = std::fs::read(&path)?;
     paint(&mut driver, (3, 3));
     assert_eq!(
-        driver.app.save_project(&driver.ctx, false),
+        driver.app.save_project_sync(&driver.ctx, false),
         SaveOutcome::Pending
     );
     let dialog = driver.app.save_dialog.take().expect("options");
@@ -140,7 +140,7 @@ fn a_file_that_drops_layers_leaves_the_document_unsaved() -> io::Result<()> {
     assert!(!unsaved(&driver));
     assert_eq!(message(&driver), tr("project-saved"));
     assert_eq!(
-        driver.app.save_project(&driver.ctx, false),
+        driver.app.save_project_sync(&driver.ctx, false),
         SaveOutcome::SavedKept
     );
     Ok(())
@@ -186,11 +186,12 @@ fn an_opened_image_is_replaced_only_after_its_options_are_confirmed() -> io::Res
     let mut driver = TestDriver::new(Document::new(4, 4)?);
     driver.step();
     driver.app.open_path(&driver.ctx, path.clone());
+    let _ = driver.app.settle_file_io(&driver.ctx);
     assert!(!unsaved(&driver));
     paint(&mut driver, (2, 2));
 
     assert_eq!(
-        driver.app.save_project(&driver.ctx, false),
+        driver.app.save_project_sync(&driver.ctx, false),
         SaveOutcome::Pending
     );
     let mut dialog = driver.app.save_dialog.take().expect("options");
@@ -200,14 +201,17 @@ fn an_opened_image_is_replaced_only_after_its_options_are_confirmed() -> io::Res
     dialog.format.set_text("quality", "35")?;
     // Confirming the replacement in the dialog authorizes it.
     dialog.write_policy = WritePolicy::ReplacementAuthorized;
-    assert_eq!(driver.app.confirm_save(dialog), SaveOutcome::SavedKept);
+    assert_eq!(
+        driver.app.confirm_save_sync(&driver.ctx, dialog),
+        SaveOutcome::SavedKept
+    );
     assert!(!unsaved(&driver));
     assert_ne!(std::fs::read(&path)?, original);
 
     // From then on, Save keeps the options chosen.
     paint(&mut driver, (8, 8));
     assert_eq!(
-        driver.app.save_project(&driver.ctx, false),
+        driver.app.save_project_sync(&driver.ctx, false),
         SaveOutcome::SavedKept
     );
     let mut expected = built_in("openpaintr.jpeg");
@@ -230,6 +234,7 @@ fn a_file_opened_in_part_or_misnamed_is_not_written_back() -> io::Result<()> {
         let mut driver = TestDriver::new(Document::new(4, 4)?);
         driver.step();
         driver.app.open_path(&driver.ctx, path.clone());
+        let _ = driver.app.settle_file_io(&driver.ctx);
         assert_eq!(driver.app.tab().project_path, None, "{path:?}");
     }
     Ok(())
@@ -250,7 +255,10 @@ fn export_writes_a_copy_and_changes_nothing_else() -> io::Result<()> {
         &driver.ctx,
     );
     assert!(!dialog.for_document);
-    assert_eq!(driver.app.confirm_save(dialog), SaveOutcome::SavedKept);
+    assert_eq!(
+        driver.app.confirm_save_sync(&driver.ctx, dialog),
+        SaveOutcome::SavedKept
+    );
     assert!(path.exists());
     assert!(unsaved(&driver));
     assert_eq!(driver.app.tab().project_path, None);
@@ -269,19 +277,23 @@ fn a_photograph_keeps_its_metadata_through_opening_and_saving() -> io::Result<()
     let mut driver = TestDriver::new(Document::new(4, 4)?);
     driver.step();
     driver.app.open_path(&driver.ctx, path.clone());
+    let _ = driver.app.settle_file_io(&driver.ctx);
     // Opening changes nothing that previews in the metadata show.
     assert!(driver.app.tab().editor.document.has_source_picture());
     let opened = driver.app.tab().editor.document.metadata().clone();
     paint(&mut driver, (2, 2));
 
     assert_eq!(
-        driver.app.save_project(&driver.ctx, false),
+        driver.app.save_project_sync(&driver.ctx, false),
         SaveOutcome::Pending,
         "options first"
     );
     let mut dialog = driver.app.save_dialog.take().expect("options");
     dialog.write_policy = WritePolicy::ReplacementAuthorized;
-    assert_eq!(driver.app.confirm_save(dialog), SaveOutcome::SavedKept);
+    assert_eq!(
+        driver.app.confirm_save_sync(&driver.ctx, dialog),
+        SaveOutcome::SavedKept
+    );
     assert!(!unsaved(&driver));
     let found = openpaintr_engine::files::read_document(&Registry::builtin(), &path)?;
     let saved = found.document.metadata();

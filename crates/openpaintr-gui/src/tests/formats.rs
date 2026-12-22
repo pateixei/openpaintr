@@ -60,6 +60,7 @@ fn every_format_shows_its_dialog_saves_and_reopens() -> io::Result<()> {
         let mut dialog = driver.app.save_dialog.take().expect("dialog");
         dialog.write_to_disk()?;
         driver.app.open_path(&driver.ctx, path);
+        let _ = driver.app.settle_file_io(&driver.ctx);
         assert!(
             driver.app.notice.as_ref().is_some_and(|notice| !notice.1),
             "{}: {:?}",

@@ -10,6 +10,9 @@ use eframe::egui::vec2;
 
 impl App {
     pub(crate) fn tool_rail(&mut self, ui: &mut egui::Ui) {
+        if self.file_io.is_some() {
+            ui.disable();
+        }
         let mut clicked_tool: Option<Tool> = None;
         let mut run_cmd: Option<Command> = None;
         let mut picked_shape: Option<crate::vector_tools::ShapeKind> = None;

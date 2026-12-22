@@ -77,6 +77,9 @@ impl App {
     }
 
     pub(super) fn menu_bar(&mut self, ui: &mut egui::Ui) {
+        if self.file_io.is_some() {
+            ui.disable();
+        }
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             let previous = self.settings.theme;
             let requests = window_chrome::controls(ui, &mut self.settings.theme, self.fullscreen);

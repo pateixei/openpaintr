@@ -1,21 +1,26 @@
 //! Opening, importing, saving, and exporting files.
 
-use super::dialogs::{
-    LayerAlertDialog, SaveOptionsDialog, WriteOutcome, WritePolicy, initial_write_policy,
-};
+use super::background::TaskPoll;
+use super::dialogs::{LayerAlertDialog, SaveOptionsDialog, WritePolicy, initial_write_policy};
 use super::file_dialog::{Purpose, Request};
+use super::file_io::{FileIoResult, FileIoTask};
 use super::i18n::text as tr;
+#[cfg(test)]
+use super::storage;
 use super::widgets::max_texture_side;
 use super::workspace::DocumentTab;
-use super::{App, i18n, storage};
+use super::{App, i18n};
 use eframe::egui;
 use openpaintr_codecs::{Codec, Loss, Options, Registry, keeps, unsupported_format};
 use openpaintr_core::{Document, Pixel};
+#[cfg(test)]
+use openpaintr_engine::files;
 pub(super) use openpaintr_engine::files::has_extension;
-use openpaintr_engine::files::{self, Opened, SaveFormat};
+use openpaintr_engine::files::{Opened, SaveFormat};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The choices of files to open: each label and its extensions.
 pub(super) fn open_filters(formats: &Registry) -> Vec<(&str, Vec<&str>)> {
@@ -168,6 +173,7 @@ pub(super) fn new_document(width: u32, height: u32) -> io::Result<Document> {
     Ok(document)
 }
 
+#[cfg(test)]
 pub(super) fn open_document(formats: &Registry, path: &Path) -> io::Result<Opened> {
     let mut opened = files::read_document(formats, path)?;
     if !opened.project {
@@ -227,11 +233,15 @@ impl App {
         keeps(codec, &tab.editor.document, options).unwrap_or(false)
     }
 
-    /// Notes that the active document was saved to `path` in `format`, and
-    /// tells whether that file keeps all of it.
-    pub(super) fn document_saved(&mut self, path: PathBuf, format: SaveFormat) -> bool {
+    /// Installs an already-computed save result without recompositing the
+    /// document on the interface thread.
+    pub(super) fn document_saved_with_kept(
+        &mut self,
+        path: PathBuf,
+        format: SaveFormat,
+        kept: bool,
+    ) -> bool {
         let tab = self.tab_mut();
-        let kept = keeps(&*format.codec, &tab.editor.document, &format.options).unwrap_or(false);
         tab.name = display_name(&path);
         tab.project_path = Some(path.clone());
         tab.save_options = Some(format);
@@ -370,44 +380,51 @@ impl App {
         self.save_dialog = Some(dialog);
     }
 
-    /// Writes the file of a confirmed save dialog. A file that appeared since
-    /// the dialog opened is asked about again, so the dialog stays open.
-    pub(super) fn confirm_save(&mut self, mut dialog: SaveOptionsDialog) -> SaveOutcome {
-        match dialog.write_to_disk() {
-            Ok(WriteOutcome::NeedsConfirmation) => {
-                self.save_dialog = Some(dialog);
-                SaveOutcome::Pending
-            }
-            Ok(WriteOutcome::Written) => {
-                if dialog.for_document {
-                    if dialog.tab < self.tabs.len() {
-                        if dialog.tab != self.active_tab {
-                            self.active_tab = dialog.tab;
-                        }
-                        let keeps_document = dialog.is_project();
-                        let kept = self.document_saved(dialog.path, dialog.format);
-                        self.report_save(kept, keeps_document);
-                        return if kept {
-                            SaveOutcome::SavedKept
-                        } else {
-                            SaveOutcome::SavedNotKept
-                        };
-                    }
-                    return SaveOutcome::SavedKept;
-                }
-                self.report(Ok(()), tr("file-exported"));
-                SaveOutcome::SavedKept
-            }
-            Err(error) => {
-                self.report(Err(error), "");
-                SaveOutcome::Failed
-            }
+    /// Starts writing a confirmed save dialog. The dialog stays owned by the
+    /// task so an overwrite race can put it back without losing its options.
+    pub(super) fn confirm_save(
+        &mut self,
+        ctx: &egui::Context,
+        dialog: SaveOptionsDialog,
+    ) -> SaveOutcome {
+        if dialog.write_policy == WritePolicy::ReplacementPending {
+            self.save_dialog = Some(dialog);
+            return SaveOutcome::Pending;
+        }
+        let Some(snapshot) = dialog.document_snapshot() else {
+            self.report(Err(openpaintr_core::out_of_memory()), "");
+            return SaveOutcome::Failed;
+        };
+        let path = dialog.path.clone();
+        let format = dialog.format.clone();
+        let tab = dialog.tab;
+        let for_document = dialog.for_document;
+        let replace = dialog.write_policy == WritePolicy::ReplacementAuthorized;
+        let task = FileIoTask::save(
+            ctx.clone(),
+            path,
+            format,
+            snapshot,
+            replace,
+            tab,
+            for_document,
+            false,
+            Some(dialog),
+        );
+        if self.install_file_io(task) {
+            SaveOutcome::Pending
+        } else {
+            SaveOutcome::Failed
         }
     }
 
     /// Confirms a save, showing the layer alert first when the format cannot
     /// keep the document's layers. Nothing is written before that answer.
-    pub(super) fn confirm_or_alert_save(&mut self, dialog: SaveOptionsDialog) -> SaveOutcome {
+    pub(super) fn confirm_or_alert_save(
+        &mut self,
+        ctx: &egui::Context,
+        dialog: SaveOptionsDialog,
+    ) -> SaveOutcome {
         if dialog.tab < self.tabs.len()
             && needs_layer_alert(
                 dialog.for_document,
@@ -418,7 +435,7 @@ impl App {
             self.layer_alert = Some(LayerAlertDialog::new(dialog));
             return SaveOutcome::Pending;
         }
-        self.confirm_save(dialog)
+        self.confirm_save(ctx, dialog)
     }
 
     /// Opens the options of the Paint.NET file that keeps what the alert's
@@ -476,97 +493,77 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        let mut preserved = preserve_existing
-            .then(|| {
-                self.notice
-                    .clone()
-                    .map(|notice| (notice, self.notice_action))
-            })
-            .flatten();
-        for path in paths {
+        if self.file_io.is_none() && self.queued_opens.is_empty() {
+            self.file_io_notice = preserve_existing
+                .then(|| {
+                    self.notice
+                        .clone()
+                        .map(|(message, is_error)| (message, is_error, self.notice_action))
+                })
+                .flatten();
+        }
+        if self.file_io.is_some() {
+            self.queued_opens.extend(paths);
+            return;
+        }
+        let mut paths = paths.into_iter();
+        if let Some(path) = paths.next() {
             self.open_path(ctx, path);
-            if matches!(self.notice, Some((_, true))) && !matches!(preserved, Some(((_, true), _)))
-            {
-                preserved = self
-                    .notice
-                    .clone()
-                    .map(|notice| (notice, self.notice_action));
-            }
         }
-        if let Some(((message, is_error), action)) = preserved {
-            self.show_notice(message, is_error, action);
-        }
+        self.queued_opens.extend(paths);
     }
 
     pub(super) fn open_path(&mut self, ctx: &egui::Context, path: PathBuf) {
-        let result = (|| {
-            let Opened {
-                document,
-                project,
-                format,
-                losses,
-            } = open_document(&self.formats, &path)?;
-            let (width, height) = document.dimensions();
-            let limit = max_texture_side(ctx);
-            if (width.max(height) as usize) > limit {
-                return Err(io::Error::other(i18n::format("canvas-limit", &[&limit])));
-            }
-            let name = display_name(&path);
-            // A file is saved back to when it keeps documents, or when its
-            // name says what it holds and nothing of it was left out.
-            let named =
-                named_format(&self.formats, &path).is_some_and(|codec| codec.format().id == format);
-            let stored_path = (project || (named && losses.is_empty())).then(|| path.clone());
-            self.recent.push(path);
-            self.open_in_new_tab(document, name, stored_path);
-            Ok(losses)
-        })();
-        match result {
-            Ok(losses) => {
-                let mut logical = i18n::logical_text("file-opened").to_owned();
-                let lost = losses_logical(&losses);
-                if !lost.is_empty() {
-                    logical.push(' ');
-                    logical.push_str(&lost);
-                }
-                let message = i18n::display(&logical);
-                self.report(Ok(()), &message);
-            }
-            Err(error) => self.report(Err(error), ""),
+        if self.file_io.is_some() {
+            return;
         }
+        let task = FileIoTask::open(
+            ctx.clone(),
+            Arc::clone(&self.formats),
+            path,
+            i18n::logical_text("background").to_owned(),
+        );
+        self.install_file_io(task);
     }
 
     pub(super) fn import_layer_from_file(&mut self, ctx: &egui::Context) {
+        if self.file_io.is_some() {
+            return;
+        }
         let request = image_request(&self.formats, tr("import-layer-file"));
         self.ask_for_file(ctx, Purpose::ImportLayer, request);
     }
 
     pub(super) fn import_layer(&mut self, ctx: &egui::Context, path: &Path) {
-        let mut lost = String::new();
-        let mut converted = false;
-        let result = (|| {
-            let Opened {
-                document: imported,
-                losses,
-                ..
-            } = open_document(&self.formats, path)?;
-            lost = losses_logical(&losses);
-            let cur = self.tab().editor.document.dimensions();
-            let imp = imported.dimensions();
-            let limit = max_texture_side(ctx);
-            if (cur.0.max(imp.0).max(cur.1.max(imp.1)) as usize) > limit {
-                return Err(io::Error::other(i18n::format("canvas-limit", &[&limit])));
-            }
-            converted = self.tab_mut().editor.import_document_layers(imported)?;
-            Ok(())
-        })();
-        let imported = result.is_ok();
-        self.finish_geometry(result);
-        if imported && !lost.is_empty() {
-            self.show_notice(i18n::display(&lost).into_owned(), false, None);
-        } else if imported && converted {
-            self.show_notice(tr("color-profile-converted-import").into(), false, None);
+        if self.file_io.is_some() {
+            return;
         }
+        self.flush_edits();
+        let tab = self.active_tab;
+        let current = match self.tab().editor.document.snapshot() {
+            Ok(document) => document,
+            Err(error) => {
+                self.report(Err(error), "");
+                return;
+            }
+        };
+        let selected = self.tab().editor.selected;
+        let selection = self.tab().editor.selection.clone();
+        let limit = max_texture_side(ctx);
+        let limit_message = i18n::format("canvas-limit", &[&limit]);
+        let task = FileIoTask::import(
+            ctx.clone(),
+            Arc::clone(&self.formats),
+            path.to_path_buf(),
+            i18n::logical_text("background").to_owned(),
+            current,
+            selected,
+            selection,
+            limit,
+            limit_message,
+            tab,
+        );
+        self.install_file_io(task);
     }
 
     /// **Save** and **Save As**. Returns what came of it; otherwise a dialog
@@ -577,6 +574,9 @@ impl App {
     /// shows the options and what would be lost before replacing the file.
     pub(super) fn save_project(&mut self, ctx: &egui::Context, save_as: bool) -> SaveOutcome {
         self.flush_edits();
+        if self.file_io.is_some() {
+            return SaveOutcome::Pending;
+        }
         let Some(path) = self.tab().project_path.clone().filter(|_| !save_as) else {
             self.prompt_save_options(ctx, SaveAim::SaveAs);
             return SaveOutcome::Pending;
@@ -600,7 +600,6 @@ impl App {
                                 .iter()
                                 .filter_map(|codec| self.formats.shared(codec.format().id))
                                 .collect();
-                        // The file is there: replacing it is confirmed in the dialog.
                         let policy = initial_write_policy(&path, false);
                         self.open_save_options(ctx, path, format, offered, policy, SaveAim::SaveAs);
                         return SaveOutcome::Pending;
@@ -612,40 +611,328 @@ impl App {
                 .filter(|format| format.codec.format().keeps_document())
                 .map_or_else(|| project_format(&self.formats, &path), Ok),
         };
-        let result = format.and_then(|format| {
-            let document = &self.tab().editor.document;
-            storage::atomic_write_user_file(&path, &format.encode(document)?, true)?;
-            Ok(format)
-        });
-        match result {
-            Ok(format) => {
-                let keeps_document = format.codec.format().keeps_document();
-                // Saved without a dialog, what the dialog would say of the file is
-                // said here: what it hides first.
-                let losses = format
-                    .codec
-                    .losses(&self.tab().editor.document, &format.options);
-                let said = [Loss::CutEdge, Loss::MergeMode]
-                    .into_iter()
-                    .filter(|loss| losses.contains(loss))
-                    .map(|loss| tr(loss.message().key))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let kept = self.document_saved(path, format);
-                self.report_save(kept, keeps_document);
-                if !said.is_empty() {
-                    self.report(Ok(()), &said);
-                }
-                if kept {
-                    SaveOutcome::SavedKept
-                } else {
-                    SaveOutcome::SavedNotKept
-                }
-            }
+        let format = match format {
+            Ok(format) => format,
             Err(error) => {
                 self.report(Err(error), "");
-                SaveOutcome::Failed
+                return SaveOutcome::Failed;
             }
+        };
+        let document = match self.tab().editor.document.snapshot() {
+            Ok(document) => document,
+            Err(error) => {
+                self.report(Err(error), "");
+                return SaveOutcome::Failed;
+            }
+        };
+        let tab = self.active_tab;
+        let task = FileIoTask::save(
+            ctx.clone(),
+            path,
+            format,
+            Arc::new(document),
+            true,
+            tab,
+            true,
+            true,
+            None,
+        );
+        if self.install_file_io(task) {
+            SaveOutcome::Pending
+        } else {
+            SaveOutcome::Failed
+        }
+    }
+
+    /// Runs file work to completion in headless tests and returns its final
+    /// save outcome. Production callers only poll once per frame.
+    #[cfg(test)]
+    pub(super) fn settle_file_io(&mut self, ctx: &egui::Context) -> SaveOutcome {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut outcome = SaveOutcome::Pending;
+        while self.file_io.is_some() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "file I/O did not finish"
+            );
+            if let Some(result) = self.poll_file_io(ctx) {
+                outcome = result;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        outcome
+    }
+
+    #[cfg(test)]
+    pub(super) fn save_project_sync(&mut self, ctx: &egui::Context, save_as: bool) -> SaveOutcome {
+        let outcome = self.save_project(ctx, save_as);
+        if self.file_io.is_some() {
+            self.settle_file_io(ctx)
+        } else {
+            outcome
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn confirm_save_sync(
+        &mut self,
+        ctx: &egui::Context,
+        dialog: SaveOptionsDialog,
+    ) -> SaveOutcome {
+        let outcome = self.confirm_save(ctx, dialog);
+        if self.file_io.is_some() {
+            self.settle_file_io(ctx)
+        } else {
+            outcome
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn confirm_or_alert_save_sync(
+        &mut self,
+        ctx: &egui::Context,
+        dialog: SaveOptionsDialog,
+    ) -> SaveOutcome {
+        let outcome = self.confirm_or_alert_save(ctx, dialog);
+        if self.file_io.is_some() {
+            self.settle_file_io(ctx)
+        } else {
+            outcome
+        }
+    }
+
+    fn install_file_io(&mut self, task: FileIoTask) -> bool {
+        if let Some(error) = task.spawn_error().map(str::to_owned) {
+            self.show_error(i18n::error_message(&io::Error::other(error)));
+            return false;
+        }
+        self.file_io = Some(task);
+        true
+    }
+
+    pub(super) fn cancel_file_io(&mut self) {
+        if let Some(task) = &self.file_io {
+            task.cancel();
+        }
+    }
+
+    pub(super) fn poll_file_io(&mut self, ctx: &egui::Context) -> Option<SaveOutcome> {
+        let mut task = self.file_io.take()?;
+        match task.poll() {
+            TaskPoll::Running => {
+                self.file_io = Some(task);
+                ctx.request_repaint_after(Duration::from_millis(50));
+                None
+            }
+            TaskPoll::Cancelled => self.finish_file_io_cancelled(ctx, task),
+            TaskPoll::Failed(error) => self.finish_file_io_failed(ctx, task, error),
+            TaskPoll::Done(Ok(result)) => self.finish_file_io_done(ctx, task, result),
+            TaskPoll::Done(Err(error)) => self.finish_file_io_error(ctx, task, error),
+        }
+    }
+
+    fn finish_file_io_cancelled(
+        &mut self,
+        ctx: &egui::Context,
+        task: FileIoTask,
+    ) -> Option<SaveOutcome> {
+        let outcome =
+            (task.kind == super::file_io::FileIoKind::Save).then_some(SaveOutcome::Cancelled);
+        if outcome.is_some() {
+            self.finish_close_save(ctx, SaveOutcome::Cancelled);
+        }
+        self.open_next_queued(ctx);
+        outcome
+    }
+
+    fn finish_file_io_failed(
+        &mut self,
+        ctx: &egui::Context,
+        task: FileIoTask,
+        error: String,
+    ) -> Option<SaveOutcome> {
+        let message = if error == "background task exited unexpectedly" {
+            tr("operation-failed").to_owned()
+        } else {
+            error
+        };
+        self.show_error(message);
+        let outcome =
+            (task.kind == super::file_io::FileIoKind::Save).then_some(SaveOutcome::Failed);
+        if outcome.is_some() {
+            self.finish_close_save(ctx, SaveOutcome::Failed);
+        }
+        self.open_next_queued(ctx);
+        outcome
+    }
+
+    fn finish_file_io_error(
+        &mut self,
+        ctx: &egui::Context,
+        mut task: FileIoTask,
+        error: io::Error,
+    ) -> Option<SaveOutcome> {
+        if error.kind() == io::ErrorKind::AlreadyExists && task.dialog.is_some() {
+            let mut dialog = task.dialog.take().expect("dialog checked above");
+            dialog.mark_overwrite_pending();
+            self.save_dialog = Some(dialog);
+            self.finish_close_save(ctx, SaveOutcome::Pending);
+            return (task.kind == super::file_io::FileIoKind::Save).then_some(SaveOutcome::Pending);
+        }
+        self.report(Err(error), "");
+        let outcome =
+            (task.kind == super::file_io::FileIoKind::Save).then_some(SaveOutcome::Failed);
+        if outcome.is_some() {
+            self.finish_close_save(ctx, SaveOutcome::Failed);
+        }
+        self.open_next_queued(ctx);
+        outcome
+    }
+
+    fn finish_file_io_done(
+        &mut self,
+        ctx: &egui::Context,
+        task: FileIoTask,
+        result: FileIoResult,
+    ) -> Option<SaveOutcome> {
+        let outcome = match result {
+            FileIoResult::Open(opened) => {
+                self.complete_open(ctx, task.path, opened);
+                None
+            }
+            FileIoResult::Import(imported) => {
+                self.complete_import(task.tab, imported);
+                None
+            }
+            FileIoResult::Save(saved) => Some(self.complete_save(ctx, task, saved)),
+        };
+        self.open_next_queued(ctx);
+        outcome
+    }
+
+    fn complete_open(&mut self, ctx: &egui::Context, path: PathBuf, opened: Opened) {
+        let Opened {
+            document,
+            project,
+            format,
+            losses,
+        } = opened;
+        let (width, height) = document.dimensions();
+        let limit = max_texture_side(ctx);
+        if (width.max(height) as usize) > limit {
+            self.report(
+                Err(io::Error::other(i18n::format("canvas-limit", &[&limit]))),
+                "",
+            );
+            return;
+        }
+        let name = display_name(&path);
+        let named =
+            named_format(&self.formats, &path).is_some_and(|codec| codec.format().id == format);
+        let stored_path = (project || (named && losses.is_empty())).then(|| path.clone());
+        self.recent.push(path);
+        self.open_in_new_tab(document, name, stored_path);
+        let mut logical = i18n::logical_text("file-opened").to_owned();
+        let lost = losses_logical(&losses);
+        if !lost.is_empty() {
+            logical.push(' ');
+            logical.push_str(&lost);
+        }
+        self.report(Ok(()), &i18n::display(&logical));
+    }
+
+    fn complete_import(&mut self, tab: usize, imported: super::file_io::ImportCompletion) {
+        if tab >= self.tabs.len() {
+            return;
+        }
+        self.active_tab = tab;
+        let result = self.tabs[tab].editor.replace_document_preserving_selection(
+            imported.document,
+            imported.layer,
+            "import-layer",
+        );
+        let imported_ok = result.is_ok();
+        self.finish_geometry(result);
+        if imported_ok && !imported.losses.is_empty() {
+            self.show_notice(
+                i18n::display(&losses_logical(&imported.losses)).into_owned(),
+                false,
+                None,
+            );
+        } else if imported_ok && imported.converted {
+            self.show_notice(tr("color-profile-converted-import").to_owned(), false, None);
+        }
+    }
+
+    fn complete_save(
+        &mut self,
+        ctx: &egui::Context,
+        task: FileIoTask,
+        saved: super::file_io::SaveCompletion,
+    ) -> SaveOutcome {
+        let Some(format) = task.format.clone() else {
+            return SaveOutcome::Failed;
+        };
+        let keeps_document = format.codec.format().keeps_document();
+        if !task.for_document {
+            self.report(Ok(()), tr("file-exported"));
+            self.finish_close_save(ctx, SaveOutcome::SavedKept);
+            return SaveOutcome::SavedKept;
+        }
+        if task.tab >= self.tabs.len() {
+            self.finish_close_save(ctx, SaveOutcome::Failed);
+            return SaveOutcome::Failed;
+        }
+        self.active_tab = task.tab;
+        let kept = self.document_saved_with_kept(task.path, format, saved.kept);
+        self.report_save(kept, keeps_document);
+        if task.direct_save {
+            self.report_save_losses(&saved.losses);
+        }
+        let outcome = if kept {
+            SaveOutcome::SavedKept
+        } else {
+            SaveOutcome::SavedNotKept
+        };
+        self.finish_close_save(ctx, outcome);
+        outcome
+    }
+
+    fn report_save_losses(&mut self, losses: &[Loss]) {
+        let said = [Loss::CutEdge, Loss::MergeMode]
+            .into_iter()
+            .filter(|loss| losses.contains(loss))
+            .map(|loss| tr(loss.message().key))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !said.is_empty() {
+            self.report(Ok(()), &said);
+        }
+    }
+
+    fn open_next_queued(&mut self, ctx: &egui::Context) {
+        if self.file_io.is_some()
+            || self.pending_close.is_some()
+            || self.save_dialog.is_some()
+            || self.layer_alert.is_some()
+            || self.file_dialog.is_some()
+        {
+            return;
+        }
+        if let Some((message, is_error)) = self.notice.clone()
+            && is_error
+            && !matches!(self.file_io_notice, Some((_, true, _)))
+        {
+            self.file_io_notice = Some((message, is_error, self.notice_action));
+        }
+        if self.queued_opens.is_empty() {
+            if let Some((message, is_error, action)) = self.file_io_notice.take() {
+                self.show_notice(message, is_error, action);
+            }
+            return;
+        }
+        if let Some(path) = self.queued_opens.pop_front() {
+            self.open_path(ctx, path);
         }
     }
 

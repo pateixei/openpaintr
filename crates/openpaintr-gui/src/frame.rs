@@ -231,7 +231,8 @@ impl App {
             #[cfg(feature = "plugins")]
             self.poll_plugin_load(ctx);
             self.poll_font_discovery();
-            self.poll_print_job();
+            self.poll_file_io(ctx);
+            self.poll_print_job(ctx);
             self.apply_pending_operations();
             self.localized_frame(ctx);
         });
@@ -654,6 +655,7 @@ impl App {
     fn show_status_bar(&mut self, ctx: &egui::Context) {
         let theme = self.settings.theme;
         let mut triggered_notice_action = None;
+        let mut cancel_file_io = false;
         egui::TopBottomPanel::bottom("status")
             .default_height(32.0 + f32::from(FLOAT_GAP))
             .frame(egui::Frame::new().inner_margin(egui::Margin {
@@ -714,6 +716,17 @@ impl App {
 
                             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                                 ui.spacing_mut().item_spacing.x = 6.0;
+                                if let Some(task) = &self.file_io {
+                                    ui.label(tr(task.label_key()));
+                                    ui.add(egui::Spinner::new());
+                                    ui.add(egui::ProgressBar::new(task.progress).show_percentage());
+                                    if task.is_cancelled() {
+                                        ui.weak(tr("file-io-cancelling"));
+                                    } else if ui.button(tr("cancel")).clicked() {
+                                        cancel_file_io = true;
+                                    }
+                                    ui.separator();
+                                }
                                 if icon_button(
                                     ui,
                                     self.settings.theme,
@@ -795,6 +808,9 @@ impl App {
                     },
                 );
             });
+        if cancel_file_io {
+            self.cancel_file_io();
+        }
         if let Some(command) = triggered_notice_action {
             self.run_notice_action(ctx, command);
         }
@@ -837,6 +853,9 @@ impl App {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(FLOAT_GAP, 4)))
             .show(ctx, |ui| {
+                if self.file_io.is_some() {
+                    ui.disable();
+                }
                 self.workspace_tabs(ui);
                 ui.add_space(2.0);
                 self.poll_operation_preview(ctx);
