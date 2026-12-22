@@ -66,6 +66,32 @@ pub fn migrate(path: PathBuf, legacy: Option<PathBuf>, limit: u64) -> UserFile {
     file
 }
 
+/// The older copy of the file `name` of `kind` that a first start copies to its
+/// place: the one beside the executable, named `beside` there, if there is one,
+/// and else the first that builds before the platform layer left in another
+/// directory (see [`platform::legacy_user_dirs`]).
+pub fn legacy_file(kind: UserDirectory, beside: Option<&str>, name: &str) -> Option<PathBuf> {
+    let exists = |path: &PathBuf| matches!(path.try_exists(), Ok(true));
+    beside.and_then(exe_adjacent).filter(exists).or_else(|| {
+        platform::with_process(|env| platform::legacy_user_dirs(System::CURRENT, env, kind))
+            .into_iter()
+            .map(|directory| directory.join(name))
+            .find(exists)
+    })
+}
+
+/// [`config_file`] after an earlier build's copy of the file, if any, was
+/// copied to it; a copy that fails leaves the path as it is.
+pub fn migrated_config_file(name: &str) -> io::Result<PathBuf> {
+    let path = config_file(name)?;
+    Ok(migrate(
+        path,
+        legacy_file(UserDirectory::Config, None, name),
+        JSON_LIMIT,
+    )
+    .path)
+}
+
 pub fn exe_adjacent(name: &str) -> Option<PathBuf> {
     platform::exe_dir().map(|dir| dir.join(name))
 }

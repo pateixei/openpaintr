@@ -28,7 +28,8 @@ const RULES: &[Rule] = &[
     Rule {
         name: "openpaintr-platform",
         internal: &[],
-        external: Some(&[]),
+        // Reads the physical memory on Windows only.
+        external: Some(&["sysinfo"]),
         headless: true,
     },
     Rule {
@@ -129,7 +130,8 @@ const RULES: &[Rule] = &[
     Rule {
         name: "openpaintr",
         internal: &["openpaintr-cli", "openpaintr-gui"],
-        external: Some(&[]),
+        // A build dependency: the icon of the Windows executables.
+        external: Some(&["winresource"]),
         headless: false,
     },
 ];
@@ -601,12 +603,18 @@ const SIGNS_END: &str = "// System-specific signs: end.";
 
 // System-specific signs: begin.
 /// Lines allowed outside the platform places, each approved by the project
-/// owner: the program's root marks it windowed on Windows, which nothing else
-/// can do.
-const APPROVED: &[(&str, &str)] = &[(
-    "openpaintr/src/main.rs",
-    "#![cfg_attr(windows, windows_subsystem = \"windows\")]",
-)];
+/// owner: the program's root marks it windowed on Windows, and its build script
+/// embeds the icon only when building for Windows; nothing else can do either.
+const APPROVED: &[(&str, &str)] = &[
+    (
+        "openpaintr/src/main.rs",
+        "#![cfg_attr(windows, windows_subsystem = \"windows\")]",
+    ),
+    (
+        "openpaintr/build.rs",
+        "if env::var(\"CARGO_CFG_TARGET_OS\").as_deref() != Ok(\"windows\") {",
+    ),
+];
 
 /// Whether `line` depends on the operating system: a condition on it (any
 /// `cfg` that names `unix`, `windows`, or a `target_` property), its own APIs,
@@ -615,6 +623,8 @@ fn system_specific(line: &str) -> Option<&'static str> {
     const CONDITION_WORDS: &[&str] = &["unix", "windows", "target_"];
     const SIGNS: &[&str] = &[
         "target_os",
+        // What a build script reads of the target's system.
+        "CARGO_CFG_TARGET",
         "target_family",
         "target_env",
         "target_vendor",

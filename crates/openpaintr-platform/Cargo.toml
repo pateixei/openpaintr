@@ -11,6 +11,10 @@ description = "What differs between operating systems, for OpenPaintR"
 # Helpers for tests that need what only some systems have, such as FIFOs.
 testing = []
 
+# The physical memory, which `unsafe` code would read: this crate forbids it.
+[target.'cfg(windows)'.dependencies]
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+
 [dev-dependencies]
 tempfile.workspace = true
 

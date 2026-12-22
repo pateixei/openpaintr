@@ -22,6 +22,11 @@ plugins = ["openpaintr-cli/plugins", "openpaintr-gui?/plugins"]
 openpaintr-cli.workspace = true
 openpaintr-gui = { workspace = true, optional = true }
 
+# Embeds the icon and version information in the Windows executables
+# (approved by the project owner on December 18, 2026).
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
+
 [dev-dependencies]
 openpaintr-platform = { workspace = true, features = ["testing"] }
 # Reads what `cargo metadata` reports, in the architecture test.

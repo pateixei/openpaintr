@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The Windows installer, built with the WiX Toolset 5 (`wix build`); see
+  scripts/build_msi.ps1 and .github/workflows/windows-installer.yml. One package
+  for each architecture: pass -arch x64 or -arch arm64, and these variables:
+
+    Version     MAJOR.MINOR.BUILD, three fields; see the version policy in scripts/build_msi.ps1
+    BinDir      where openpaintr.exe and openpaintr-console.exe are
+    Root        the repository's root
+
+  What it installs: the program under Program Files, a Start menu entry, the
+  command line as openpaintr.com (so that `openpaintr` in a command prompt runs
+  the commands and the editor opens only without them), and the install folder
+  on the system PATH. The image formats are offered in "Open with" and in
+  Default apps; the installer never takes a format over from another program.
+  Settings are not installed, so removing the program leaves only them.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="OpenPaintR"
+    Manufacturer="OpenPaintR"
+    Version="$(Version)"
+    UpgradeCode="b53ceffb-905c-42a9-a4b1-6dbbb52d4d18"
+    Scope="perMachine"
+    Language="1033">
+
+    <SummaryInformation Description="OpenPaintR, a layered raster image editor" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of OpenPaintR is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon.ico" SourceFile="$(Root)\packaging\windows\openpaintr.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/pateixei/openpaintr" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="OpenPaintR" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <ComponentGroup Id="Program" Directory="INSTALLFOLDER">
+      <Component Id="Editor">
+        <File Id="OpenPaintR.exe" Source="$(BinDir)\openpaintr.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="CommandLine">
+        <File Id="openpaintr_console.exe" Name="openpaintr-console.exe" Source="$(BinDir)\openpaintr-console.exe" KeyPath="yes" />
+      </Component>
+      <!-- The same program under the name the command prompt runs for `openpaintr`. -->
+      <Component Id="CommandLineAlias">
+        <File Id="openpaintr.com" Name="openpaintr.com" Source="$(BinDir)\openpaintr-console.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="Path">
+        <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="yes" Permanent="no" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR" Name="Path" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="License">
+        <File Id="LICENSE" Source="$(Root)\LICENSE" KeyPath="yes" />
+      </Component>
+      <Component Id="Notices">
+        <File Id="THIRD_PARTY_NOTICES.md" Source="$(Root)\THIRD-PARTY-NOTICES.md" KeyPath="yes" />
+      </Component>
+      <Component Id="Readme">
+        <File Id="README.md" Source="$(Root)\README.md" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="StartMenu" Directory="ProgramMenuFolder">
+      <Component Id="StartMenuEntry">
+        <Shortcut
+          Id="StartMenuShortcut"
+          Name="OpenPaintR"
+          Description="Layered raster image editor"
+          Target="[INSTALLFOLDER]openpaintr.exe"
+          WorkingDirectory="INSTALLFOLDER"
+          Icon="AppIcon.ico" />
+        <RegistryValue Root="HKLM" Key="Software\OpenPaintR" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!--
+      The formats are offered, not taken: each extension lists the program in
+      "Open with" and the program appears in Default apps, where the user picks.
+      No extension's default value is written.
+    -->
+    <ComponentGroup Id="FileTypes" Directory="INSTALLFOLDER">
+      <Component Id="ProgId">
+        <RegistryKey Root="HKLM" Key="Software\Classes\OpenPaintR.Image">
+          <RegistryValue Type="string" Value="Image (OpenPaintR)" />
+          <RegistryValue Key="DefaultIcon" Type="string" Value="[INSTALLFOLDER]openpaintr.exe,0" />
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]openpaintr.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\OpenPaintR\Capabilities">
+          <RegistryValue Name="ApplicationName" Type="string" Value="OpenPaintR" />
+          <RegistryValue Name="ApplicationDescription" Type="string" Value="Layered raster image editor with Paint.NET file support" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="OpenPaintR" Type="string" Value="Software\OpenPaintR\Capabilities" KeyPath="yes" />
+          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".pdn" Type="string" Value="OpenPaintR.Image" />
+          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".png" Type="string" Value="OpenPaintR.Image" />
+          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".jpg" Type="string" Value="OpenPaintR.Image" />
+          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".jpeg" Type="string" Value="OpenPaintR.Image" />
+          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".bmp" Type="string" Value="OpenPaintR.Image" />
+          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".tga" Type="string" Value="OpenPaintR.Image" />
+          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".tif" Type="string" Value="OpenPaintR.Image" />
+          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".tiff" Type="string" Value="OpenPaintR.Image" />
+          <RegistryValue Root="HKLM" Key="Software\OpenPaintR\Capabilities\FileAssociations" Name=".gif" Type="string" Value="OpenPaintR.Image" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.pdn\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.png\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.jpg\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.jpeg\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.bmp\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.tga\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.tif\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.tiff\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.gif\OpenWithProgids" Name="OpenPaintR.Image" Type="string" Value="" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Everything" Title="OpenPaintR" Level="1">
+      <ComponentGroupRef Id="Program" />
+      <ComponentGroupRef Id="StartMenu" />
+      <ComponentGroupRef Id="FileTypes" />
+    </Feature>
+  </Package>
+</Wix>

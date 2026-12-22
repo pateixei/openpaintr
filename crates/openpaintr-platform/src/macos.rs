@@ -16,6 +16,25 @@ pub(crate) fn user_dir(env: &Environment<'_>, _kind: UserDirectory) -> Option<Pa
     application_support(env).map(|root| root.join(NAME))
 }
 
+/// Where earlier builds from source kept the files, under the XDG directories:
+/// `~/.config/openpaintr`, `~/.local/state/openpaintr`, or `~/.local/share/openpaintr`,
+/// or the variable that names them.
+pub(crate) fn legacy_user_dirs(env: &Environment<'_>, kind: UserDirectory) -> Vec<PathBuf> {
+    let (variable, below_home) = match kind {
+        UserDirectory::Config => ("XDG_CONFIG_HOME", ".config"),
+        UserDirectory::State => ("XDG_STATE_HOME", ".local/state"),
+        UserDirectory::Data => ("XDG_DATA_HOME", ".local/share"),
+    };
+    env.absolute(System::MacOs, variable)
+        .into_iter()
+        .chain(
+            env.absolute(System::MacOs, "HOME")
+                .map(|home| home.join(below_home)),
+        )
+        .map(|root| root.join("openpaintr"))
+        .collect()
+}
+
 /// The bundle's `Resources/translations`, `translations/` beside the
 /// executable, then the user's, which `data` replaces when set.
 pub(crate) fn translation_dirs(env: &Environment<'_>, data: Option<PathBuf>) -> Vec<PathBuf> {

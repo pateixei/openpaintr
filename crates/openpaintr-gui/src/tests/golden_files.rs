@@ -81,6 +81,11 @@ fn opening_and_importing_behave_as_before() -> io::Result<()> {
             state(&driver.app, directory.path())
         ));
     }
+    // Windows words the same error in its own way.
+    let results = results.replace(
+        "The system cannot find the file specified. (os error 2)",
+        "No such file or directory (os error 2)",
+    );
     assert_eq!(results, OPENING, "behavior changed; actual:\n{results}");
     Ok(())
 }
