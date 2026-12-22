@@ -210,7 +210,7 @@ jobs:
           cache-on-failure: true
           workspaces: |
             . -> target
-            sdk/openpdnr-plugin-sdk -> target/sdk
+            sdk -> target/sdk
 
       - name: Check formatting of the SDK and the packages
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
