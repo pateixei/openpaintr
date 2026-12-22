@@ -9,6 +9,3 @@ crate-type = ["cdylib"]
 
 [dependencies]
 openpdnr-plugin-sdk = { path = "../../openpdnr-plugin-sdk" }
-
-# Its own workspace: the test packages are not part of the OpenPaintR workspace (decision D10).
-[workspace]

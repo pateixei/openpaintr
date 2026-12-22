@@ -47,7 +47,8 @@ fn main() {
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
 
     let effects_root = workspace_root.join("sdk/effects");
-    let sdk_root = workspace_root.join("sdk/openpdnr-plugin-sdk");
+    let sdk_root = workspace_root.join("sdk");
+    let sdk_crate = sdk_root.join("openpdnr-plugin-sdk");
     let wit_root = manifest_dir.join("wit");
 
     println!("cargo:rerun-if-env-changed=CARGO_NET_OFFLINE");
@@ -59,8 +60,16 @@ fn main() {
         effects_root.join("SOURCES.sha256").display()
     );
     println!("cargo:rerun-if-changed={}", wit_root.display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        sdk_root.join("Cargo.toml").display()
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        sdk_root.join("Cargo.lock").display()
+    );
     emit_rerun_files(&effects_root, true);
-    emit_rerun_files(&sdk_root, true);
+    emit_rerun_files(&sdk_crate, true);
     emit_rerun_files(&wit_root, false);
 
     ensure_wasm_target();
@@ -75,7 +84,7 @@ fn main() {
 
     let mut entries_src = String::from("pub(crate) static BUILT_IN: &[(&str, &[u8])] = &[\n");
     for (name, package_dir) in &packages {
-        build_effect_package(&cargo, name, package_dir, &target_dir, offline);
+        build_effect_package(&cargo, name, &sdk_root, &target_dir, offline);
         let archive_path = builtin_dir.join(format!("{name}.openpdnr-plugin"));
         pack_effect_package(name, package_dir, &target_dir, &archive_path);
         entries_src.push_str(&format!(
@@ -158,7 +167,7 @@ fn discover_effect_packages(effects_root: &Path) -> Vec<(String, PathBuf)> {
 fn build_effect_package(
     cargo: &OsString,
     name: &str,
-    package_dir: &Path,
+    sdk_workspace: &Path,
     target_dir: &Path,
     offline: bool,
 ) {
@@ -184,7 +193,9 @@ fn build_effect_package(
         "wasm32-wasip2",
         "--manifest-path",
     ])
-    .arg(package_dir.join("Cargo.toml"))
+    .arg(sdk_workspace.join("Cargo.toml"))
+    .arg("--package")
+    .arg(name)
     .arg("--target-dir")
     .arg(target_dir);
     if offline {

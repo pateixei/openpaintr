@@ -1,0 +1,8 @@
+# Standalone workspace outside the OpenPaintR workspace (decision D10).
+[workspace]
+members = [
+    "openpdnr-plugin-sdk",
+    "effects/*",
+    "test-packages/*",
+]
+resolver = "3"

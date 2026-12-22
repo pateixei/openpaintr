@@ -123,17 +123,18 @@ fn insert_hash(root: &Path, path: &Path, out: &mut BTreeMap<String, String>) {
     out.insert(rel, hex);
 }
 
-/// Hashes every file that decides the bytes of the built-in packages: each
-/// package under `sdk/effects/`, and the SDK they build against (its manifest,
-/// lock file, sources, and interface; not its tests). Paths are relative to
-/// `sdk/`. `target/` folders are skipped.
+/// Hashes every file that decides the bytes of the built-in packages: the SDK
+/// workspace manifest and lock file, each package under `sdk/effects/`, and the
+/// SDK they build against (its manifest, sources, and interface; not its tests).
+/// Paths are relative to `sdk/`. `target/` folders are skipped.
 fn compute_effect_source_hashes() -> BTreeMap<String, String> {
     let sdk = sdk_dir();
     let mut hashes = BTreeMap::new();
     let sdk_crate = sdk.join("openpdnr-plugin-sdk");
     for name in ["Cargo.toml", "Cargo.lock"] {
-        insert_hash(&sdk, &sdk_crate.join(name), &mut hashes);
+        insert_hash(&sdk, &sdk.join(name), &mut hashes);
     }
+    insert_hash(&sdk, &sdk_crate.join("Cargo.toml"), &mut hashes);
     for dir in ["src", "wit"] {
         collect_package_files(&sdk, &sdk_crate.join(dir), &mut hashes);
     }

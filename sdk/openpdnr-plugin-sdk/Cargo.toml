@@ -12,6 +12,3 @@ crate-type = ["rlib"]
 [dependencies]
 wit-bindgen = "=0.63.0"
 libm = "0.2"
-
-# Outside the OpenPaintR workspace (decision D10 of the plugin engine plan).
-[workspace]

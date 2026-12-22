@@ -188,28 +188,23 @@ step_windows_lint() {
 step_plugins_fmt() {
     check_manifests_present "sdk/test-packages/*/Cargo.toml" || return 1
     check_manifests_present "sdk/effects/*/Cargo.toml" || return 1
-    step_rc=0
-    cargo fmt --manifest-path sdk/openpdnr-plugin-sdk/Cargo.toml --check || step_rc=1
-    for manifest in sdk/test-packages/*/Cargo.toml sdk/effects/*/Cargo.toml; do
-        [ -f "$manifest" ] || continue
-        cargo fmt --manifest-path "$manifest" --check || step_rc=1
-    done
-    return "$step_rc"
+    cargo fmt --manifest-path sdk/Cargo.toml --all --check
 }
 
 step_plugins_sdk() {
     require_target "wasm32-wasip2" || return 1
-    CARGO_TARGET_DIR="$ROOT/target/sdk" cargo test --locked --manifest-path sdk/openpdnr-plugin-sdk/Cargo.toml || return 1
-    CARGO_TARGET_DIR="$ROOT/target/sdk" cargo build --locked --release --target wasm32-wasip2 --manifest-path sdk/openpdnr-plugin-sdk/Cargo.toml
+    CARGO_TARGET_DIR="$ROOT/target/sdk" cargo test --locked --manifest-path sdk/Cargo.toml --package openpdnr-plugin-sdk || return 1
+    CARGO_TARGET_DIR="$ROOT/target/sdk" cargo build --locked --release --target wasm32-wasip2 --manifest-path sdk/Cargo.toml --package openpdnr-plugin-sdk
 }
 
 step_plugins_packages_clippy() {
     check_manifests_present "sdk/effects/*/Cargo.toml" || return 1
     step_rc=0
-    for manifest in sdk/effects/*/Cargo.toml; do
-        [ -f "$manifest" ] || continue
-        echo "  clippy: $manifest"
-        CARGO_TARGET_DIR="$ROOT/target/plugin-effects" cargo clippy --locked --all-targets --manifest-path "$manifest" -- -D warnings || step_rc=1
+    for dir in sdk/effects/*; do
+        [ -f "$dir/Cargo.toml" ] || continue
+        package="${dir##*/}"
+        echo "  clippy: $package"
+        CARGO_TARGET_DIR="$ROOT/target/plugin-effects" cargo clippy --locked --all-targets --no-deps --manifest-path sdk/Cargo.toml --package "$package" -- -D warnings || step_rc=1
     done
     return "$step_rc"
 }
@@ -218,15 +213,17 @@ step_plugins_packages_test() {
     check_manifests_present "sdk/test-packages/*/Cargo.toml" || return 1
     check_manifests_present "sdk/effects/*/Cargo.toml" || return 1
     step_rc=0
-    for manifest in sdk/test-packages/*/Cargo.toml; do
-        [ -f "$manifest" ] || continue
-        echo "  test: $manifest"
-        CARGO_TARGET_DIR="$ROOT/target/plugin-test-packages" cargo test --locked --manifest-path "$manifest" || step_rc=1
+    for dir in sdk/test-packages/*; do
+        [ -f "$dir/Cargo.toml" ] || continue
+        package="${dir##*/}"
+        echo "  test: $package"
+        CARGO_TARGET_DIR="$ROOT/target/plugin-test-packages" cargo test --locked --manifest-path sdk/Cargo.toml --package "$package" || step_rc=1
     done
-    for manifest in sdk/effects/*/Cargo.toml; do
-        [ -f "$manifest" ] || continue
-        echo "  test: $manifest"
-        CARGO_TARGET_DIR="$ROOT/target/plugin-effects" cargo test --locked --manifest-path "$manifest" || step_rc=1
+    for dir in sdk/effects/*; do
+        [ -f "$dir/Cargo.toml" ] || continue
+        package="${dir##*/}"
+        echo "  test: $package"
+        CARGO_TARGET_DIR="$ROOT/target/plugin-effects" cargo test --locked --manifest-path sdk/Cargo.toml --package "$package" || step_rc=1
     done
     return "$step_rc"
 }
@@ -236,15 +233,17 @@ step_plugins_packages_build() {
     check_manifests_present "sdk/test-packages/*/Cargo.toml" || return 1
     check_manifests_present "sdk/effects/*/Cargo.toml" || return 1
     step_rc=0
-    for manifest in sdk/test-packages/*/Cargo.toml; do
-        [ -f "$manifest" ] || continue
-        echo "  build wasm: $manifest"
-        CARGO_TARGET_DIR="$ROOT/target/plugin-test-packages" cargo build --locked --release --target wasm32-wasip2 --manifest-path "$manifest" || step_rc=1
+    for dir in sdk/test-packages/*; do
+        [ -f "$dir/Cargo.toml" ] || continue
+        package="${dir##*/}"
+        echo "  build wasm: $package"
+        CARGO_TARGET_DIR="$ROOT/target/plugin-test-packages" cargo build --locked --release --target wasm32-wasip2 --manifest-path sdk/Cargo.toml --package "$package" || step_rc=1
     done
-    for manifest in sdk/effects/*/Cargo.toml; do
-        [ -f "$manifest" ] || continue
-        echo "  build wasm: $manifest"
-        CARGO_TARGET_DIR="$ROOT/target/plugin-effects" cargo build --locked --release --target wasm32-wasip2 --manifest-path "$manifest" || step_rc=1
+    for dir in sdk/effects/*; do
+        [ -f "$dir/Cargo.toml" ] || continue
+        package="${dir##*/}"
+        echo "  build wasm: $package"
+        CARGO_TARGET_DIR="$ROOT/target/plugin-effects" cargo build --locked --release --target wasm32-wasip2 --manifest-path sdk/Cargo.toml --package "$package" || step_rc=1
     done
     return "$step_rc"
 }
