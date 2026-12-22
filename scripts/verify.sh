@@ -177,6 +177,11 @@ step_metadata() {
 step_windows_lint() {
     require_target "wasm32-wasip2" || return 1
     require_target "x86_64-pc-windows-gnu" || return 1
+    if ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
+        echo "error: x86_64-w64-mingw32-gcc is required for Windows cross-lint." >&2
+        echo "       Install: sudo apt-get install gcc-mingw-w64-x86-64" >&2
+        return 1
+    fi
     cargo clippy --locked --target x86_64-pc-windows-gnu -p openpaintr-gui -p openpaintr-platform --all-targets --all-features -- -D warnings
 }
 
