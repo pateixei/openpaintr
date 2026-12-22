@@ -1,9 +1,8 @@
 use std::collections::HashMap;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError};
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
 use std::time::Duration;
-use std::{io, thread};
 
 use eframe::egui;
 use eframe::egui::{TextureHandle, TextureOptions};
@@ -12,6 +11,7 @@ use openpaintr_core::{Document, Pixel, ThumbnailGrid};
 use openpaintr_engine::files::SaveFormat;
 
 use super::{escaped, format_bytes, modal};
+use crate::background::{BackgroundTask, TaskPoll};
 use crate::color_view::DisplayTransform;
 use crate::dialog_chrome::{Button, Chrome};
 use crate::i18n::{self, text as tr};
@@ -162,7 +162,7 @@ pub struct SaveOptionsDialog {
     /// When the format last changed; `None` once its estimate has started.
     changed_at: Option<f64>,
     /// The generation being estimated on a worker thread.
-    running: Option<(u64, Receiver<Estimate>)>,
+    running: Option<(u64, BackgroundTask<Estimate>)>,
     /// Cached save-loss warnings for the current format and options, so
     /// codecs whose `losses()` inspects pixels do not recomposite every frame.
     cached_losses: Vec<Loss>,
@@ -292,6 +292,11 @@ impl SaveOptionsDialog {
     /// Notes a change of format at time `now`.
     pub fn format_changed(&mut self, now: f64) {
         self.generation += 1;
+        if let Some((_, task)) = &self.running
+            && !task.is_cancelled()
+        {
+            task.cancel();
+        }
         self.changed_at = Some(now);
         self.refresh_losses();
         self.encoded = None;
@@ -299,55 +304,43 @@ impl SaveOptionsDialog {
     }
 
     fn start_estimate(&mut self, ctx: &egui::Context) {
-        struct RepaintOnDrop(egui::Context);
-
-        impl Drop for RepaintOnDrop {
-            fn drop(&mut self) {
-                self.0.request_repaint();
-            }
-        }
-
         let Some(document) = self.snapshot.clone() else {
             return;
         };
-        let (sender, receiver) = mpsc::channel();
-        let (format, repaint) = (self.format.clone(), ctx.clone());
+        let format = self.format.clone();
         let keeps_profile = !self.cached_losses.contains(&Loss::ColorProfile);
-        let spawned = thread::Builder::new()
-            .name("save-estimate".into())
-            .spawn(move || {
-                // Declared before `sender` so `sender` drops first on unwind,
-                // guaranteeing `poll()` observes `Disconnected` when woken.
-                let _repaint = RepaintOnDrop(repaint);
-                let sender = sender;
-                // The dialog may have closed meanwhile.
-                let _ = sender.send(estimate(&format, &document, keeps_profile));
-                drop(sender);
-            });
-        match spawned {
-            Ok(_) => self.running = Some((self.generation, receiver)),
-            Err(error) => self.error = Some(i18n::error_message(&error)),
+        let task = BackgroundTask::spawn("save-estimate", ctx.clone(), move |_| {
+            estimate(&format, &document, keeps_profile)
+        });
+        if let Some(error) = task.spawn_error() {
+            self.error = Some(i18n::error_message(&io::Error::other(error.to_owned())));
+        } else {
+            self.running = Some((self.generation, task));
         }
         self.changed_at = None;
     }
 
     /// Collects a finished estimate and starts the next one when due.
     pub fn poll(&mut self, ctx: &egui::Context) {
-        if let Some((generation, receiver)) = &self.running {
-            match receiver.try_recv() {
-                Ok(estimate) => {
-                    if *generation == self.generation {
+        if let Some((generation, mut task)) = self.running.take() {
+            match task.poll() {
+                TaskPoll::Running => self.running = Some((generation, task)),
+                TaskPoll::Done(estimate) => {
+                    if generation == self.generation {
                         self.apply(ctx, estimate);
                     }
-                    self.running = None;
                 }
-                Err(TryRecvError::Disconnected) => {
-                    if *generation == self.generation {
-                        self.error = Some(tr("operation-failed").to_owned());
+                TaskPoll::Cancelled => {}
+                TaskPoll::Failed(error) => {
+                    if generation == self.generation {
+                        self.error =
+                            Some(if error.as_str() == "background task exited unexpectedly" {
+                                tr("operation-failed").to_owned()
+                            } else {
+                                error
+                            });
                     }
-                    self.running = None;
                 }
-                Err(TryRecvError::Empty) => {}
             }
         }
         // One estimate at a time, so that a long drag doesn't pile them up.
@@ -536,6 +529,7 @@ pub enum SaveDialogAction {
 mod tests {
     use std::io::Write;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
 
     use super::*;
     use openpaintr_codecs::{
@@ -718,7 +712,7 @@ mod tests {
         // must NOT set self.error or permanently block Save.
         let (tx, rx) = mpsc::channel();
         drop(tx);
-        dialog.running = Some((dialog.generation - 1, rx));
+        dialog.running = Some((dialog.generation - 1, BackgroundTask::from_receiver(rx)));
         dialog.changed_at = None;
         dialog.poll(&ctx);
         assert!(
@@ -730,7 +724,7 @@ mod tests {
         // Simulate the current worker disconnecting: MUST set localized error.
         let (tx, rx) = mpsc::channel();
         drop(tx);
-        dialog.running = Some((dialog.generation, rx));
+        dialog.running = Some((dialog.generation, BackgroundTask::from_receiver(rx)));
         dialog.poll(&ctx);
         assert!(
             dialog.error.is_some(),
@@ -969,7 +963,7 @@ mod tests {
                 preview: None,
             })
             .ok();
-        dialog.running = Some((stale, receiver));
+        dialog.running = Some((stale, BackgroundTask::from_receiver(receiver)));
         dialog.poll(&ctx);
         assert_eq!(dialog.encoded, None, "a stale estimate is dropped");
         assert!(dialog.error.is_none());

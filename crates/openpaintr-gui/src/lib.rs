@@ -3,6 +3,7 @@
 #![deny(unsafe_code)]
 
 mod app_settings;
+mod background;
 mod canvas;
 mod clipboard;
 mod clipboard_actions;

@@ -15,6 +15,8 @@ pub struct Clipboard {
     /// What the operating system needs beyond `arboard`.
     desktop: SystemClipboard,
     local: Option<Image>,
+    /// A hash of the pixels of `local`, used to reject other images quickly.
+    local_hash: Option<u64>,
     /// The color profile of the document `local` was copied from; empty for none.
     local_profile: Vec<u8>,
     /// The state that the layer `local` was cut from in part has after the cut.
@@ -43,6 +45,7 @@ impl Clipboard {
             system: None,
             desktop: SystemClipboard::new(),
             local: None,
+            local_hash: None,
             local_profile: Vec::new(),
             local_cut: None,
             exported: None,
@@ -99,7 +102,9 @@ impl Clipboard {
         // What the system holds is worth keeping only where it differs from the
         // pixels of `image`; a hash of those pixels tells them apart.
         let kept = (converted && srgb != image.pixels).then(|| fingerprint(image.size, &srgb));
+        let local_hash = fingerprint(image.size, &image.pixels);
         self.local = Some(image);
+        self.local_hash = Some(local_hash);
         self.local_profile = profile;
         self.local_cut = None;
         self.exported = kept;
@@ -131,13 +136,14 @@ impl Clipboard {
     /// pixels are compared: another program that put the very same pixels
     /// counts as this one.
     fn is_local(&self, size: Point, pixels: &[Pixel]) -> bool {
-        self.local.as_ref().is_some_and(|local| {
-            local.size == size
-                && self.exported.map_or_else(
-                    || local.pixels == pixels,
-                    |hash| hash == fingerprint(size, pixels),
-                )
-        })
+        let Some(local) = self.local.as_ref() else {
+            return false;
+        };
+        if local.size != size {
+            return false;
+        }
+        let hash = fingerprint(size, pixels);
+        self.exported == Some(hash) || (self.local_hash == Some(hash) && local.pixels == pixels)
     }
 
     /// Records that the image just put was cut with partly covered pixels,
@@ -152,6 +158,7 @@ impl Clipboard {
         self.local_cut.filter(|_| {
             self.local.as_ref().is_some_and(|local| {
                 local.size == image.size
+                    && self.local_hash == Some(fingerprint(image.size, &image.pixels))
                     && local.origin == image.origin
                     && local.pixels == image.pixels
             })
@@ -164,7 +171,11 @@ impl Clipboard {
     pub fn profile_of(&self, image: &Image) -> Vec<u8> {
         self.local
             .as_ref()
-            .filter(|local| local.size == image.size && local.pixels == image.pixels)
+            .filter(|local| {
+                local.size == image.size
+                    && self.local_hash == Some(fingerprint(image.size, &image.pixels))
+                    && local.pixels == image.pixels
+            })
             .map_or_else(Vec::new, |_| self.local_profile.clone())
     }
 
@@ -296,5 +307,35 @@ mod tests {
         assert_eq!(back.origin, image().origin);
         assert_eq!(back.pixels, image().pixels);
         Ok(())
+    }
+
+    #[test]
+    fn local_hash_rejects_different_pixels_of_the_same_size() {
+        let mut clipboard = Clipboard::new();
+        clipboard.put_with_profile(image(), BuiltinProfile::DisplayP3.bytes().to_vec());
+        clipboard.mark_cut(42);
+        let mut different = image();
+        different.pixels[0] = Pixel([1, 2, 3, 4]);
+        assert_ne!(
+            fingerprint(different.size, &different.pixels),
+            fingerprint(image().size, &image().pixels)
+        );
+
+        assert!(!clipboard.is_local(different.size, &different.pixels));
+        assert_eq!(clipboard.cut_of(&different), None);
+        assert!(clipboard.profile_of(&different).is_empty());
+    }
+
+    #[test]
+    fn local_hash_keeps_exact_identical_pixels() {
+        let mut clipboard = Clipboard::new();
+        let profile = BuiltinProfile::DisplayP3.bytes().to_vec();
+        clipboard.put_with_profile(image(), profile.clone());
+        clipboard.mark_cut(42);
+        let identical = image();
+
+        assert!(clipboard.is_local(identical.size, &identical.pixels));
+        assert_eq!(clipboard.cut_of(&identical), Some(42));
+        assert_eq!(clipboard.profile_of(&identical), profile);
     }
 }

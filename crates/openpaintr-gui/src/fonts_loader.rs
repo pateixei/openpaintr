@@ -6,17 +6,11 @@ use std::{sync::mpsc, thread};
 use eframe::egui;
 use openpaintr_engine::installed_fonts::{Discovery, discover};
 
+use crate::background::RepaintOnDrop;
+
 /// Starts the search and returns the channel that receives its result once,
 /// requesting one repaint when it finishes.
 pub fn spawn(ctx: egui::Context) -> mpsc::Receiver<Discovery> {
-    struct RepaintOnDrop(egui::Context);
-
-    impl Drop for RepaintOnDrop {
-        fn drop(&mut self) {
-            self.0.request_repaint();
-        }
-    }
-
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         let _repaint = RepaintOnDrop(ctx);

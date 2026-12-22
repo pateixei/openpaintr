@@ -16,6 +16,7 @@ use openpaintr_plugins::{
 };
 
 use super::plugin_text::{Catalogs, PluginTexts};
+use crate::background::RepaintOnDrop;
 
 /// What the background load produced.
 pub struct Loaded {
@@ -33,14 +34,6 @@ pub enum Problem {
 /// Starts the load and returns the channel that receives its result once,
 /// requesting one repaint when the background load finishes.
 pub fn spawn(ctx: egui::Context) -> mpsc::Receiver<Loaded> {
-    struct RepaintOnDrop(egui::Context);
-
-    impl Drop for RepaintOnDrop {
-        fn drop(&mut self) {
-            self.0.request_repaint();
-        }
-    }
-
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         // Declared before `sender` so `sender` drops first on unwind,
