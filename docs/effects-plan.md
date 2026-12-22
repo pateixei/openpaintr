@@ -101,7 +101,7 @@ Runs beside steps 2 and 3, and must land before step 9 of the engine plan freeze
 
 The rest of wave 1, then one step per wave. Each is signed off on its own.
 
-*Progress of wave 1, December 10, 2026.* The other five effects are packages in `sdk/effects/`, each with its own reference test in `crates/openpaintr-plugins/tests/`, a tiles test, and a selection test:
+*Progress of wave 1, December 10, 2026.* The other five effects are packages in `sdk/effects/`, each with its own reference test in `crates/openpaintr-plugins/tests/effects/`, a tiles test, and a selection test:
 
 | Effect | Package | Model fitted to the references | Cases within the target |
 | --- | --- | --- | --- |
@@ -229,7 +229,7 @@ Not written yet, because no quick model came close: Sketch Blur (directional str
 
 ## 7. Accepted differences
 
-The project owner accepted these differences from Paint.NET 5.2 on December 19, 2026, when the roadmap's fidelity item was narrowed to the six effects whose difference is visible. They are the tolerance tables of `crates/openpaintr-plugins/tests/effect_*.rs` on December 16, 2026, against the target of [section 5](#5-acceptance-criteria-of-each-effect). The tests keep these tolerances, which are not loosened.
+The project owner accepted these differences from Paint.NET 5.2 on December 19, 2026, when the roadmap's fidelity item was narrowed to the six effects whose difference is visible. They are the tolerance tables of `crates/openpaintr-plugins/tests/effects/effect_*.rs` on December 16, 2026, against the target of [section 5](#5-acceptance-criteria-of-each-effect). The tests keep these tolerances, which are not loosened.
 
 *Small differences.* Some means above 0.5, none above 4:
 

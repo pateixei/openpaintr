@@ -79,6 +79,10 @@ sha2 = { version = "0.10.9", default-features = false }
 [profile.release]
 codegen-units = 1
 
+# Keep line numbers for stack traces while cutting dev/test disk usage sharply.
+[profile.dev]
+debug = "line-tables-only"
+
 # Optimize external dependencies in dev/test builds so codec, raster, and GUI
 # tests run quickly and JFLib's 1 MB worker stacks never overflow, while
 # keeping workspace crates at opt-level 0 for fast incremental rebuilds.

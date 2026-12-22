@@ -112,8 +112,12 @@ def scope_ok(path):
             path, "sdk/effects/*/i18n/*.json"
         )
     if task == "scaffold-effect":
-        return path.startswith("sdk/effects/") or fnmatch.fnmatch(
-            path, "crates/openpaintr-plugins/tests/effect_*.rs"
+        return (
+            path.startswith("sdk/effects/")
+            or path == "crates/openpaintr-plugins/tests/effects/mod.rs"
+            or fnmatch.fnmatch(
+                path, "crates/openpaintr-plugins/tests/effects/effect_*.rs"
+            )
         )
     if task == "docs":
         return path.startswith("docs/") or path.endswith(".md")
@@ -412,7 +416,7 @@ else
     cargo test --locked -p "$c" --tests
   done
   if [[ ${#TOUCHED_EFFECTS[@]} -gt 0 ]]; then
-    cargo test --locked -p openpaintr-plugins --test builtin
+    cargo test --locked -p openpaintr-plugins --test plugin_suite suite::builtin::
   fi
 fi
 
