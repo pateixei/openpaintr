@@ -1,0 +1,48 @@
+[package]
+name = "openpaintr-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+openpaintr-core = { path = "../crates/openpaintr-core", default-features = false }
+openpaintr-codecs = { path = "../crates/openpaintr-codecs", default-features = false }
+openpaintr-plugins = { path = "../crates/openpaintr-plugins" }
+
+[[bin]]
+name = "codec_decode"
+path = "fuzz_targets/codec_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pdn_decode"
+path = "fuzz_targets/pdn_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "icc_profile"
+path = "fuzz_targets/icc_profile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "plugin_package"
+path = "fuzz_targets/plugin_package.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
