@@ -55,6 +55,13 @@ fn custom_params(id: &str) -> ParamBag {
         "openpaintr.brightness_contrast" => ParamBag::new()
             .with("brightness", ParamValue::Int(35))
             .with("contrast", ParamValue::Int(-40)),
+        "openpaintr.curves" => ParamBag::new().with("mode", ParamValue::Choice(0)).with(
+            "luminosity",
+            ParamValue::Curve(
+                openpaintr_engine::operations::CurvePoints::new(&[(0, 0), (128, 176), (255, 255)])
+                    .expect("valid curve"),
+            ),
+        ),
         "openpaintr.exposure" => ParamBag::new().with("exposure", ParamValue::Int(85)),
         "openpaintr.hue_saturation" => ParamBag::new()
             .with("hue", ParamValue::Int(45))
@@ -120,6 +127,10 @@ const EXPECTED: &[(&str, &str, u64)] = &[
         "custom/selected",
         0x08323e246b15e552,
     ),
+    ("openpaintr.curves", "default/full", 0xb556e589df311c2e),
+    ("openpaintr.curves", "default/selected", 0x9ecd155bdd743b35),
+    ("openpaintr.curves", "custom/full", 0x84c03f343ca43dd1),
+    ("openpaintr.curves", "custom/selected", 0x38a0c34d7e4566a2),
     ("openpaintr.exposure", "default/full", 0xda0f8749e5a6b317),
     (
         "openpaintr.exposure",

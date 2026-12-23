@@ -68,6 +68,15 @@ fn builtin_registry_entries_and_descriptors_match_golden() {
             30,
         ),
         desc(
+            "openpaintr.curves",
+            "curves",
+            "adjustments.curves",
+            &["Ctrl+Shift+M"],
+            &["Ctrl+M"],
+            DialogKind::Native(NativeDialog::Curves),
+            35,
+        ),
+        desc(
             "openpaintr.exposure",
             "exposure",
             "adjustments.exposure",
