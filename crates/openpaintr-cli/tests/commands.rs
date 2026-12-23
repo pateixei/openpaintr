@@ -627,6 +627,12 @@ fn operations_lists_each_entry_and_its_parameters() {
          openpaintr.brightness_contrast (adjustment)\n\
          \x20 --param brightness=<-100 to 100> [default: 0]\n\
          \x20 --param contrast=<-100 to 100> [default: 0]\n\
+         openpaintr.curves (adjustment)\n\
+         \x20 --param mode=luminosity|rgb [default: luminosity]\n\
+         \x20 --param luminosity=x:y,x:y,... [default: 0:0,255:255]\n\
+         \x20 --param red=x:y,x:y,... [default: 0:0,255:255]\n\
+         \x20 --param green=x:y,x:y,... [default: 0:0,255:255]\n\
+         \x20 --param blue=x:y,x:y,... [default: 0:0,255:255]\n\
          openpaintr.exposure (adjustment)\n\
          \x20 --param exposure=<-200 to 200> [default: 0]\n\
          openpaintr.hue_saturation (adjustment)\n\
@@ -1304,4 +1310,62 @@ fn cli_supports_version_flag() {
         .expect_err("--version prints version and exits");
     assert_eq!(err.kind(), clap::error::ErrorKind::DisplayVersion);
     assert!(err.to_string().contains(env!("CARGO_PKG_VERSION")));
+}
+
+#[test]
+fn curves_operation_listing_and_apply_match_the_engine() -> io::Result<()> {
+    let entries = operations::Registry::builtin();
+    let listed = operation_list(&entries);
+    for line in [
+        "openpaintr.curves (adjustment)",
+        "  --param mode=luminosity|rgb [default: luminosity]",
+        "  --param luminosity=x:y,x:y,... [default: 0:0,255:255]",
+        "  --param red=x:y,x:y,... [default: 0:0,255:255]",
+        "  --param green=x:y,x:y,... [default: 0:0,255:255]",
+        "  --param blue=x:y,x:y,... [default: 0:0,255:255]",
+    ] {
+        assert!(
+            listed.lines().any(|candidate| candidate == line),
+            "missing {line}"
+        );
+    }
+
+    let scratch = Scratch::new("curves")?;
+    let input = scratch.path("sample.pdn");
+    let bytes = pdn(&sample()?)?;
+    fs::write(&input, &bytes)?;
+    let output = scratch.path("out.pdn");
+    let words = [
+        "apply",
+        "openpaintr.curves",
+        "--param",
+        "mode=luminosity",
+        "--param",
+        "luminosity=0:0,128:64,255:255",
+        "--layer",
+        "0",
+    ];
+    let mut arguments: Vec<&dyn AsRef<std::ffi::OsStr>> =
+        words.iter().map(|word| word as _).collect();
+    arguments.push(&input);
+    arguments.push(&output);
+    invoke(&arguments).map_err(|errors| io::Error::other(errors.join("\n")))?;
+
+    let entry = entries.get("openpaintr.curves").expect("registered");
+    let points: operations::CurvePoints = "0:0,128:64,255:255".parse().expect("curve");
+    let params = operations::ParamBag::new()
+        .with("mode", operations::ParamValue::Choice(0))
+        .with("luminosity", operations::ParamValue::Curve(points));
+    let params = entry.schema().validate(&params)?;
+    let mut editor = Editor::new(opened(&bytes)?);
+    let colors = (Pixel([0, 0, 0, 255]), Pixel([255, 255, 255, 255]), 0);
+    apply_to_editor(
+        &mut editor,
+        entry.as_ref(),
+        colors,
+        &params,
+        &openpaintr_core::CancelToken::default(),
+    )?;
+    assert_eq!(fs::read(&output)?, pdn(&editor.document)?);
+    Ok(())
 }

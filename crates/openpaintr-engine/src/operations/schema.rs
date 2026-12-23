@@ -1,7 +1,7 @@
 //! Declarative parameters of an operation: what the interface renders without
 //! knowing the provider, and the values it collects. Plain data only.
 
-use std::{borrow::Cow, collections::BTreeMap, io};
+use std::{borrow::Cow, collections::BTreeMap, fmt, io, str::FromStr, sync::Arc};
 
 use crate::engine_messages::{INVALID_OPERATION, INVALID_PARAMETER, invalid_input};
 
@@ -9,8 +9,65 @@ use crate::engine_messages::{INVALID_OPERATION, INVALID_PARAMETER, invalid_input
 /// entries that a package describes.
 pub type Text = Cow<'static, str>;
 
+/// An immutable curve through integer control points. The first and last
+/// x coordinates are fixed at the ends of the 0..=255 input range.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CurvePoints(Arc<[(u8, u8)]>);
+
+impl CurvePoints {
+    /// Checks and copies control points into immutable shared storage.
+    pub fn new(points: &[(u8, u8)]) -> Option<Self> {
+        let valid = points.len() >= 2
+            && points.first().is_some_and(|point| point.0 == 0)
+            && points.last().is_some_and(|point| point.0 == 255)
+            && points.windows(2).all(|pair| pair[0].0 < pair[1].0);
+        valid.then(|| Self(Arc::from(points)))
+    }
+
+    pub fn points(&self) -> &[(u8, u8)] {
+        &self.0
+    }
+}
+
+impl Default for CurvePoints {
+    fn default() -> Self {
+        Self::new(&[(0, 0), (255, 255)]).expect("the identity curve is valid")
+    }
+}
+
+impl FromStr for CurvePoints {
+    type Err = ();
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let points = text
+            .trim()
+            .split(',')
+            .map(|point| {
+                let (x, y) = point.trim().split_once(':').ok_or(())?;
+                Ok((
+                    x.trim().parse::<u8>().map_err(|_| ())?,
+                    y.trim().parse::<u8>().map_err(|_| ())?,
+                ))
+            })
+            .collect::<Result<Vec<_>, ()>>()?;
+        Self::new(&points).ok_or(())
+    }
+}
+
+impl fmt::Display for CurvePoints {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, (x, y)) in self.points().iter().enumerate() {
+            if index != 0 {
+                formatter.write_str(",")?;
+            }
+            write!(formatter, "{x}:{y}")?;
+        }
+        Ok(())
+    }
+}
+
 /// One parameter value.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ParamValue {
     Float(f32),
     Int(i32),
@@ -19,6 +76,7 @@ pub enum ParamValue {
     Choice(u32),
     Seed(u64),
     Pair(f32, f32),
+    Curve(CurvePoints),
 }
 
 /// The values of an operation's parameters, by control key.
@@ -40,39 +98,52 @@ impl ParamBag {
     }
 
     pub fn get(&self, key: &str) -> Option<ParamValue> {
-        self.0.get(key).copied()
+        self.0.get(key).cloned()
+    }
+
+    pub fn get_ref(&self, key: &str) -> Option<&ParamValue> {
+        self.0.get(key)
     }
 
     pub fn float(&self, key: &str) -> Option<f32> {
-        match self.get(key)? {
-            ParamValue::Float(value) => Some(value),
+        match self.get_ref(key)? {
+            ParamValue::Float(value) => Some(*value),
             _ => None,
         }
     }
 
     pub fn int(&self, key: &str) -> Option<i32> {
-        match self.get(key)? {
-            ParamValue::Int(value) => Some(value),
+        match self.get_ref(key)? {
+            ParamValue::Int(value) => Some(*value),
             _ => None,
         }
     }
 
     pub fn bool(&self, key: &str) -> Option<bool> {
-        match self.get(key)? {
-            ParamValue::Bool(value) => Some(value),
+        match self.get_ref(key)? {
+            ParamValue::Bool(value) => Some(*value),
             _ => None,
         }
     }
 
     pub fn pair(&self, key: &str) -> Option<(f32, f32)> {
+        match self.get_ref(key)? {
+            ParamValue::Pair(x, y) => Some((*x, *y)),
+            _ => None,
+        }
+    }
+
+    pub fn curve(&self, key: &str) -> Option<CurvePoints> {
         match self.get(key)? {
-            ParamValue::Pair(x, y) => Some((x, y)),
+            ParamValue::Curve(curve) => Some(curve),
             _ => None,
         }
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, ParamValue)> {
-        self.0.iter().map(|(key, value)| (key.as_ref(), *value))
+        self.0
+            .iter()
+            .map(|(key, value)| (key.as_ref(), value.clone()))
     }
 }
 
@@ -152,6 +223,9 @@ pub enum ControlKind {
         max: (f32, f32),
         default: (f32, f32),
     },
+    Curve {
+        default: CurvePoints,
+    },
 }
 
 impl ControlKind {
@@ -165,6 +239,7 @@ impl ControlKind {
             Self::Seed { default } => ParamValue::Seed(*default),
             Self::Angle { default, .. } => ParamValue::Float(*default),
             Self::CenterOffset { default, .. } => ParamValue::Pair(default.0, default.1),
+            Self::Curve { default } => ParamValue::Curve(default.clone()),
         }
     }
 
@@ -215,6 +290,7 @@ impl ControlKind {
                 Some(ParamValue::Rgba(rgba))
             }
             Self::Seed { .. } => text.parse().ok().map(ParamValue::Seed),
+            Self::Curve { .. } => text.parse().ok().map(ParamValue::Curve),
             Self::CenterOffset { min, max, .. } => {
                 let (x_text, y_text) = text.split_once(',')?;
                 let x: f32 = x_text.trim().parse().ok()?;
@@ -239,16 +315,17 @@ impl ControlKind {
             (Self::Int { min, max, .. }, ParamValue::Int(value)) => {
                 Some(ParamValue::Int(value.clamp(*min, *max)))
             }
-            (Self::Checkbox { .. }, ParamValue::Bool(_))
-            | (Self::Seed { .. }, ParamValue::Seed(_)) => Some(value),
+            (Self::Checkbox { .. }, ParamValue::Bool(value)) => Some(ParamValue::Bool(value)),
+            (Self::Seed { .. }, ParamValue::Seed(value)) => Some(ParamValue::Seed(value)),
             (Self::Choice { option_keys, .. }, ParamValue::Choice(index))
                 if (index as usize) < option_keys.len() =>
             {
-                Some(value)
+                Some(ParamValue::Choice(index))
             }
             (Self::Color { alpha, .. }, ParamValue::Rgba([r, g, b, a])) => {
                 Some(ParamValue::Rgba([r, g, b, if *alpha { a } else { 255 }]))
             }
+            (Self::Curve { .. }, ParamValue::Curve(curve)) => Some(ParamValue::Curve(curve)),
             (Self::CenterOffset { min, max, .. }, ParamValue::Pair(x, y))
                 if x.is_finite() && y.is_finite() =>
             {
@@ -350,7 +427,8 @@ impl UiSchema {
                     }
                     ControlKind::Checkbox { .. }
                     | ControlKind::Color { .. }
-                    | ControlKind::Seed { .. } => true,
+                    | ControlKind::Seed { .. }
+                    | ControlKind::Curve { .. } => true,
                 };
             if !valid_kind {
                 return Err(invalid_input(INVALID_OPERATION));
@@ -359,9 +437,9 @@ impl UiSchema {
         for control in by_key.values() {
             if let Some((target_key, expected)) = &control.enabled_if {
                 let valid = target_key.as_ref() != control.key.as_ref()
-                    && by_key
-                        .get(target_key.as_ref())
-                        .is_some_and(|target| target.kind.accept(*expected) == Some(*expected));
+                    && by_key.get(target_key.as_ref()).is_some_and(|target| {
+                        target.kind.accept(expected.clone()) == Some(expected.clone())
+                    });
                 if !valid {
                     return Err(invalid_input(INVALID_OPERATION));
                 }
@@ -422,7 +500,7 @@ fn linked_groups_sound(nodes: &[UiNode], depth: usize, max_depth: usize) -> bool
 fn linked_numbers_match(nodes: &[UiNode], number_is_int: &mut Option<bool>) -> bool {
     for node in nodes {
         let ok = match node {
-            UiNode::Control(control) => match control.kind {
+            UiNode::Control(control) => match &control.kind {
                 ControlKind::Int { .. } => *number_is_int.get_or_insert(true),
                 ControlKind::Float { .. } | ControlKind::Angle { .. } => {
                     !*number_is_int.get_or_insert(false)
@@ -433,7 +511,7 @@ fn linked_numbers_match(nodes: &[UiNode], number_is_int: &mut Option<bool>) -> b
                 linked_numbers_match(children, number_is_int)
             }
             UiNode::Linked { toggle, children } => {
-                let toggle_ok = match toggle.kind {
+                let toggle_ok = match &toggle.kind {
                     ControlKind::Int { .. } => *number_is_int.get_or_insert(true),
                     ControlKind::Float { .. } | ControlKind::Angle { .. } => {
                         !*number_is_int.get_or_insert(false)
@@ -995,5 +1073,38 @@ mod tests {
             }],
         };
         assert!(linked_angle_and_int.check().is_err());
+    }
+}
+
+#[cfg(test)]
+mod curve_points_tests {
+    use super::*;
+
+    #[test]
+    fn curve_points_validate_and_round_trip() {
+        let invalid: &[&[(u8, u8)]] = &[
+            &[],
+            &[(0, 0)],
+            &[(1, 0), (255, 255)],
+            &[(0, 0), (254, 255)],
+            &[(0, 0), (10, 20), (10, 30), (255, 255)],
+            &[(0, 0), (20, 20), (10, 10), (255, 255)],
+        ];
+        for points in invalid {
+            assert!(CurvePoints::new(points).is_none(), "{points:?}");
+        }
+        let parsed: CurvePoints = "0:0,128:64,255:255".parse().expect("valid curve");
+        assert_eq!(parsed.to_string(), "0:0,128:64,255:255");
+        assert_eq!(parsed.points(), &[(0, 0), (128, 64), (255, 255)]);
+        assert_eq!(CurvePoints::default().to_string(), "0:0,255:255");
+        let kind = ControlKind::Curve {
+            default: CurvePoints::default(),
+        };
+        assert_eq!(
+            kind.parse("0:0,128:64,255:255"),
+            Some(ParamValue::Curve(parsed))
+        );
+        assert!(kind.parse("0:0,256:64,255:255").is_none());
+        assert!(kind.parse("0:0,128:64").is_none());
     }
 }

@@ -822,5 +822,11 @@
   "font-search": "搜索字体",
   "font-no-match": "没有匹配的字体",
   "font-missing-mark": "{0}（未安装）",
-  "text-font-missing": "字体“{0}”未安装，重新安装之前将使用默认字体。"
+  "text-font-missing": "字体“{0}”未安装，重新安装之前将使用默认字体。",
+  "curves": "曲线",
+  "curves-mode": "传递映射",
+  "curves-luminosity": "亮度",
+  "curves-rgb": "RGB",
+  "curves-coordinates": "({0}, {1})",
+  "mouse.curves.remove_point": "曲线网格 · 删除控制点"
 }

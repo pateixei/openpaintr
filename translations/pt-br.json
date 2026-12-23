@@ -822,5 +822,11 @@
   "font-search": "Buscar fontes",
   "font-no-match": "Nenhuma fonte corresponde",
   "font-missing-mark": "{0} (não instalada)",
-  "text-font-missing": "A fonte “{0}” não está instalada. A fonte padrão é usada até que ela seja instalada novamente."
+  "text-font-missing": "A fonte “{0}” não está instalada. A fonte padrão é usada até que ela seja instalada novamente.",
+  "curves": "Curvas",
+  "curves-mode": "Mapa de transferência",
+  "curves-luminosity": "Luminosidade",
+  "curves-rgb": "RGB",
+  "curves-coordinates": "({0}, {1})",
+  "mouse.curves.remove_point": "Grade de curvas · remover ponto de controle"
 }

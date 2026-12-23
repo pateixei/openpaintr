@@ -162,7 +162,7 @@ const TOLERANCES: &[Tolerance] = &[
 fn params(values: &[(&str, ParamValue)]) -> ParamBag {
     let mut bag = ParamBag::new();
     for (key, value) in values {
-        bag.set((*key).to_owned(), *value);
+        bag.set((*key).to_owned(), value.clone());
     }
     bag
 }

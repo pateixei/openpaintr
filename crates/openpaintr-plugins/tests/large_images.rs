@@ -37,7 +37,7 @@ fn run(
     let loaded = kernel::load(package)?;
     let mut bag = ParamBag::new();
     for (key, value) in values {
-        bag.set((*key).to_owned(), *value);
+        bag.set((*key).to_owned(), value.clone());
     }
     let input = noise();
     let output = apply(

@@ -13,6 +13,7 @@ mod colors;
 mod command_bar;
 mod commands;
 mod credits;
+mod curves_dialog;
 mod dialog_chrome;
 mod dialogs;
 mod file_actions;

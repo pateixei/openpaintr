@@ -822,5 +822,11 @@
   "font-search": "Cerca font",
   "font-no-match": "Nessun font corrisponde",
   "font-missing-mark": "{0} (non installato)",
-  "text-font-missing": "Il font «{0}» non è installato. Si usa il font predefinito finché non viene reinstallato."
+  "text-font-missing": "Il font «{0}» non è installato. Si usa il font predefinito finché non viene reinstallato.",
+  "curves": "Curve",
+  "curves-mode": "Mappa di trasferimento",
+  "curves-luminosity": "Luminosità",
+  "curves-rgb": "RGB",
+  "curves-coordinates": "({0}, {1})",
+  "mouse.curves.remove_point": "Griglia delle curve · rimuovi punto di controllo"
 }

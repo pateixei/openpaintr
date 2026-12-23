@@ -639,6 +639,9 @@
             "canvas.corner_resize": {
               "$ref": "#/$defs/bindings"
             },
+            "curves.remove_point": {
+              "$ref": "#/$defs/bindings"
+            },
             "effects.repeat": {
               "$ref": "#/$defs/bindings"
             },
@@ -649,6 +652,9 @@
               "$ref": "#/$defs/bindings"
             },
             "adjustments.brightness_contrast": {
+              "$ref": "#/$defs/bindings"
+            },
+            "adjustments.curves": {
               "$ref": "#/$defs/bindings"
             },
             "adjustments.exposure": {

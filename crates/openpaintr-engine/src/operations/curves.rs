@@ -5,7 +5,19 @@
 //! it. The arithmetic is plain double precision, so every system computes the
 //! same bits.
 
-use openpaintr_core::Pixel;
+use std::io;
+
+use openpaintr_core::{CancelToken, Pixel};
+
+use super::{
+    host::{OperationContext, TileView},
+    registry::{Operation, OperationDescriptor},
+    schema::{ControlKind, ControlSpec, CurvePoints, ParamBag, ParamValue, UiNode, UiSchema},
+};
+use crate::engine_messages::{INVALID_PARAMETER, invalid_input};
+
+const CHANNELS: [&str; 3] = ["red", "green", "blue"];
+const RGB_TABLE_BYTES: usize = 3 * 256;
 
 /// The weights of the red, green, and blue channels in a pixel's luminosity.
 const LUMINOSITY_WEIGHTS: [f64; 3] = [0.299, 0.587, 0.114];
@@ -43,6 +55,16 @@ impl Curve {
         })
     }
 
+    /// Converts the immutable integer representation to the low-level spline.
+    pub fn from_points(points: &CurvePoints) -> Option<Self> {
+        let points: Vec<(f64, f64)> = points
+            .points()
+            .iter()
+            .map(|&(x, y)| (f64::from(x), f64::from(y)))
+            .collect();
+        Self::new(&points)
+    }
+
     /// The spline's value at `x`. Beyond the first and the last point, the
     /// curve continues at the height of the nearest of them.
     pub fn eval(&self, x: f64) -> f64 {
@@ -72,6 +94,21 @@ impl Curve {
     }
 }
 
+/// Applies three independent curves to straight pixels in RGB mode. Each
+/// channel gets its own lookup table, computed once for this pixel slice.
+pub fn apply_curves_rgb(pixels: &mut [Pixel], curves: &[Curve; 3]) {
+    let tables = std::array::from_fn(|channel| curves[channel].table());
+    apply_rgb_tables(pixels, &tables);
+}
+
+pub(crate) fn apply_rgb_tables(pixels: &mut [Pixel], tables: &[[u8; 256]; 3]) {
+    for pixel in pixels {
+        for channel in 0..3 {
+            pixel.0[channel] = tables[channel][usize::from(pixel.0[channel])];
+        }
+    }
+}
+
 /// Applies `curve` to straight (not premultiplied) pixels in `mode`. Alpha is
 /// never changed.
 pub fn apply_curves(pixels: &mut [Pixel], curve: &Curve, mode: CurveMode) {
@@ -96,7 +133,7 @@ pub fn apply_curves(pixels: &mut [Pixel], curve: &Curve, mode: CurveMode) {
 
 /// The pixel with its luminosity moved to the height the curve gives it, and
 /// its color brought back into range by [`clip_color`].
-fn luminosity_pixel(pixel: Pixel, curve: &Curve) -> Pixel {
+pub(super) fn luminosity_pixel(pixel: Pixel, curve: &Curve) -> Pixel {
     let [r, g, b, alpha] = pixel.0;
     let color = [r, g, b].map(|channel| f64::from(channel) / 255.0);
     let lum = luminosity(color);
@@ -183,6 +220,137 @@ fn natural_second_derivatives(points: &[(f64, f64)]) -> Vec<f64> {
         seconds[r + 1] = below;
     }
     seconds
+}
+
+/// The five native Curves parameters. Channel selection is interface state,
+/// not part of the operation's parameter bag.
+pub(super) fn schema() -> UiSchema {
+    let mut nodes = vec![UiNode::Control(ControlSpec {
+        key: "mode".into(),
+        label_key: "curves-mode".into(),
+        enabled_if: None,
+        kind: ControlKind::Choice {
+            default: 0,
+            option_keys: vec!["luminosity".into(), "rgb".into()],
+        },
+    })];
+    nodes.push(UiNode::Control(ControlSpec {
+        key: "luminosity".into(),
+        label_key: "curves-luminosity".into(),
+        enabled_if: None,
+        kind: ControlKind::Curve {
+            default: CurvePoints::default(),
+        },
+    }));
+    nodes.extend(CHANNELS.iter().map(|channel| {
+        UiNode::Control(ControlSpec {
+            key: (*channel).into(),
+            label_key: (*channel).into(),
+            enabled_if: None,
+            kind: ControlKind::Curve {
+                default: CurvePoints::default(),
+            },
+        })
+    }));
+    UiSchema { nodes }
+}
+
+pub(super) struct Curves {
+    pub(super) descriptor: OperationDescriptor,
+    pub(super) schema: UiSchema,
+}
+
+fn read_curve(params: &ParamBag, key: &str) -> Option<Curve> {
+    match params.get_ref(key)? {
+        ParamValue::Curve(points) => Curve::from_points(points),
+        _ => None,
+    }
+}
+
+fn read(params: &ParamBag) -> Option<(u32, [Curve; 4])> {
+    let mode = match params.get_ref("mode")? {
+        ParamValue::Choice(mode) => *mode,
+        _ => return None,
+    };
+    Some((
+        mode,
+        [
+            read_curve(params, "luminosity")?,
+            read_curve(params, "red")?,
+            read_curve(params, "green")?,
+            read_curve(params, "blue")?,
+        ],
+    ))
+}
+
+fn invalid_parameters() -> io::Error {
+    invalid_input(INVALID_PARAMETER)
+}
+
+impl Operation for Curves {
+    fn descriptor(&self) -> &OperationDescriptor {
+        &self.descriptor
+    }
+
+    fn schema(&self) -> &UiSchema {
+        &self.schema
+    }
+
+    fn precompute(&self, _: &OperationContext, params: &ParamBag) -> io::Result<Option<Vec<u8>>> {
+        let (mode, curves) = read(params).ok_or_else(invalid_parameters)?;
+        match mode {
+            0 => Ok(None),
+            1 => {
+                let tables: [[u8; 256]; 3] =
+                    std::array::from_fn(|channel| curves[channel + 1].table());
+                Ok(Some(tables.concat()))
+            }
+            _ => Err(invalid_parameters()),
+        }
+    }
+
+    fn render_tile(
+        &self,
+        _: &OperationContext,
+        params: &ParamBag,
+        reduction: Option<&[u8]>,
+        src: &TileView<'_>,
+        out: &mut [Pixel],
+        _cancel: &CancelToken,
+    ) -> io::Result<()> {
+        let (mode, curves) = read(params).ok_or_else(invalid_parameters)?;
+        for (out, &pixel) in out.iter_mut().zip(src.pixels) {
+            *out = pixel;
+        }
+        match mode {
+            0 => {
+                for pixel in out {
+                    *pixel = luminosity_pixel(*pixel, &curves[0]);
+                }
+                Ok(())
+            }
+            1 => {
+                let fallback;
+                let tables = match reduction.filter(|bytes| bytes.len() == RGB_TABLE_BYTES) {
+                    Some(bytes) => {
+                        fallback = [
+                            <[u8; 256]>::try_from(&bytes[0..256]).expect("red table"),
+                            <[u8; 256]>::try_from(&bytes[256..512]).expect("green table"),
+                            <[u8; 256]>::try_from(&bytes[512..768]).expect("blue table"),
+                        ];
+                        &fallback
+                    }
+                    None => {
+                        fallback = std::array::from_fn(|channel| curves[channel + 1].table());
+                        &fallback
+                    }
+                };
+                apply_rgb_tables(out, tables);
+                Ok(())
+            }
+            _ => Err(invalid_parameters()),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -532,5 +700,43 @@ mod tests {
             0.02,
             true,
         );
+    }
+}
+
+#[cfg(test)]
+mod native_tests {
+    use super::*;
+    use crate::operations::{DialogKind, NativeDialog, Registry};
+
+    #[test]
+    fn rgb_curves_have_independent_lookup_tables() {
+        let red = Curve::new(&[(0.0, 255.0), (255.0, 0.0)]).expect("invert");
+        let green = Curve::new(&[(0.0, 0.0), (255.0, 255.0)]).expect("identity");
+        let blue = Curve::new(&[(0.0, 40.0), (255.0, 200.0)]).expect("blue");
+        let mut pixels = vec![Pixel([10, 20, 30, 40])];
+        apply_curves_rgb(&mut pixels, &[red, green, blue]);
+        assert_eq!(pixels, [Pixel([245, 20, 59, 40])]);
+    }
+
+    #[test]
+    fn curves_are_registered_with_five_parameters_and_default_shortcuts() {
+        let registry = Registry::builtin();
+        let entry = registry.get("openpaintr.curves").expect("registered");
+        let descriptor = entry.descriptor();
+        assert_eq!(descriptor.order, 35);
+        assert_eq!(descriptor.dialog, DialogKind::Native(NativeDialog::Curves));
+        assert_eq!(
+            descriptor.shortcut_action.as_deref(),
+            Some("adjustments.curves")
+        );
+        assert_eq!(descriptor.shortcuts.paint_net[0].as_ref(), "Ctrl+Shift+M");
+        assert_eq!(descriptor.shortcuts.adobe[0].as_ref(), "Ctrl+M");
+        let keys: Vec<_> = entry
+            .schema()
+            .controls()
+            .map(|control| control.key.as_ref())
+            .collect();
+        assert_eq!(keys, ["mode", "luminosity", "red", "green", "blue"]);
+        assert!(entry.schema().check().is_ok());
     }
 }

@@ -822,5 +822,11 @@
   "font-search": "Schriftarten suchen",
   "font-no-match": "Keine Schriftart passt",
   "font-missing-mark": "{0} (nicht installiert)",
-  "text-font-missing": "Die Schriftart „{0}“ ist nicht installiert. Bis zur erneuten Installation wird die Standardschrift verwendet."
+  "text-font-missing": "Die Schriftart „{0}“ ist nicht installiert. Bis zur erneuten Installation wird die Standardschrift verwendet.",
+  "curves": "Kurven",
+  "curves-mode": "Transferkarte",
+  "curves-luminosity": "Helligkeit",
+  "curves-rgb": "RGB",
+  "curves-coordinates": "({0}, {1})",
+  "mouse.curves.remove_point": "Kurvenraster · Kontrollpunkt entfernen"
 }

@@ -353,6 +353,7 @@ fn the_adjustments_menu_lists_the_native_adjustments_in_order() {
         tr("auto-level").to_owned(),
         tr("black-and-white").to_owned(),
         format!("{}…", tr("brightness-contrast")),
+        format!("{}…", tr("curves")),
         format!("{}…", tr("exposure")),
         format!("{}…", tr("hue-saturation")),
         tr("invert-alpha").to_owned(),
@@ -1374,4 +1375,50 @@ fn plugin_choice_history_and_shortcuts_resolve_package_translations() {
             .has_operation("plugin.test_choice"),
         "open ShortcutDialog draft must receive late-registered plugin actions"
     );
+}
+
+#[test]
+fn curves_native_session_previews_commits_cancels_and_repeats() {
+    let mut driver = TestDriver::new(gray_document());
+    let original = first_pixel(&driver);
+    driver.send_key(egui::Key::M, ctrl_shift());
+    let output = driver.step();
+    assert!(!text_rects(&output, tr("curves-mode")).is_empty());
+    wait_for_preview(&mut driver);
+    let curve = openpaintr_engine::operations::CurvePoints::new(&[(0, 255), (255, 0)])
+        .expect("invert curve");
+    let Some(ActiveSession::Operation(session)) = &mut driver.app.tab_mut().session else {
+        panic!("no Curves session");
+    };
+    session.params.set("luminosity", ParamValue::Curve(curve));
+    let ctx = driver.ctx.clone();
+    session.start_render(&ctx);
+    wait_for_preview(&mut driver);
+    click_text(&mut driver, tr("ok"));
+    driver.step();
+    assert!(driver.app.tab().session.is_none());
+    assert_ne!(first_pixel(&driver), original);
+    assert_eq!(
+        driver.app.tab().editor.history().collect::<Vec<_>>(),
+        ["curves"]
+    );
+    let committed = first_pixel(&driver);
+    driver.send_key(egui::Key::F, ctrl());
+    assert_ne!(first_pixel(&driver), committed);
+    assert_eq!(first_pixel(&driver), original);
+    assert_eq!(
+        driver.app.tab().editor.history().collect::<Vec<_>>(),
+        ["curves", "curves"]
+    );
+    assert_eq!(first_pixel(&driver), original);
+
+    let mut cancel_driver = TestDriver::new(gray_document());
+    let before_cancel = first_pixel(&cancel_driver);
+    cancel_driver.send_key(egui::Key::M, ctrl_shift());
+    wait_for_preview(&mut cancel_driver);
+    click_text(&mut cancel_driver, tr("cancel"));
+    cancel_driver.step();
+    assert!(cancel_driver.app.tab().session.is_none());
+    assert_eq!(first_pixel(&cancel_driver), before_cancel);
+    assert_eq!(cancel_driver.app.tab().editor.history().count(), 0);
 }

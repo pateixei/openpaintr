@@ -254,6 +254,7 @@ fn files_saved_earlier_keep_every_binding() -> io::Result<()> {
         ),
         ("adjustments.hue_saturation", "Ctrl+Shift+U", Some("Ctrl+U")),
         ("adjustments.levels", "Ctrl+L", Some("Ctrl+L")),
+        ("adjustments.curves", "Ctrl+Shift+M", Some("Ctrl+M")),
         ("adjustments.invert_alpha", "Ctrl+Alt+I", None),
     ] {
         assert_eq!(

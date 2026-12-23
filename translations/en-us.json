@@ -822,5 +822,11 @@
   "font-search": "Search fonts",
   "font-no-match": "No font matches",
   "font-missing-mark": "{0} (not installed)",
-  "text-font-missing": "The font “{0}” is not installed. The default font is used until it is installed again."
+  "text-font-missing": "The font “{0}” is not installed. The default font is used until it is installed again.",
+  "curves": "Curves",
+  "curves-mode": "Transfer Map",
+  "curves-luminosity": "Luminosity",
+  "curves-rgb": "RGB",
+  "curves-coordinates": "({0}, {1})",
+  "mouse.curves.remove_point": "Curves grid · remove control point"
 }

@@ -22,5 +22,7 @@ pub use registry::{
     DefaultShortcuts, DialogKind, NATIVE_PREFIX, NativeDialog, Operation, OperationDescriptor,
     OperationId, OperationKind, OperationProvider, Origin, Reduction, Registry,
 };
-pub use schema::{ControlKind, ControlSpec, ParamBag, ParamValue, Text, UiNode, UiSchema};
+pub use schema::{
+    ControlKind, ControlSpec, CurvePoints, ParamBag, ParamValue, Text, UiNode, UiSchema,
+};
 pub use session::OperationSession;

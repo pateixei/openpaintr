@@ -53,6 +53,7 @@ pub enum DialogKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeDialog {
     Levels,
+    Curves,
 }
 
 /// Default bindings of the entry's action in each shortcut profile, written as
@@ -344,6 +345,7 @@ mod tests {
                 "openpaintr.auto_level",
                 "openpaintr.black_and_white",
                 "openpaintr.brightness_contrast",
+                "openpaintr.curves",
                 "openpaintr.exposure",
                 "openpaintr.hue_saturation",
                 "openpaintr.invert_alpha",

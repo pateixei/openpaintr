@@ -366,6 +366,9 @@ fn accepted(kind: &ControlKind) -> String {
             "<{} to {}>,<{} to {}> [default: {},{}]",
             min.0, max.0, min.1, max.1, default.0, default.1
         ),
+        ControlKind::Curve { default } => {
+            format!("x:y,x:y,... [default: {default}]")
+        }
     }
 }
 

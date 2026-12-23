@@ -19,10 +19,12 @@ use openpaintr_core::{CancelToken, Pixel, Pixels};
 
 use super::{
     App,
+    curves_dialog::CurvesState,
     dialog_chrome::{Button, Chrome},
     dialogs::{escaped, modal_over_preview},
     i18n::{self, text as tr},
     levels_dialog::LevelsState,
+    mouse_shortcuts::MouseBindings,
     operations::{
         ControlKind, ControlSpec, DialogKind, LastOperation, NativeDialog, Operation,
         OperationContext, OperationId, OperationKind, OperationSession as EngineOperationSession,
@@ -43,6 +45,7 @@ fn repaint_notifier(ctx: &egui::Context) -> Arc<dyn Fn() + Send + Sync> {
 pub struct OperationSession {
     pub inner: EngineOperationSession,
     levels: Option<LevelsState>,
+    curves: Option<CurvesState>,
     /// The catalogs of the package that owns the entry, if it is a plugin's.
     package: Option<Arc<Catalogs>>,
 }
@@ -57,9 +60,12 @@ impl OperationSession {
     ) -> Self {
         let levels = (operation.descriptor().dialog == DialogKind::Native(NativeDialog::Levels))
             .then(|| LevelsState::new(levels::histogram(&ctx, &source, selection)));
+        let curves = (operation.descriptor().dialog == DialogKind::Native(NativeDialog::Curves))
+            .then(CurvesState::new);
         Self {
             inner: EngineOperationSession::from_pixels(operation, ctx, source, selection),
             levels,
+            curves,
             package,
         }
     }
@@ -150,7 +156,7 @@ fn reseed(current: u64) -> u64 {
 fn has_seed_control(schema: &UiSchema) -> bool {
     schema
         .controls()
-        .any(|control| matches!(control.kind, ControlKind::Seed { .. }))
+        .any(|control| matches!(&control.kind, ControlKind::Seed { .. }))
 }
 
 impl App {
@@ -433,10 +439,11 @@ impl App {
 
     /// The parameter dialog of the active operation session.
     pub(super) fn operation_dialog(&mut self, ctx: &egui::Context) {
+        let mouse = self.shortcuts.mouse.clone();
         let Some(ActiveSession::Operation(session)) = self.tab_mut().session.as_mut() else {
             return;
         };
-        let response = operation_dialog(ctx, session);
+        let response = operation_dialog(ctx, session, &mouse);
         match response {
             DialogResponse::None => {}
             DialogResponse::Changed => session.start_render(ctx),
@@ -458,14 +465,34 @@ impl App {
     }
 }
 
-fn operation_dialog(ctx: &egui::Context, session: &mut OperationSession) -> DialogResponse {
+fn dialog_body_ui(
+    ui: &mut egui::Ui,
+    schema: &UiSchema,
+    session: &mut OperationSession,
+    mouse: &MouseBindings,
+) -> bool {
+    if let Some(levels) = &mut session.levels {
+        levels.ui(ui, &mut session.inner.params)
+    } else if let Some(curves) = &mut session.curves {
+        curves.ui_with_mouse(ui, &mut session.inner.params, mouse)
+    } else {
+        schema_ui(ui, schema, &mut session.inner.params)
+    }
+}
+
+fn operation_dialog(
+    ctx: &egui::Context,
+    session: &mut OperationSession,
+    mouse: &MouseBindings,
+) -> DialogResponse {
     let package = session.package.clone();
-    plugin_text::with_package(package, || operation_dialog_in_package(ctx, session))
+    plugin_text::with_package(package, || operation_dialog_in_package(ctx, session, mouse))
 }
 
 fn operation_dialog_in_package(
     ctx: &egui::Context,
     session: &mut OperationSession,
+    mouse: &MouseBindings,
 ) -> DialogResponse {
     let operation = Arc::clone(&session.inner.operation);
     let schema = operation.schema();
@@ -479,10 +506,7 @@ fn operation_dialog_in_package(
             .id_salt(("operation_body", label_key.as_str()))
             .max_height(max_body)
             .auto_shrink([false, true])
-            .show(ui, |ui| match &mut session.levels {
-                Some(levels) => levels.ui(ui, &mut session.inner.params),
-                None => schema_ui(ui, schema, &mut session.inner.params),
-            })
+            .show(ui, |ui| dialog_body_ui(ui, schema, session, mouse))
             .inner;
         if let Some(error) = &error {
             ui.colored_label(ui.visuals().error_fg_color, error.as_str());
@@ -514,7 +538,11 @@ fn operation_dialog_in_package(
         chrome.end(ui);
         let reset = clicked == Some(0);
         if reset {
-            session.inner.params = schema.defaults();
+            if let Some(curves) = &session.curves {
+                curves.reset(&mut session.inner.params);
+            } else {
+                session.inner.params = schema.defaults();
+            }
         }
         (
             changed || reset,
@@ -571,7 +599,7 @@ fn nodes_ui(ui: &mut egui::Ui, nodes: &[UiNode], params: &mut ParamBag, changed:
                 let enabled = control
                     .enabled_if
                     .as_ref()
-                    .is_none_or(|(key, value)| params.get(key) == Some(*value));
+                    .is_none_or(|(key, value)| params.get(key) == Some(value.clone()));
                 ui.add_enabled_ui(enabled, |ui| {
                     *changed |= control_ui(ui, control, params);
                 });
@@ -598,7 +626,7 @@ pub(super) fn link(children: &[UiNode], before: &ParamBag, params: &mut ParamBag
         .controls()
         .filter(|control| {
             matches!(
-                control.kind,
+                &control.kind,
                 ControlKind::Int { .. } | ControlKind::Float { .. } | ControlKind::Angle { .. }
             )
         })
@@ -606,11 +634,11 @@ pub(super) fn link(children: &[UiNode], before: &ParamBag, params: &mut ParamBag
         .collect();
     let moved = keys.iter().find_map(|key| {
         let now = params.get(key)?;
-        (before.get(key) != Some(now)).then_some(now)
+        (before.get(key) != Some(now.clone())).then_some(now)
     });
     if let Some(value) = moved {
         for key in keys {
-            params.set(key, value);
+            params.set(key, value.clone());
         }
     }
 }
@@ -627,7 +655,7 @@ fn number_row(
     value: &mut ParamValue,
     default: ParamValue,
 ) -> Option<bool> {
-    let before = *value;
+    let before = value.clone();
     let label = match &control.kind {
         ControlKind::Angle { .. } if !control.label_key.is_empty() => i18n::format(
             "angle-label",
@@ -659,11 +687,11 @@ fn number_row(
                 ParamValue::Float(number),
             ) => {
                 let decimals = usize::from(*decimals);
-                let default = match default {
-                    ParamValue::Float(default) => default,
+                let default = match &default {
+                    ParamValue::Float(default) => *default,
                     _ => *number,
                 };
-                let is_angle = matches!(control.kind, ControlKind::Angle { .. });
+                let is_angle = matches!(&control.kind, ControlKind::Angle { .. });
                 row(ui, &mut |ui| {
                     reset_button(ui, number, default);
                     let mut drag = egui::DragValue::new(number)
@@ -683,8 +711,8 @@ fn number_row(
                 );
             }
             (ControlKind::Int { min, max, .. }, ParamValue::Int(number)) => {
-                let default = match default {
-                    ParamValue::Int(default) => default,
+                let default = match &default {
+                    ParamValue::Int(default) => *default,
                     _ => *number,
                 };
                 row(ui, &mut |ui| {
@@ -706,7 +734,7 @@ fn number_row(
 }
 
 /// A button that restores `number` to `default`.
-fn reset_button<T: Copy + PartialEq>(ui: &mut egui::Ui, number: &mut T, default: T) {
+fn reset_button<T: PartialEq>(ui: &mut egui::Ui, number: &mut T, default: T) {
     if ui
         .add_enabled(*number != default, egui::Button::new(tr("reset-glyph")))
         .on_hover_text(tr("reset-to-default"))
@@ -719,16 +747,16 @@ fn reset_button<T: Copy + PartialEq>(ui: &mut egui::Ui, number: &mut T, default:
 /// One control with its label above it and a button that restores its default.
 fn control_ui(ui: &mut egui::Ui, control: &ControlSpec, params: &mut ParamBag) -> bool {
     let default = control.kind.default_value();
-    let mut value = params.get(&control.key).unwrap_or(default);
-    let before = value;
-    if let Some(changed) = number_row(ui, control, &mut value, default) {
+    let mut value = params.get(&control.key).unwrap_or_else(|| default.clone());
+    let before = value.clone();
+    if let Some(changed) = number_row(ui, control, &mut value, default.clone()) {
         if !changed {
             return false;
         }
         params.set(control.key.clone(), value);
         return true;
     }
-    if !control.label_key.is_empty() && !matches!(control.kind, ControlKind::Checkbox { .. }) {
+    if !control.label_key.is_empty() && !matches!(&control.kind, ControlKind::Checkbox { .. }) {
         ui.label(plugin_text::entry_text(&control.label_key));
     }
     ui.push_id(control.key.as_ref(), |ui| {

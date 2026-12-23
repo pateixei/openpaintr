@@ -8,6 +8,7 @@ use openpaintr_core::{CancelToken, Pixel};
 use super::{
     adjustments,
     auto_level::AutoLevel,
+    curves::{self, Curves},
     host::{OperationContext, TileView},
     levels::{self, Levels},
     registry::{
@@ -67,6 +68,18 @@ impl OperationProvider for Adjustments {
                     });
                 },
             )),
+            Arc::new(Curves {
+                descriptor: Info::native(
+                    "curves",
+                    "curves",
+                    35,
+                    NativeDialog::Curves,
+                    ["Ctrl+Shift+M"],
+                    ["Ctrl+M"],
+                )
+                .descriptor(),
+                schema: curves::schema(),
+            }),
             Arc::new(Adjustment::new(
                 Info::dialog("exposure", "exposure", 40, [], []),
                 UiSchema {

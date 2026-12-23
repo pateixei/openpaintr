@@ -822,5 +822,11 @@
   "font-search": "Buscar fuentes",
   "font-no-match": "Ninguna fuente coincide",
   "font-missing-mark": "{0} (no instalada)",
-  "text-font-missing": "La fuente «{0}» no está instalada. Se usa la fuente predeterminada hasta que se instale de nuevo."
+  "text-font-missing": "La fuente «{0}» no está instalada. Se usa la fuente predeterminada hasta que se instale de nuevo.",
+  "curves": "Curvas",
+  "curves-mode": "Mapa de transferencia",
+  "curves-luminosity": "Luminosidad",
+  "curves-rgb": "RGB",
+  "curves-coordinates": "({0}, {1})",
+  "mouse.curves.remove_point": "Cuadrícula de curvas · eliminar punto de control"
 }

@@ -822,5 +822,11 @@
   "font-search": "フォントを検索",
   "font-no-match": "一致するフォントがありません",
   "font-missing-mark": "{0}（未インストール）",
-  "text-font-missing": "フォント「{0}」がインストールされていません。再インストールされるまで既定のフォントを使用します。"
+  "text-font-missing": "フォント「{0}」がインストールされていません。再インストールされるまで既定のフォントを使用します。",
+  "curves": "カーブ",
+  "curves-mode": "転送マップ",
+  "curves-luminosity": "輝度",
+  "curves-rgb": "RGB",
+  "curves-coordinates": "({0}, {1})",
+  "mouse.curves.remove_point": "カーブグリッド · コントロールポイントを削除"
 }

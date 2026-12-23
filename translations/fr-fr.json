@@ -822,5 +822,11 @@
   "font-search": "Rechercher une police",
   "font-no-match": "Aucune police ne correspond",
   "font-missing-mark": "{0} (non installée)",
-  "text-font-missing": "La police « {0} » n’est pas installée. La police par défaut est utilisée jusqu’à sa réinstallation."
+  "text-font-missing": "La police « {0} » n’est pas installée. La police par défaut est utilisée jusqu’à sa réinstallation.",
+  "curves": "Courbes",
+  "curves-mode": "Table de transfert",
+  "curves-luminosity": "Luminosité",
+  "curves-rgb": "RVB",
+  "curves-coordinates": "({0}, {1})",
+  "mouse.curves.remove_point": "Grille de courbes · supprimer un point de contrôle"
 }

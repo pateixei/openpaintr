@@ -8,9 +8,9 @@ use std::{
 
 use openpaintr_core::{CancelToken, Pixel};
 use openpaintr_engine::operations::{
-    self as ops, BorderMode, DefaultShortcuts, Operation, OperationContext, OperationDescriptor,
-    OperationId, OperationKind, ParamBag, ParamValue, Reduction, RenderPlan, Schedule, SourceBlock,
-    SourceRect, Text, TileView, UiSchema,
+    self as ops, BorderMode, ControlKind, DefaultShortcuts, Operation, OperationContext,
+    OperationDescriptor, OperationId, OperationKind, ParamBag, ParamValue, Reduction, RenderPlan,
+    Schedule, SourceBlock, SourceRect, Text, TileView, UiSchema,
 };
 
 use crate::{
@@ -188,7 +188,17 @@ fn context(ctx: &ops::OperationContext) -> wit::OperationContext {
     }
 }
 
-fn params_to_wit(params: &ParamBag) -> Vec<wit::ParamEntry> {
+fn ensure_wit_schema(schema: &UiSchema) -> io::Result<()> {
+    if schema
+        .controls()
+        .any(|control| matches!(&control.kind, ControlKind::Curve { .. }))
+    {
+        return Err(capability_error("curve controls are native-only"));
+    }
+    Ok(())
+}
+
+fn params_to_wit(params: &ParamBag) -> io::Result<Vec<wit::ParamEntry>> {
     params
         .iter()
         .map(|(key, value)| {
@@ -200,11 +210,14 @@ fn params_to_wit(params: &ParamBag) -> Vec<wit::ParamEntry> {
                 ParamValue::Choice(v) => wit::ParamValue::Choice(v),
                 ParamValue::Seed(v) => wit::ParamValue::Seed(v),
                 ParamValue::Pair(x, y) => wit::ParamValue::Pair((x, y)),
+                ParamValue::Curve(_) => {
+                    return Err(capability_error("curve parameters are native-only"));
+                }
             };
-            wit::ParamEntry {
+            Ok(wit::ParamEntry {
                 key: key.to_owned(),
                 val,
-            }
+            })
         })
         .collect()
 }
@@ -271,9 +284,10 @@ impl Operation for WasmOperation {
         cancel: &CancelToken,
     ) -> io::Result<ParamBag> {
         cancel.check()?;
+        ensure_wit_schema(&self.schema)?;
         let normalized = self.schema.validate(params)?;
         let wit_ctx = context(ctx);
-        let wit_params = params_to_wit(&normalized);
+        let wit_params = params_to_wit(&normalized)?;
         let returned = self.with_instance(cancel, |instance| {
             instance
                 .plugin
@@ -304,7 +318,7 @@ impl Operation for WasmOperation {
     ) -> io::Result<RenderPlan> {
         cancel.check()?;
         let wit_ctx = context(ctx);
-        let wit_params = params_to_wit(params);
+        let wit_params = params_to_wit(params)?;
         let plan = self.with_instance(cancel, |instance| {
             instance
                 .plugin
@@ -357,7 +371,7 @@ impl Operation for WasmOperation {
         }
         cancel.check()?;
         let wit_ctx = context(ctx);
-        let wit_params = params_to_wit(params);
+        let wit_params = params_to_wit(params)?;
         let region = wit::TileRegion {
             out_x: origin.0,
             out_y: origin.1,
@@ -405,7 +419,7 @@ impl Operation for WasmOperation {
             halo: src.halo,
         };
         let wit_ctx = context(ctx);
-        let wit_params = params_to_wit(params);
+        let wit_params = params_to_wit(params)?;
         let bytes = Pixel::as_rgba_bytes(src.pixels);
         let wit_sources = sources_to_wit(src.sources)?;
         let result = self.with_instance(cancel, |instance| {
@@ -456,7 +470,7 @@ impl Operation for WasmOperation {
             halo: src.halo,
         };
         let wit_ctx = context(ctx);
-        let wit_params = params_to_wit(params);
+        let wit_params = params_to_wit(params)?;
         let bytes = Pixel::as_rgba_bytes(src.pixels);
         let wit_sources = sources_to_wit(src.sources)?;
         let strip = self.with_instance(cancel, |instance| {
@@ -510,7 +524,7 @@ impl Reduction for WasmOperation {
             halo: src.halo,
         };
         let wit_ctx = context(ctx);
-        let wit_params = params_to_wit(params);
+        let wit_params = params_to_wit(params)?;
         let bytes = Pixel::as_rgba_bytes(src.pixels);
         self.with_instance(cancel, |instance| {
             instance
@@ -537,7 +551,7 @@ impl Reduction for WasmOperation {
     ) -> io::Result<Vec<u8>> {
         cancel.check()?;
         let wit_ctx = context(ctx);
-        let wit_params = params_to_wit(params);
+        let wit_params = params_to_wit(params)?;
         self.with_instance(cancel, |instance| {
             instance
                 .plugin
@@ -579,5 +593,28 @@ mod tests {
         assert!(!should_retain_instance(MAX_RETAINED_MEMORY_BYTES + 1, 0, 0));
         assert!(!should_retain_instance(1024, MAX_RETAINED_RESOURCES + 1, 0));
         assert!(!should_retain_instance(1024, 0, max_pool_instances()));
+    }
+}
+
+#[cfg(test)]
+mod curve_boundary_tests {
+    use super::*;
+
+    #[test]
+    fn native_curve_values_and_controls_are_rejected_cleanly() {
+        let points = ops::CurvePoints::new(&[(0, 0), (255, 255)]).expect("identity");
+        let params = ParamBag::new().with("curve", ParamValue::Curve(points));
+        assert!(params_to_wit(&params).is_err());
+        let schema = UiSchema {
+            nodes: vec![ops::UiNode::Control(ops::ControlSpec {
+                key: "curve".into(),
+                label_key: "curve".into(),
+                enabled_if: None,
+                kind: ControlKind::Curve {
+                    default: ops::CurvePoints::default(),
+                },
+            })],
+        };
+        assert!(ensure_wit_schema(&schema).is_err());
     }
 }

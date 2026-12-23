@@ -40,6 +40,7 @@ pub enum Scope {
     TransformMove,
     TransformScale,
     TransformRotate,
+    CurvesGrid,
 }
 
 impl Scope {
@@ -173,6 +174,7 @@ mouse_actions! {
     Rotate: "transform.rotate", "mouse.transform.rotate", TransformRotate, ["Left", "Right"], ["Left"];
     RotateSnap: "transform.rotate_snap", "mouse.transform.rotate_snap", TransformRotate, ["Shift+Left", "Shift+Right"], ["Shift+Left"];
     RotateCopy: "transform.rotate_copy", "mouse.transform.rotate_copy", TransformRotate, ["Ctrl+Left", "Ctrl+Right"], [];
+    RemoveCurvePoint: "curves.remove_point", "mouse.curves.remove_point", CurvesGrid, ["Right"], ["Right"];
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -248,7 +250,7 @@ impl Gesture {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct MouseBindings(HashMap<(Scope, Gesture), MouseAction>);
 
 impl MouseBindings {
@@ -635,5 +637,28 @@ mod tests {
             Some(MouseAction::WheelZoom)
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod curves_shortcut_tests {
+    use super::*;
+
+    #[test]
+    fn curves_grid_remove_gesture_is_in_both_profiles() {
+        for base in [Base::PaintNet, Base::Adobe] {
+            let mut values = BTreeMap::new();
+            add_missing(&mut values, base);
+            let bindings = MouseBindings::compile(&values).expect("valid profiles");
+            assert_eq!(
+                bindings.resolve(
+                    Scope::CurvesGrid,
+                    Trigger::Button(PointerButton::Secondary),
+                    Modifiers::NONE,
+                    |_| false,
+                ),
+                Some(MouseAction::RemoveCurvePoint)
+            );
+        }
     }
 }

@@ -822,5 +822,11 @@
   "font-search": "ابحث عن الخطوط",
   "font-no-match": "لا يوجد خط مطابق",
   "font-missing-mark": "{0} (غير مثبت)",
-  "text-font-missing": "الخط «{0}» غير مثبت. يُستخدم الخط الافتراضي إلى أن يُثبَّت مرة أخرى."
+  "text-font-missing": "الخط «{0}» غير مثبت. يُستخدم الخط الافتراضي إلى أن يُثبَّت مرة أخرى.",
+  "curves": "المنحنيات",
+  "curves-mode": "خريطة التحويل",
+  "curves-luminosity": "السطوع",
+  "curves-rgb": "RGB",
+  "curves-coordinates": "({0}, {1})",
+  "mouse.curves.remove_point": "شبكة المنحنيات · إزالة نقطة تحكم"
 }

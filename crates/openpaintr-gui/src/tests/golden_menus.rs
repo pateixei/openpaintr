@@ -74,6 +74,7 @@ const EXPECTED_BUILTIN: &[(&str, bool)] = &[
     ("openpaintr.auto_level", false),
     ("openpaintr.black_and_white", false),
     ("openpaintr.brightness_contrast", true),
+    ("openpaintr.curves", true),
     ("openpaintr.exposure", true),
     ("openpaintr.hue_saturation", true),
     ("openpaintr.invert_alpha", false),
