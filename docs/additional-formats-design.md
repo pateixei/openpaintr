@@ -1,6 +1,6 @@
 # Additional formats: proposal
 
-Status: **approved by the project owner on December 10, 2026**, with the answers in [Decisions](#decisions): five formats planned, **HEIC pending**. WebP, DDS, JPEG XL, and JPEG XR delivered and signed off the same day; **AVIF pending** (decision 6).
+Status: **approved by the project owner on December 10, 2026**, with the answers in [Decisions](#decisions): five formats planned, **HEIC pending** (since December 23, 2026, as an optional plugin: decision 3). WebP, DDS, JPEG XL, and JPEG XR delivered and signed off the same day; **AVIF pending** (decision 6).
 
 The roadmap's **Additional formats** item adds DDS, WebP, AVIF, JPEG XL, and JPEG XR now, and HEIC/HEIF later, the six families of the Paint.NET 5.2 Open dialog that OpenPaintR does not handle yet. Each format becomes a codec in the [format registry](codec-design.md), as the [common formats](common-formats-design.md) did.
 
@@ -84,7 +84,7 @@ Options follow Paint.NET's names, ranges, and defaults where JFLib can honor the
 | DDS | Every layout JFLib reads; the first mipmap level; a cube map as a cross; the first element of an array; float layouts (BC6H, half and single floats) clamped to 0–1 | 24 of Paint.NET's 30 layouts (BC1 by default); BC6H/BC7 speed (Medium); error metric (Perceptual); cube map from a 4 × 3 cross; mipmaps with Bicubic, Bilinear, Lanczos, Fant, or Nearest Neighbor; gamma correction comes with the sRGB layouts | Error-diffusion dithering; Bicubic (Smooth), Bilinear (Low Quality), and Adaptive (Sharp) filters; BC3 RXGB, BC4 ATI1, BC5 ATI2, R8G8B8X8, signed R8G8, and R32 float layouts | Layers; image detail with block compression and reduced layouts; transparency with BC1 and B5G5R5A1 (one bit) and layouts without alpha; when reading, mipmaps, other faces, and float range |
 | JPEG XL | Everything; the first frame of an animation; bit depths above 8 reduced | Quality 0–100 (90), Lossless, Effort 1–9 (7) | — | Layers; image detail when lossy; when reading, animation and bit depth |
 | AVIF | 8 to 12 bits, grids, alpha | Quality 0–100 (85), Lossless, chroma 4:2:0 or 4:4:4 (4:2:0) | Encoder preset; chroma 4:2:2; lossy alpha; premultiplied alpha; tile size | Layers; image detail when lossy; when reading, bit depth |
-| HEIC | HEVC pictures and grids, alpha; files without a `colr` box need the fix in decision 3 | Quality 0–100 (90), background color (white) | — | Layers, transparency, image detail; when reading, bit depth |
+| HEIC | HEVC pictures and grids, alpha; files without a `colr` box need the fix in decision 3 | Not planned since December 23, 2026 (decision 3); before, Quality 0–100 (90), background color (white) | — | When reading, bit depth |
 | JPEG XR | Every variant JFLib reads | Quality 0–100 (90; 100 is lossless, as in Windows' encoder), bit depth: Auto-detect, 32-bit, 24-bit (flattened onto white) | — | Layers; EXIF; image detail when lossy; transparency at 24 bits; when reading, bit depth |
 
 Notes on single formats:
@@ -138,7 +138,7 @@ Each step is one codec module, one line in the registry, its translation keys in
 | --- | --- | --- |
 | 1 | Move the whole JFLib family from 0.2.1 to 0.2.2? | Yes |
 | 2 | JPEG XL: add the full encoder (`jflib-img-jxl-enc`) to honor Effort? | Yes |
-| 3 | HEIC: include it despite HEVC's patent pools, and with the wrong colors of files without a `colr` box? | **Left out for now**: support pending, to be decided. No HEVC code is added |
+| 3 | HEIC: include it despite HEVC's patent pools, and with the wrong colors of files without a `colr` box? | **Left out of the program**: no HEVC code is added. Decided on December 23, 2026: HEIC comes as an optional plugin that only reads, in a separate repository, published as source code without binaries, once phase 5E supports file codecs ([roadmap](roadmap.md#phase-4--color-formats-desktop-integration-and-performance)) |
 | 4 | Accept the options JFLib cannot offer (AVIF preset and 4:2:2, DDS dithering and some filters and layouts)? | Yes, listed in the support matrix |
-| 5 | HEIC transparency? | When HEIC is added, it composites over a background color (white by default), as Paint.NET does |
+| 5 | HEIC transparency? | When HEIC is added, it composites over a background color (white by default), as Paint.NET does. This applied to saving, which decision 3 no longer plans |
 | 6 | AVIF pulls in `jflib-img-hevc` through `jflib-img-heif`: add AVIF anyway, wait for JFLib to make HEVC optional, or skip AVIF? | **Left out for now**, pending like HEIC: no HEVC code is added |
