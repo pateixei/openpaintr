@@ -19,8 +19,10 @@ const PARAMS: &[(&str, &str, Kind)] = &[
 ];
 
 // Measured on Linux x86_64 on 2026-12-16 against Paint.NET 5.2 references
-// 416-937. Max tolerances are the measured per-channel maxima; mean
-// tolerances are the measured per-channel means rounded up to two decimal places.
+// 416-937; cases 420, 421, 929, 930, and 936 re-measured on 2026-12-24 after
+// reproducing the ±180° centered and ±90° trailing alpha gain. Max tolerances
+// are the measured per-channel maxima; mean tolerances are the measured
+// per-channel means rounded up to two decimal places.
 const TOLERANCES: &[Tolerance] = &[
     Tolerance {
         test: 416,
@@ -44,13 +46,13 @@ const TOLERANCES: &[Tolerance] = &[
     },
     Tolerance {
         test: 420,
-        max: [2, 1, 1, 39],
-        mean: [0.12, 0.12, 0.12, 4.81],
+        max: [1, 1, 1, 1],
+        mean: [0.01, 0.01, 0.01, 0.01],
     },
     Tolerance {
         test: 421,
-        max: [2, 1, 1, 39],
-        mean: [0.12, 0.12, 0.12, 4.81],
+        max: [1, 1, 1, 1],
+        mean: [0.01, 0.01, 0.01, 0.01],
     },
     Tolerance {
         test: 422,
@@ -104,13 +106,13 @@ const TOLERANCES: &[Tolerance] = &[
     },
     Tolerance {
         test: 929,
-        max: [16, 23, 23, 67],
-        mean: [0.41, 0.45, 0.34, 8.35],
+        max: [1, 1, 1, 0],
+        mean: [0.01, 0.01, 0.01, 0.00],
     },
     Tolerance {
         test: 930,
-        max: [23, 25, 25, 66],
-        mean: [0.35, 0.40, 0.30, 8.13],
+        max: [1, 1, 1, 0],
+        mean: [0.01, 0.01, 0.01, 0.00],
     },
     Tolerance {
         test: 931,
@@ -139,8 +141,8 @@ const TOLERANCES: &[Tolerance] = &[
     },
     Tolerance {
         test: 936,
-        max: [0, 0, 0, 49],
-        mean: [0.00, 0.00, 0.00, 0.01],
+        max: [0, 0, 0, 0],
+        mean: [0.00, 0.00, 0.00, 0.00],
     },
     Tolerance {
         test: 937,
@@ -201,6 +203,33 @@ fn motion_blur_tiled_matches_one_whole_image_tile() -> io::Result<()> {
                     ("centered", ParamValue::Bool(false)),
                 ]),
                 31,
+                BorderMode::Clamp,
+            ),
+            (
+                params(&[
+                    ("angle", ParamValue::Float(90.0)),
+                    ("distance", ParamValue::Float(10.0)),
+                    ("centered", ParamValue::Bool(false)),
+                ]),
+                11,
+                BorderMode::Clamp,
+            ),
+            (
+                params(&[
+                    ("angle", ParamValue::Float(-90.0)),
+                    ("distance", ParamValue::Float(10.0)),
+                    ("centered", ParamValue::Bool(false)),
+                ]),
+                11,
+                BorderMode::Clamp,
+            ),
+            (
+                params(&[
+                    ("angle", ParamValue::Float(-180.0)),
+                    ("distance", ParamValue::Float(10.0)),
+                    ("centered", ParamValue::Bool(true)),
+                ]),
+                6,
                 BorderMode::Clamp,
             ),
         ],

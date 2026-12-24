@@ -79,3 +79,4 @@ ink-sketch source.png
 ink-sketch edge-alpha.png ink_outline=80 coloring=10
 pencil-sketch source.png
 pencil-sketch edge-alpha.png tip_size=8 range=-12.5
+motion-blur source.png angle=90 distance=10 centered=false

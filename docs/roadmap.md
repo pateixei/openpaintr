@@ -206,7 +206,7 @@ State after step 2 of **Color and metadata** (architecture rules in [architectur
   | Quantize / Dither | 7 of 16 | 22.5 (774) | Error diffusion is a first choice, not fitted; Octree |
   | Waves | 39 of 45 | 18.0 (1005) | The From Edges pattern (1004–1006) |
   | Soften Portrait | 2 of 16 | 9.8 (549) | Warmth on saturated colors |
-  | Motion Blur | 17 of 25 | 8.4 (929) | Excess alpha on transparent edges at ±90° not centered and ±180° centered |
+  | Motion Blur | 25 of 25 measured (was 17 of 25) | 0.011 (424, 425; was 8.4 on 929) | Fixed December 24, 2026: `1/8`-px 2D kernel splatting reproduces Paint.NET 5.2's `f = 1 − 2⁻⁵³` double-weight artifact only at ±180° centered and ±90° trailing on negative sample coordinates; other angle/Centered combinations keep unit weight (`max ≤ 1` on all 25; `TOLERANCES` narrowed on 420, 421, 929, 930, 936; [effects plan](effects-plan.md)) |
 
   *Speed.* Zoom Blur takes 107 s at 4000 × 3000 with its default settings, and Radial Blur takes 26 s, or 195 s at Angle 360 and Quality 8. The project owner deferred their optimization to this item.
 
