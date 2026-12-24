@@ -75,7 +75,12 @@ impl Info {
         if !self.metadata.is_empty() {
             let _ = write!(text, "\nMetadata: {}", self.metadata.join(", "));
         }
-        let _ = write!(text, "\nLayers: {} (bottom to top)", self.layers.len());
+        let hidden = self.layers.iter().filter(|layer| !layer.visible).count();
+        let _ = write!(text, "\nLayers: {}", self.layers.len());
+        if hidden > 0 {
+            let _ = write!(text, ", {hidden} hidden");
+        }
+        text.push_str(" (bottom to top)");
         for layer in &self.layers {
             let name = escaped(&layer.name);
             let _ = write!(
@@ -107,8 +112,70 @@ mod tests {
     use std::io;
 
     use openpaintr_codecs::{CancelToken, Job, Registry};
+    use openpaintr_core::LayerProps;
 
     use super::*;
+
+    #[test]
+    fn the_hidden_layer_count_is_reported() -> io::Result<()> {
+        let mut document = Document::new(1, 1)?;
+        let middle = document.add_layer("Middle")?;
+        let top = document.add_layer("Top")?;
+
+        let layers_line = |document: &Document| {
+            let report = Info::new(document);
+            report
+                .text()
+                .lines()
+                .find(|line| line.starts_with("Layers:"))
+                .map(str::to_owned)
+        };
+
+        document.set_layer_properties(
+            middle,
+            LayerProps {
+                visible: true,
+                opacity: 0,
+            },
+        )?;
+        assert_eq!(
+            layers_line(&document).as_deref(),
+            Some("Layers: 3 (bottom to top)")
+        );
+
+        document.set_layer_properties(
+            middle,
+            LayerProps {
+                visible: false,
+                opacity: 255,
+            },
+        )?;
+        assert_eq!(
+            layers_line(&document).as_deref(),
+            Some("Layers: 3, 1 hidden (bottom to top)")
+        );
+
+        document.set_layer_properties(
+            0,
+            LayerProps {
+                visible: false,
+                opacity: 255,
+            },
+        )?;
+        document.set_layer_properties(
+            top,
+            LayerProps {
+                visible: false,
+                opacity: 128,
+            },
+        )?;
+        assert_eq!(
+            layers_line(&document).as_deref(),
+            Some("Layers: 3, 3 hidden (bottom to top)")
+        );
+
+        Ok(())
+    }
 
     #[test]
     fn the_color_profile_and_metadata_are_reported() -> io::Result<()> {

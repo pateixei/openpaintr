@@ -111,7 +111,7 @@ The commands inspect and edit images without opening the editor. They run the sa
 
 | Command | What it does |
 | --- | --- |
-| `info [--json] <input>` | Shows the dimensions, resolution (DPI), and each layer's name, visibility, opacity (0 to 255), and blend mode, from bottom to top |
+| `info [--json] <input>` | Shows the dimensions, resolution (DPI), and each layer's name, visibility, opacity (0 to 255), and blend mode, from bottom to top; the text report also shows the number of hidden layers when there are any |
 | `convert <input> <output>` | Converts between the supported formats |
 | `flatten <input> <output>` | Merges the visible layers into one |
 | `assign-profile --profile <name\|file> <input> <output>` | Gives the image a color profile and keeps its pixel values, so the colors look different. The profile is `srgb`, `adobe-rgb`, `display-p3`, `prophoto-rgb`, or the path of an ICC profile (`.icc` or `.icm`) Naming the space the image already has (no profile counts as sRGB) changes nothing, unless the file's `cICP` chunk states another space, which is then rewritten. |
