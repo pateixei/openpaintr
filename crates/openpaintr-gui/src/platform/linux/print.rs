@@ -89,7 +89,7 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
         cv: Condvar::new(),
     });
     let waker = std::task::Waker::from(Arc::clone(&parker));
-    let mut future = Box::pin(future);
+    let mut future = std::pin::pin!(future);
     loop {
         let mut cx = Context::from_waker(&waker);
         if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {

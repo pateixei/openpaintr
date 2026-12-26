@@ -80,7 +80,7 @@ impl App {
                             && ui.ctx().layer_id_at(*p) == Some(surface.response.layer_id)
                             && ruler_area.is_none_or(|(h, v)| !h.contains(*p) && !v.contains(*p))
                     })
-                    .and_then(&handle_hit)
+                    .and_then(handle_hit)
             } else {
                 None
             };
